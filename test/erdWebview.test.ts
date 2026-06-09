@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import { ErdGraph } from "../src/domain/types";
+import { renderErdWebviewHtml } from "../src/views/erdWebview";
+
+describe("renderErdWebviewHtml", () => {
+  it("renders a table-centered ERD as SVG", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        {
+          id: "table:orders",
+          schemaId: "schema:public",
+          name: "orders",
+          kind: "table",
+          searchText: "orders",
+        },
+        {
+          id: "table:customers",
+          schemaId: "schema:public",
+          name: "customers",
+          kind: "table",
+          searchText: "customers",
+        },
+      ],
+      edges: [
+        {
+          id: "fk:orders.customer_id",
+          name: "orders_customer_id_fkey",
+          sourceTableId: "table:orders",
+          sourceColumnIds: ["column:orders.customer_id"],
+          targetTableId: "table:customers",
+          targetColumnIds: ["column:customers.id"],
+        },
+      ],
+    };
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 2,
+      overlay: {
+        profileId: "profile-1",
+        tableNotes: [
+          {
+            tableId: "table:orders",
+            note: "Order header used by finance reconciliation",
+            updatedAt: "2026-05-30T00:00:00.000Z",
+          },
+        ],
+        columnNotes: [],
+        semanticRelations: [
+          {
+            id: "semantic:orders.customers",
+            sourceTableId: "table:orders",
+            targetTableId: "table:customers",
+            label: "business customer",
+            note: "Meaningful join only",
+            createdAt: "2026-05-30T00:00:00.000Z",
+          },
+        ],
+      },
+      columnsByTableId: {
+        "table:orders": [
+          {
+            id: "column:orders.id",
+            tableId: "table:orders",
+            name: "id",
+            ordinal: 1,
+            dataType: "integer",
+            nullable: false,
+            searchText: "orders id",
+          },
+          {
+            id: "column:orders.total_amount",
+            tableId: "table:orders",
+            name: "total_amount",
+            ordinal: 2,
+            dataType: "numeric",
+            nullable: false,
+            searchText: "orders total amount",
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain("<svg");
+    expect(html).toContain("orders");
+    expect(html).toContain("customers");
+    expect(html).toContain("orders_customer_id_fkey");
+    expect(html).toContain("2 tables");
+    expect(html).toContain("1 relationship");
+    expect(html).toContain("data-table-id=\"table:customers\"");
+    expect(html).toContain("navigateToTable");
+    expect(html).toContain("data-depth=\"1\"");
+    expect(html).toContain("data-depth=\"2\"");
+    expect(html).toContain("changeDepth");
+    expect(html).toContain("2-hop");
+    expect(html).toContain("id");
+    expect(html).toContain("integer");
+    expect(html).toContain("total_amount");
+    expect(html).toContain("numeric");
+    expect(html).toContain("Order header used by finance ...");
+    expect(html).toContain("business customer");
+    expect(html).toContain("semantic-edge");
+    expect(html).toContain("addTableNote");
+    expect(html).toContain("addSemanticRelation");
+  });
+
+  it("escapes table and relationship labels", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:danger",
+      nodes: [
+        {
+          id: "table:danger",
+          schemaId: "schema:public",
+          name: "<script>alert(1)</script>",
+          kind: "table",
+          searchText: "danger",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph);
+
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
+  });
+});

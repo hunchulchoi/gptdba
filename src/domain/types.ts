@@ -1,0 +1,117 @@
+export interface ConnectionProfile {
+  id: string;
+  name: string;
+  adapterId: string;
+  host: string;
+  port: number;
+  database: string;
+  username: string;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface DatabaseMetadata {
+  catalog: DatabaseCatalog;
+  schemas: SchemaMetadata[];
+  tables: TableMetadata[];
+  columns: ColumnMetadata[];
+  primaryKeys: PrimaryKeyMetadata[];
+  foreignKeys: ForeignKeyMetadata[];
+  indexes: IndexMetadata[];
+}
+
+export interface DatabaseCatalog {
+  id: string;
+  name: string;
+}
+
+export interface SchemaMetadata {
+  id: string;
+  catalogId: string;
+  name: string;
+}
+
+export interface TableMetadata {
+  id: string;
+  schemaId: string;
+  name: string;
+  kind: "table" | "view";
+  searchText: string;
+}
+
+export interface ColumnMetadata {
+  id: string;
+  tableId: string;
+  name: string;
+  ordinal: number;
+  dataType: string;
+  nullable: boolean;
+  searchText: string;
+}
+
+export interface PrimaryKeyMetadata {
+  id: string;
+  tableId: string;
+  columnIds: string[];
+  name: string;
+}
+
+export interface ForeignKeyMetadata {
+  id: string;
+  name: string;
+  sourceTableId: string;
+  sourceColumnIds: string[];
+  targetTableId: string;
+  targetColumnIds: string[];
+}
+
+export interface IndexMetadata {
+  id: string;
+  tableId: string;
+  name: string;
+  unique: boolean;
+  columnIds: string[];
+}
+
+export interface SearchQuery {
+  text: string;
+  limit: number;
+}
+
+export interface SearchResult {
+  entityId: string;
+  entityType: "table" | "column";
+  label: string;
+  score: number;
+  reason: string;
+}
+
+export interface ErdGraph {
+  centerTableId: string;
+  nodes: TableMetadata[];
+  edges: ForeignKeyMetadata[];
+}
+
+export interface CompletionRequest {
+  prompt: string;
+}
+
+export interface CompletionResult {
+  text: string;
+}
+
+export interface SqlDraft {
+  sql: string;
+  explanation: string;
+  context: SearchResult[];
+}
+
+export interface ImpactCandidate {
+  tableId: string;
+  tableName: string;
+  score: number;
+  reasons: string[];
+}

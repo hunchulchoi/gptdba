@@ -1,0 +1,99 @@
+import { ConnectionProfile, DatabaseMetadata } from "../domain/types";
+import { DbAdapter } from "../adapters/dbAdapter";
+import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
+import { IngestionRun, MetadataStore } from "../store/metadataStore";
+import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
+
+export interface ActiveDatabaseProfileSource {
+  getActiveProfile(): Promise<DatabaseProfileSummary | undefined>;
+  getActivePassword(): Promise<string | undefined>;
+  markProfileIndexed(profileId: string, indexedAt: string): Promise<DatabaseProfileSummary | undefined>;
+}
+
+export interface DbAdapterRegistry {
+  get(adapterId: string): DbAdapter | undefined;
+}
+
+export interface DatabaseIndexResult {
+  ok: boolean;
+  message: string;
+}
+
+export class DatabaseIndexingService {
+  constructor(
+    private readonly profiles: ActiveDatabaseProfileSource,
+    private readonly adapters: DbAdapterRegistry,
+    private readonly store: MetadataStore,
+  ) {}
+
+  async indexActiveDatabase(): Promise<DatabaseIndexResult> {
+    const activeProfile = await this.profiles.getActiveProfile();
+    if (!activeProfile) {
+      return {
+        ok: false,
+        message: "No active database profile selected. Run GPTDBA: Add Database Profile, then GPTDBA: Set Active Database.",
+      };
+    }
+
+    const adapter = this.adapters.get(activeProfile.adapterId);
+    if (!adapter) {
+      return {
+        ok: false,
+        message: `No adapter is registered for ${activeProfile.adapterId}.`,
+      };
+    }
+
+    const password = await this.profiles.getActivePassword();
+    if (!password) {
+      return {
+        ok: false,
+        message: `No password is stored for the active profile ${activeProfile.name}.`,
+      };
+    }
+
+    const connectionProfile = toConnectionProfile(activeProfile);
+    const connectionTest = await adapter.testConnection(connectionProfile, password);
+    if (!connectionTest.ok) {
+      return {
+        ok: false,
+        message: `Could not index ${activeProfile.name}: ${connectionTest.message}`,
+      };
+    }
+
+    const metadata = await adapter.introspect(connectionProfile, password);
+    const filtered = filterMetadataByExclusionRules(metadata, activeProfile.indexExclusions);
+    const run = createIngestionRun(activeProfile);
+    await this.store.saveMetadata(run, filtered.metadata);
+    await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
+
+    return {
+      ok: true,
+      message: `Indexed ${filtered.metadata.tables.length} tables and ${filtered.metadata.columns.length} columns from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
+    };
+  }
+}
+
+function formatExcludedTableCount(count: number): string {
+  return count > 0 ? `; excluded ${count} table${count === 1 ? "" : "s"}` : "";
+}
+
+function createIngestionRun(activeProfile: DatabaseProfileSummary): IngestionRun {
+  const timestamp = new Date().toISOString();
+  return {
+    id: `index:${activeProfile.id}:${Date.now()}`,
+    startedAt: timestamp,
+    completedAt: timestamp,
+  };
+}
+
+function toConnectionProfile(profile: DatabaseProfileSummary): ConnectionProfile {
+  return {
+    id: profile.id,
+    name: profile.name,
+    adapterId: profile.adapterId,
+    host: profile.host,
+    port: profile.port,
+    database: profile.database,
+    username: profile.username,
+  };
+}

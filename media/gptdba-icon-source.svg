@@ -1,0 +1,60 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 168) rotate(90) scale(230 230)">
+      <stop offset="0" stop-color="#2BA8FF" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#0D3E90" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#081227"/>
+      <stop offset="1" stop-color="#111A2F"/>
+    </linearGradient>
+    <linearGradient id="dbTop" x1="140" y1="126" x2="356" y2="126" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8FE8FF"/>
+      <stop offset="0.55" stop-color="#3BB6FF"/>
+      <stop offset="1" stop-color="#1C73F1"/>
+    </linearGradient>
+    <linearGradient id="dbBody" x1="152" y1="170" x2="332" y2="364" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2C98FF"/>
+      <stop offset="0.5" stop-color="#176CE6"/>
+      <stop offset="1" stop-color="#0A2F73"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="286" y1="258" x2="404" y2="366" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#35E0D1"/>
+      <stop offset="1" stop-color="#0EA7A2"/>
+    </linearGradient>
+    <filter id="shadow" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="88" fill="url(#panel)"/>
+  <rect width="512" height="512" rx="88" fill="url(#glow)"/>
+
+  <g filter="url(#shadow)">
+    <ellipse cx="238" cy="168" rx="82" ry="26" fill="url(#dbTop)"/>
+    <path d="M156 168V270C156 282.15 192.712 292 238 292C283.288 292 320 282.15 320 270V168" fill="url(#dbBody)"/>
+    <path d="M156 168C156 155.85 192.712 146 238 146C283.288 146 320 155.85 320 168C320 180.15 283.288 190 238 190C192.712 190 156 180.15 156 168Z" fill="#43C2FF"/>
+    <path d="M156 210C156 222.15 192.712 232 238 232C283.288 232 320 222.15 320 210" stroke="#C5F5FF" stroke-opacity="0.28" stroke-width="3"/>
+    <path d="M156 254C156 266.15 192.712 276 238 276C283.288 276 320 266.15 320 254" stroke="#C5F5FF" stroke-opacity="0.18" stroke-width="3"/>
+
+    <path d="M100 208H120V288H100" stroke="#1B4A9E" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="76" y="190" width="32" height="32" rx="5" fill="#2E9BFF"/>
+    <rect x="76" y="230" width="32" height="32" rx="5" fill="#1C7FFF"/>
+    <rect x="76" y="270" width="32" height="32" rx="5" fill="#1767E8"/>
+
+    <g>
+      <rect x="274" y="258" width="180" height="126" rx="28" fill="url(#bubble)" stroke="#8DF7F0" stroke-width="8"/>
+      <path d="M310 384L286 416V384" fill="url(#bubble)" stroke="#8DF7F0" stroke-width="8" stroke-linejoin="round"/>
+      <circle cx="326" cy="320" r="17" fill="#FFFFFF"/>
+      <circle cx="364" cy="320" r="17" fill="#FFFFFF"/>
+      <circle cx="402" cy="320" r="17" fill="#FFFFFF"/>
+    </g>
+  </g>
+
+  <g filter="url(#shadow)">
+    <text x="256" y="474" text-anchor="middle" font-family="Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">
+      <tspan fill="#25A6FF">GPT</tspan><tspan fill="#F5F7FF">DBA</tspan>
+    </text>
+  </g>
+</svg>

@@ -1,0 +1,595 @@
+import vm from "node:vm";
+import { describe, expect, it } from "vitest";
+import {
+  createDatabaseProfileFormModel,
+  parseDatabaseProfileFormSubmission,
+} from "../src/core/databaseProfileForm";
+import {
+  DatabaseProfileInput,
+  DatabaseProfileManager,
+  KeyValueStore,
+  SecretStore,
+} from "../src/profiles/databaseProfiles";
+import { renderDatabaseProfileFormHtml } from "../src/views/databaseProfileFormWebview";
+
+describe("databaseProfileFormWebview", () => {
+  it("renders a sectioned database profile form with theme and validation hooks", () => {
+    const html = renderDatabaseProfileFormHtml({
+      name: "Warehouse",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "5432",
+      database: "analytics",
+      username: "reader",
+      password: "",
+      themeAccent: "rose",
+      themeIcon: "rocket",
+    });
+
+    expect(html).toContain('class="profile-shell"');
+    expect(html).toContain('class="profile-card theme-rose"');
+    expect(html).toContain('data-theme-accent="rose"');
+    expect(html).toContain('data-theme-icon="rocket"');
+    expect(html).toContain("PostgreSQL");
+    expect(html).toContain('name="name"');
+    expect(html).toContain('value="Warehouse"');
+    expect(html).toContain('name="name"');
+    expect(html).toContain('name="adapterId"');
+    expect(html).toContain('<option value="postgres" selected');
+    expect(html).toContain('<option value="mysql" disabled');
+    expect(html).toContain('name="host"');
+    expect(html).toContain('name="port"');
+    expect(html).toContain('name="database"');
+    expect(html).toContain('name="username"');
+    expect(html).toContain('name="password"');
+    expect(html).not.toContain('data-required-message="Password is required."');
+    expect(html).toContain('name="themeAccent"');
+    expect(html).toContain('<option value="rose" selected');
+    expect(html).toContain('name="themeIcon"');
+    expect(html).toContain('<option value="rocket" selected');
+    expect(html).toContain('data-role="advanced-toggle"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-role="advanced-panel"');
+    expect(html).toContain("hidden");
+    expect(html).toContain('data-field="name"');
+    expect(html).toContain('data-field="port"');
+    expect(html).toContain('data-role="field-error"');
+    expect(html).toContain('data-required-message="Name is required."');
+    expect(html).toContain('data-port-message-invalid="Port must be a positive number."');
+    expect(html).toContain('data-port-message-range="Port must be between 1 and 65535."');
+    expect(html).toContain("focusFirstInvalidField");
+    expect(html).toContain('themeAccent: String(data.get("themeAccent") ?? "")');
+    expect(html).toContain('themeIcon: String(data.get("themeIcon") ?? "")');
+    expect(html).toContain('adapterId: String(data.get("adapterId") ?? "")');
+    expect(html).toContain('type="submit"');
+  });
+
+  it("uses a strong nonce consistently in CSP and script tags", () => {
+    const html = renderDatabaseProfileFormHtml();
+    const cspMatch = html.match(/script-src 'nonce-([^']+)'/);
+    const scriptMatch = html.match(/<script nonce="([^"]+)">/);
+
+    expect(cspMatch?.[1]).toBeDefined();
+    expect(scriptMatch?.[1]).toBeDefined();
+    expect(cspMatch?.[1]).toBe(scriptMatch?.[1]);
+    expect(cspMatch?.[1]).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+  });
+
+  it("submits blank passwords while including adapter and theme fields in the payload", () => {
+    const runtime = mountWebviewRuntime({
+      name: "Warehouse",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "5432",
+      database: "analytics",
+      username: "reader",
+      password: "",
+      themeAccent: "rose",
+      themeIcon: "rocket",
+    });
+
+    runtime.submitForm();
+
+    expect(runtime.messages).toEqual([
+      {
+        type: "submit",
+        profile: {
+          name: "Warehouse",
+          adapterId: "postgres",
+          host: "db.internal",
+          port: "5432",
+          database: "analytics",
+          username: "reader",
+          password: "",
+          themeAccent: "rose",
+          themeIcon: "rocket",
+        },
+      },
+    ]);
+    expect(runtime.fields.password.focused).toBe(false);
+  });
+
+  it("expands advanced settings inline and sends cancel messages", () => {
+    const runtime = mountWebviewRuntime();
+
+    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(runtime.advancedPanel.hidden).toBe(true);
+
+    runtime.clickAdvancedToggle();
+
+    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(runtime.advancedPanel.hidden).toBe(false);
+
+    runtime.clickCancel();
+
+    expect(runtime.messages).toEqual([{ type: "cancel" }]);
+  });
+
+  it("blocks invalid submit, shows inline errors, and focuses the first invalid field", () => {
+    const runtime = mountWebviewRuntime({
+      name: "   ",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "70000",
+      database: "analytics",
+      username: "reader",
+      password: "",
+      themeAccent: "",
+      themeIcon: "",
+    });
+
+    runtime.submitForm();
+
+    expect(runtime.messages).toEqual([]);
+    expect(runtime.fieldContainers.name.getAttribute("data-invalid")).toBe("true");
+    expect(runtime.fieldErrors.name.textContent).toBe("Name is required.");
+    expect(runtime.fieldContainers.port.getAttribute("data-invalid")).toBe("true");
+    expect(runtime.fieldErrors.port.textContent).toBe("Port must be between 1 and 65535.");
+    expect(runtime.fields.name.focused).toBe(true);
+  });
+
+  it("parses a submitted database profile form with explicit adapter and theme override", () => {
+    const profile = parseDatabaseProfileFormSubmission({
+      name: "Prod Postgres",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "5432",
+      database: "app",
+      username: "app",
+      password: "secret",
+      themeAccent: "rose",
+      themeIcon: "rocket",
+    });
+
+    expect(profile).toEqual({
+      name: "Prod Postgres",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+      theme: {
+        accent: "rose",
+        icon: "rocket",
+      },
+    });
+  });
+
+  it("falls back to the adapter default theme when overrides are blank", () => {
+    const profile = parseDatabaseProfileFormSubmission({
+      name: "Local Postgres",
+      adapterId: "postgres",
+      host: "localhost",
+      port: "5432",
+      database: "app",
+      username: "app",
+      password: "secret",
+      themeAccent: "",
+      themeIcon: "",
+    });
+
+    expect(profile.theme).toBeUndefined();
+  });
+
+  it("rejects invalid ports", () => {
+    expect(() =>
+      parseDatabaseProfileFormSubmission({
+        name: "Broken",
+        adapterId: "postgres",
+        host: "localhost",
+        port: "0",
+        database: "app",
+        username: "app",
+        password: "secret",
+        themeAccent: "violet",
+        themeIcon: "elephant",
+      }),
+    ).toThrowError("Port must be a positive number.");
+  });
+
+  it("rejects out-of-range ports", () => {
+    expect(() =>
+      parseDatabaseProfileFormSubmission({
+        name: "Broken",
+        adapterId: "postgres",
+        host: "localhost",
+        port: "70000",
+        database: "app",
+        username: "app",
+        password: "secret",
+        themeAccent: "",
+        themeIcon: "",
+      }),
+    ).toThrowError("Port must be between 1 and 65535.");
+  });
+
+  it.each([
+    ["name", { name: "   ", host: "localhost", database: "app", username: "app" }, "Name is required."],
+    ["host", { name: "Prod", host: "   ", database: "app", username: "app" }, "Host is required."],
+    ["database", { name: "Prod", host: "localhost", database: "   ", username: "app" }, "Database is required."],
+    ["username", { name: "Prod", host: "localhost", database: "app", username: "   " }, "Username is required."],
+  ])("rejects blank required %s fields", (_field, overrides, message) => {
+    expect(() =>
+      parseDatabaseProfileFormSubmission({
+        name: "Prod",
+        adapterId: "postgres",
+        host: "localhost",
+        port: "5432",
+        database: "app",
+        username: "app",
+        password: "secret",
+        themeAccent: "",
+        themeIcon: "",
+        ...overrides,
+      }),
+    ).toThrowError(message);
+  });
+
+  it("rejects unsupported adapters even when a theme default exists for them", () => {
+    expect(() =>
+      parseDatabaseProfileFormSubmission({
+        name: "MySQL Prod",
+        adapterId: "mysql",
+        host: "localhost",
+        port: "3306",
+        database: "app",
+        username: "app",
+        password: "secret",
+        themeAccent: "",
+        themeIcon: "",
+      }),
+    ).toThrowError('Unsupported adapter: mysql. Supported adapters: postgres.');
+  });
+
+  it("creates a default database profile form model in the core layer", () => {
+    expect(createDatabaseProfileFormModel()).toEqual({
+      name: "",
+      adapterId: "postgres",
+      host: "localhost",
+      port: "5432",
+      database: "",
+      username: "",
+      password: "",
+      themeAccent: "",
+      themeIcon: "",
+    });
+  });
+
+  it.each([
+    [
+      "blank name",
+      { name: "   " },
+      "Name is required.",
+    ],
+    [
+      "blank host",
+      { host: "   " },
+      "Host is required.",
+    ],
+    [
+      "blank database",
+      { database: "   " },
+      "Database is required.",
+    ],
+    [
+      "blank username",
+      { username: "   " },
+      "Username is required.",
+    ],
+    [
+      "unsupported adapter",
+      { adapterId: "mysql" as DatabaseProfileInput["adapterId"] },
+      "Unsupported adapter: mysql. Supported adapters: postgres.",
+    ],
+    [
+      "port above range",
+      { port: 70000 },
+      "Port must be between 1 and 65535.",
+    ],
+  ])("manager rejects direct invalid input for %s", async (_caseName, overrides, message) => {
+    const manager = new DatabaseProfileManager(createMemoryState(), createMemorySecrets());
+
+    await expect(
+      manager.addProfile({
+        name: "Prod",
+        adapterId: "postgres",
+        host: "localhost",
+        port: 5432,
+        database: "app",
+        username: "app",
+        password: "secret",
+        ...overrides,
+      }),
+    ).rejects.toThrowError(message);
+  });
+});
+
+function createMemoryState(): KeyValueStore {
+  const values = new Map<string, unknown>();
+  return {
+    get<T>(key: string): T | undefined {
+      return values.get(key) as T | undefined;
+    },
+    update<T>(key: string, value: T): void {
+      values.set(key, value);
+    },
+  };
+}
+
+function createMemorySecrets(): SecretStore {
+  const values = new Map<string, string>();
+  return {
+    store(key: string, value: string): void {
+      values.set(key, value);
+    },
+    get(key: string): string | undefined {
+      return values.get(key);
+    },
+    delete(key: string): void {
+      values.delete(key);
+    },
+  };
+}
+
+interface RuntimeModelOverrides {
+  name?: string;
+  adapterId?: string;
+  host?: string;
+  port?: string;
+  database?: string;
+  username?: string;
+  password?: string;
+  themeAccent?: string;
+  themeIcon?: string;
+}
+
+function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
+  const model = {
+    ...createDatabaseProfileFormModel(),
+    database: "app",
+    username: "postgres",
+    ...overrides,
+  };
+  const html = renderDatabaseProfileFormHtml(model);
+  const script = extractInlineScript(html);
+  const messages: unknown[] = [];
+  const fieldContainers = createNamedRecord(() => new TestFieldContainer());
+  const fieldErrors = createNamedRecord(() => new TestElement());
+  const fields = {
+    name: new TestInput(model.name, { requiredMessage: "Name is required." }),
+    adapterId: new TestSelect(model.adapterId, { requiredMessage: "Database type is required." }),
+    host: new TestInput(model.host, { requiredMessage: "Host is required." }),
+    port: new TestInput(model.port, {
+      requiredMessage: "Port is required.",
+      portMessageInvalid: "Port must be a positive number.",
+      portMessageRange: "Port must be between 1 and 65535.",
+    }),
+    database: new TestInput(model.database, { requiredMessage: "Database is required." }),
+    username: new TestInput(model.username, { requiredMessage: "Username is required." }),
+    password: new TestInput(model.password),
+    themeAccent: new TestSelect(model.themeAccent),
+    themeIcon: new TestSelect(model.themeIcon),
+  };
+
+  for (const [name, container] of Object.entries(fieldContainers)) {
+    container.errorElement = fieldErrors[name];
+  }
+
+  const elements = new TestElements(fields);
+  const form = new TestForm(fieldContainers, elements);
+  const cancelButton = new TestElement();
+  const advancedToggle = new TestElement();
+  advancedToggle.setAttribute("aria-expanded", "false");
+  const advancedPanel = new TestElement();
+  advancedPanel.hidden = true;
+
+  const document = {
+    getElementById(id: string) {
+      if (id === "profile-form") {
+        return form;
+      }
+      if (id === "cancel-button") {
+        return cancelButton;
+      }
+      return null;
+    },
+    querySelector(selector: string) {
+      if (selector === '[data-role="advanced-toggle"]') {
+        return advancedToggle;
+      }
+      if (selector === '[data-role="advanced-panel"]') {
+        return advancedPanel;
+      }
+      return null;
+    },
+  };
+
+  vm.runInNewContext(script, {
+    acquireVsCodeApi: () => ({
+      postMessage(message: unknown) {
+        messages.push(message);
+      },
+    }),
+    document,
+    FormData: class {
+      constructor(private readonly target: TestForm) {}
+
+      get(name: string): string | null {
+        const field = this.target.elements.namedItem(name);
+        if (field instanceof TestInput || field instanceof TestSelect) {
+          return field.value;
+        }
+        return null;
+      }
+    },
+    HTMLElement: TestElement,
+    HTMLInputElement: TestInput,
+    HTMLSelectElement: TestSelect,
+  });
+
+  return {
+    html,
+    messages,
+    form,
+    fields,
+    fieldContainers,
+    fieldErrors,
+    advancedToggle,
+    advancedPanel,
+    submitForm() {
+      form.dispatch("submit");
+    },
+    clickCancel() {
+      cancelButton.dispatch("click");
+    },
+    clickAdvancedToggle() {
+      advancedToggle.dispatch("click");
+    },
+  };
+}
+
+function extractInlineScript(html: string): string {
+  const match = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/);
+  if (!match) {
+    throw new Error("Expected inline webview script.");
+  }
+
+  return match[1];
+}
+
+function createNamedRecord<T>(factory: () => T): Record<string, T> {
+  return {
+    name: factory(),
+    adapterId: factory(),
+    host: factory(),
+    port: factory(),
+    database: factory(),
+    username: factory(),
+    password: factory(),
+    themeAccent: factory(),
+    themeIcon: factory(),
+  };
+}
+
+class TestElement {
+  readonly dataset: Record<string, string>;
+  hidden = false;
+  textContent = "";
+  focused = false;
+  private readonly attributes = new Map<string, string>();
+  private readonly listeners = new Map<string, Array<(event: TestEvent) => void>>();
+
+  constructor(dataset: Record<string, string> = {}) {
+    this.dataset = { ...dataset };
+  }
+
+  addEventListener(type: string, listener: (event: TestEvent) => void): void {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatch(type: string): TestEvent {
+    const event = new TestEvent();
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(event);
+    }
+    return event;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  focus(): void {
+    this.focused = true;
+  }
+
+  querySelector(_selector: string): TestElement | null {
+    return null;
+  }
+}
+
+class TestInput extends TestElement {
+  constructor(public value: string, dataset: Record<string, string> = {}) {
+    super(dataset);
+  }
+}
+
+class TestSelect extends TestElement {
+  constructor(public value: string, dataset: Record<string, string> = {}) {
+    super(dataset);
+  }
+}
+
+class TestEvent {
+  defaultPrevented = false;
+
+  preventDefault(): void {
+    this.defaultPrevented = true;
+  }
+}
+
+class TestFieldContainer extends TestElement {
+  errorElement = new TestElement();
+}
+
+class TestElements {
+  constructor(private readonly fields: Record<string, TestInput | TestSelect>) {}
+
+  namedItem(name: string): TestInput | TestSelect | null {
+    return this.fields[name] ?? null;
+  }
+}
+
+class TestForm extends TestElement {
+  constructor(
+    private readonly fieldContainers: Record<string, TestFieldContainer>,
+    readonly elements: TestElements,
+  ) {
+    super();
+  }
+
+  override querySelector(selector: string): TestElement | null {
+    const fieldMatch = selector.match(/^\[data-field="([^"]+)"\](?: \[data-role="field-error"\])?$/);
+    if (!fieldMatch) {
+      return null;
+    }
+
+    const container = this.fieldContainers[fieldMatch[1]];
+    if (!container) {
+      return null;
+    }
+
+    return selector.includes("[data-role=\"field-error\"]") ? container.errorElement : container;
+  }
+}
