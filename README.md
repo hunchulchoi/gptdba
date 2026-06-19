@@ -2,7 +2,7 @@
 
 GPTDBA is a VS Code extension MVP for local database metadata search, table-centered ERD exploration, SQL draft generation, and metadata-based impact analysis.
 
-한국어 README는 [README.ko.md](/Users/hunchulchoi/projects/workspace/myside/gptdba/README.ko.md)에서 볼 수 있습니다.
+한국어 README는 [README.ko.md](README.ko.md)에서 볼 수 있습니다.
 
 The current implementation is intentionally small and service-first. It has the extension command wiring, typed metadata contracts, a local JSON metadata store, a deterministic mock AI provider, global database profile management, an Explorer sidebar view for saved database profiles, an active-profile metadata indexing flow, and the first PostgreSQL adapter contract implementation.
 

@@ -244,6 +244,7 @@
   },
   "scripts": {
     "compile": "tsc -p .",
+    "package": "mkdir -p dist-vsix && npm run compile && vsce package --allow-missing-repository --no-rewrite-relative-links --out dist-vsix/gptdba-${npm_package_version}.vsix",
     "test": "vitest run",
     "watch": "tsc -watch -p ."
   },
@@ -251,6 +252,7 @@
     "@types/node": "^20.14.0",
     "@types/pg": "^8.20.0",
     "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.9.2",
     "typescript": "^5.4.0",
     "vitest": "^4.1.9"
   },

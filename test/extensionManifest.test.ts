@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 type ExtensionManifest = {
+  scripts?: Record<string, string>;
   contributes?: {
     viewsContainers?: {
       activitybar?: Array<{
@@ -22,6 +23,15 @@ function readManifest(): ExtensionManifest {
 }
 
 describe("extension manifest", () => {
+  it("packages VSIX artifacts into an ignored output directory", () => {
+    const manifest = readManifest();
+    const gitignore = readFileSync(join(__dirname, "..", ".gitignore"), "utf8");
+
+    expect(manifest.scripts?.package).toContain("dist-vsix/");
+    expect(gitignore).toContain("dist-vsix/");
+    expect(gitignore).toContain("*.vsix");
+  });
+
   it("contributes GPTDBA as its own activity bar container", () => {
     const manifest = readManifest();
 
