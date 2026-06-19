@@ -264,6 +264,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const schemaGroupItems = await provider.getChildren(schemaItems[0]);
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     const tableSectionItems = await provider.getChildren(tableItems.find((item) => item.label === "orders"));
+    const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
     const indexItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Index"));
 
@@ -312,6 +313,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     );
     expect(tableSectionItems.map((item) => item.label)).toEqual(["Columns", "Index"]);
+    expect(tableSectionItemsWithoutIndex.map((item) => item.label)).toEqual(["Columns"]);
     expect(columnItems).toEqual([
       expect.objectContaining({
         label: "id",
