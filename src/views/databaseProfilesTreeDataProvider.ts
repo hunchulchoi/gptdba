@@ -536,7 +536,8 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
 }
 
 function formatRowCount(rowCount: number | undefined): string {
-  return rowCount === undefined ? "rows unknown" : `${rowCount.toLocaleString("en-US")} ${pluralize("row", rowCount)}`;
+  const count = rowCount ?? 0;
+  return count.toLocaleString("en-US");
 }
 
 function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {

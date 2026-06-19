@@ -266,10 +266,15 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
+    expect(tableItems.find((item) => item.label === "customers")).toEqual(
+      expect.objectContaining({
+        description: "0",
+      }),
+    );
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
-        description: "임시 · 주문 헤더 · 1,280 rows",
-        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280 rows",
+        description: "임시 · 주문 헤더 · 1,280",
+        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280",
         iconPath: { id: "table-temporary" },
         contextValue: "databaseTable",
       }),
