@@ -199,20 +199,9 @@ export function renderTableDetailsWebviewHtml(
       input.classList.toggle("dirty", currentValue(input) !== input.dataset.original);
     }
 
-    detailsForm.querySelectorAll("input, textarea, select").forEach((input) => {
-      if (input.dataset.original === undefined) {
-        input.dataset.original = currentValue(input);
-      }
-      markDirty(input);
-      input.addEventListener("input", () => markDirty(input));
-      input.addEventListener("change", () => markDirty(input));
-    });
-
-    detailsForm.addEventListener("submit", (event) => {
-      event.preventDefault();
+    function buildSavePayload() {
       const form = new FormData(detailsForm);
-      vscode.postMessage({
-        type: "saveTableDetailsMetadata",
+      return {
         table: {
           usageStatus: form.get("table-usage") || undefined,
           memo: form.get("table-memo") || "",
@@ -224,7 +213,51 @@ export function renderTableDetailsWebviewHtml(
           personalInfo: row.querySelector('[name="column-personal-info"]').checked,
           encrypted: row.querySelector('[name="column-encrypted"]').checked
         }))
+      };
+    }
+
+    function hasDirtyFields() {
+      return Array.from(detailsForm.querySelectorAll("input, textarea, select"))
+        .some((input) => currentValue(input) !== input.dataset.original);
+    }
+
+    function postDirtyState() {
+      vscode.postMessage({
+        type: "tableDetailsDirtyState",
+        dirty: hasDirtyFields(),
+        payload: buildSavePayload()
       });
+    }
+
+    detailsForm.querySelectorAll("input, textarea, select").forEach((input) => {
+      if (input.dataset.original === undefined) {
+        input.dataset.original = currentValue(input);
+      }
+      markDirty(input);
+      input.addEventListener("input", () => {
+        markDirty(input);
+        postDirtyState();
+      });
+      input.addEventListener("change", () => {
+        markDirty(input);
+        postDirtyState();
+      });
+    });
+
+    detailsForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      vscode.postMessage({
+        type: "saveTableDetailsMetadata",
+        ...buildSavePayload()
+      });
+    });
+
+    window.addEventListener("beforeunload", (event) => {
+      if (!hasDirtyFields()) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "Unsaved changes";
     });
 
     document.getElementById("load-statistics").addEventListener("click", () => {

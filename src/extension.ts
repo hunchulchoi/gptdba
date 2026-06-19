@@ -737,6 +737,8 @@ async function openTableDetailsWebview(
       retainContextWhenHidden: true,
     },
   );
+  let hasUnsavedChanges = false;
+  let pendingSavePayload: TableDetailsSavePayload | undefined;
 
   const render = async () => {
     panel.webview.html = renderTableDetailsWebviewHtml(
@@ -748,30 +750,18 @@ async function openTableDetailsWebview(
   await render();
   panel.webview.onDidReceiveMessage(async (message: TableDetailsWebviewMessage) => {
     if (message.type === "saveTableDetailsMetadata") {
-      const tableMetadata = isRecord(message.table) ? message.table : {};
-      await overlayStore.saveTableMetadata(profileId, tableId, {
-        usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
-        comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
-        note: "",
-        tags: typeof tableMetadata.tagsText === "string" ? parseTags(tableMetadata.tagsText) : [],
-      });
-
-      const columnMetadata = Array.isArray(message.columns) ? message.columns : [];
-      await Promise.all(columnMetadata.map(async (column) => {
-        if (!isRecord(column) || typeof column.columnId !== "string") {
-          return;
-        }
-
-        await overlayStore.saveColumnMetadata(profileId, column.columnId, {
-          comment: typeof column.memo === "string" ? column.memo : "",
-          note: "",
-          personalInfo: column.personalInfo === true,
-          encrypted: column.encrypted === true,
-        });
-      }));
+      await saveTableDetailsMetadata(overlayStore, profileId, tableId, message);
+      hasUnsavedChanges = false;
+      pendingSavePayload = undefined;
       profilesTreeProvider.refresh();
       await render();
       await vscodeApi.window.showInformationMessage(`Updated metadata for ${table.name}.`);
+      return;
+    }
+
+    if (message.type === "tableDetailsDirtyState") {
+      hasUnsavedChanges = message.dirty === true;
+      pendingSavePayload = isRecord(message.payload) ? message.payload : undefined;
       return;
     }
 
@@ -779,6 +769,55 @@ async function openTableDetailsWebview(
       await vscodeApi.window.showInformationMessage("Table statistics are not available yet. This will be adapter-backed in a later checkpoint.");
     }
   });
+  panel.onDidDispose(() => {
+    if (!hasUnsavedChanges || !pendingSavePayload) {
+      return;
+    }
+
+    void vscodeApi.window.showInformationMessage(
+      `Save changes to ${table.name} before closing?`,
+      { modal: true },
+      "Save",
+      "Discard",
+    ).then(async (selection) => {
+      if (selection !== "Save" || !pendingSavePayload) {
+        return;
+      }
+
+      await saveTableDetailsMetadata(overlayStore, profileId, tableId, pendingSavePayload);
+      profilesTreeProvider.refresh();
+      await vscodeApi.window.showInformationMessage(`Saved metadata for ${table.name}.`);
+    });
+  });
+}
+
+async function saveTableDetailsMetadata(
+  overlayStore: JsonSemanticOverlayStore,
+  profileId: string,
+  tableId: string,
+  payload: TableDetailsSavePayload,
+): Promise<void> {
+  const tableMetadata = isRecord(payload.table) ? payload.table : {};
+  await overlayStore.saveTableMetadata(profileId, tableId, {
+    usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
+    comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
+    note: "",
+    tags: typeof tableMetadata.tagsText === "string" ? parseTags(tableMetadata.tagsText) : [],
+  });
+
+  const columnMetadata = Array.isArray(payload.columns) ? payload.columns : [];
+  await Promise.all(columnMetadata.map(async (column) => {
+    if (!isRecord(column) || typeof column.columnId !== "string") {
+      return;
+    }
+
+    await overlayStore.saveColumnMetadata(profileId, column.columnId, {
+      comment: typeof column.memo === "string" ? column.memo : "",
+      note: "",
+      personalInfo: column.personalInfo === true,
+      encrypted: column.encrypted === true,
+    });
+  }));
 }
 
 async function createTableDetailsModel(
@@ -838,6 +877,11 @@ async function createTableDetailsModel(
 
 type TableDetailsWebviewMessage = {
   type?: string;
+  dirty?: unknown;
+  payload?: unknown;
+} & TableDetailsSavePayload;
+
+type TableDetailsSavePayload = {
   table?: unknown;
   columns?: unknown;
 };
