@@ -26,16 +26,17 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.fields.adapterId.label).toBe("Database type");
     expect(model.fields.adapterId.value).toBe("postgres");
     expect(model.fields.adapterId.options).toEqual([
-      { value: "postgres", label: "PostgreSQL", disabled: false, icon: "Pg", iconSvg: expect.any(String), defaultAccent: "violet" },
-      { value: "oracle", label: "Oracle", disabled: false, icon: "Ora", iconSvg: expect.any(String), defaultAccent: "rose" },
-      { value: "mysql", label: "MySQL", disabled: true, icon: "My", iconSvg: expect.any(String), defaultAccent: "amber" },
-      { value: "mariadb", label: "MariaDB", disabled: true, icon: "Ma", iconSvg: expect.any(String), defaultAccent: "rose" },
-      { value: "sqlite", label: "SQLite", disabled: true, icon: "Sq", iconSvg: expect.any(String), defaultAccent: "emerald" },
+      { value: "postgres", label: "PostgreSQL", disabled: false, icon: "Pg", iconSvg: expect.any(String), defaultAccent: "violet", defaultPort: "5432" },
+      { value: "oracle", label: "Oracle", disabled: false, icon: "Ora", iconSvg: expect.any(String), defaultAccent: "rose", defaultPort: "1521" },
+      { value: "mysql", label: "MySQL", disabled: true, icon: "My", iconSvg: expect.any(String), defaultAccent: "amber", defaultPort: "3306" },
+      { value: "mariadb", label: "MariaDB", disabled: true, icon: "Ma", iconSvg: expect.any(String), defaultAccent: "rose", defaultPort: "3306" },
+      { value: "sqlite", label: "SQLite", disabled: true, icon: "Sq", iconSvg: expect.any(String), defaultAccent: "emerald", defaultPort: "" },
     ]);
     expect(model.fields.adapterId.options[0]?.icon).toBe("Pg");
     expect(model.fields.adapterId.options[0]?.iconSvg).toContain("<svg");
     expect(model.fields.adapterId.options[1]?.icon).toBe("Ora");
     expect(model.fields.adapterId.options[1]?.iconSvg).toContain("#f80000");
+    expect(model.fields.adapterId.options[1]?.defaultPort).toBe("1521");
     expect(model.fields.host.value).toBe("db.internal");
     expect(model.fields.port.value).toBe("5432");
     expect(model.fields.themeAccent.options.map((option) => option.value)).toEqual([

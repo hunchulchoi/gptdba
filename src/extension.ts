@@ -422,6 +422,11 @@ async function promptForDatabaseProfile(
         const profile = parseDatabaseProfileFormSubmission(message.profile as Parameters<typeof parseDatabaseProfileFormSubmission>[0]);
         if (message.type === "testConnection") {
           void testDatabaseProfileConnection(profile, adapters).then((result) => {
+            void panel.webview.postMessage({
+              type: "testConnectionResult",
+              ok: result.ok,
+              message: result.message,
+            });
             if (result.ok) {
               return vscodeApi.window.showInformationMessage(result.message);
             }

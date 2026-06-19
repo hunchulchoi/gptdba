@@ -432,7 +432,7 @@ export function renderDatabaseProfileFormHtml(
           <div class="actions">
             <button type="button" class="secondary" id="test-connection-button">${escapeHtml(viewModel.actions.testConnection)}</button>
             <button type="button" class="secondary" id="cancel-button">${escapeHtml(viewModel.actions.cancel)}</button>
-            <button type="submit">${escapeHtml(viewModel.actions.submit)}</button>
+            <button type="submit" id="save-button" disabled>${escapeHtml(viewModel.actions.submit)}</button>
           </div>
         </form>
       </div>
@@ -442,10 +442,14 @@ export function renderDatabaseProfileFormHtml(
       const form = document.getElementById("profile-form");
       const cancelButton = document.getElementById("cancel-button");
       const testConnectionButton = document.getElementById("test-connection-button");
+      const saveButton = document.getElementById("save-button");
       const profileCard = document.querySelector('[data-role="profile-card"]');
       const profileIcon = document.querySelector('[data-role="profile-icon"]');
       const profileBadge = document.querySelector('[data-role="profile-badge"]');
       const requiredFieldNames = ["name", "adapterId", "host", "port", "database", "username"];
+      const connectionFieldNames = [...requiredFieldNames, "password", "themeAccent"];
+      let currentAdapterDefaultPort = selectedVisualOption("adapterId")?.getAttribute("data-default-port") || "";
+      let connectionTestSucceeded = false;
 
       function getFieldContainer(name) {
         return form.querySelector('[data-field="' + name + '"]');
@@ -556,6 +560,18 @@ export function renderDatabaseProfileFormHtml(
         return !hasError;
       }
 
+      function setConnectionTestSucceeded(succeeded) {
+        connectionTestSucceeded = succeeded;
+        if (saveButton && "disabled" in saveButton) {
+          saveButton.disabled = !succeeded;
+          saveButton.setAttribute("aria-disabled", String(!succeeded));
+        }
+      }
+
+      function invalidateConnectionTest() {
+        setConnectionTestSucceeded(false);
+      }
+
       function readProfilePayload() {
         const data = new FormData(form);
         return {
@@ -601,6 +617,22 @@ export function renderDatabaseProfileFormHtml(
         }
       }
 
+      function updateAdapterDefaultPort() {
+        const adapterOption = selectedVisualOption("adapterId");
+        const portField = form.elements.namedItem("port");
+        if (!(portField instanceof HTMLInputElement) || !adapterOption) {
+          return;
+        }
+
+        const nextDefaultPort = adapterOption.getAttribute("data-default-port") || "";
+        const currentPort = portField.value.trim();
+        if (!currentPort || currentPort === currentAdapterDefaultPort) {
+          portField.value = nextDefaultPort;
+          validateField("port");
+        }
+        currentAdapterDefaultPort = nextDefaultPort;
+      }
+
       function initializeVisualSelects() {
         if (typeof document.querySelectorAll !== "function") {
           return;
@@ -638,24 +670,33 @@ export function renderDatabaseProfileFormHtml(
               select.value = optionButton.getAttribute("data-option-value") || "";
               validateField(select.name);
               syncSelectedOption();
+              if (select.name === "adapterId") {
+                updateAdapterDefaultPort();
+              }
               updateProfilePreview();
+              invalidateConnectionTest();
               menu.hidden = true;
             });
           }
 
           select.addEventListener("change", () => {
             syncSelectedOption();
+            if (select.name === "adapterId") {
+              updateAdapterDefaultPort();
+            }
             updateProfilePreview();
+            invalidateConnectionTest();
           });
           syncSelectedOption();
         }
       }
 
-      for (const name of requiredFieldNames) {
+      for (const name of connectionFieldNames) {
         const field = form.elements.namedItem(name);
         if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
           field.addEventListener("input", () => {
             validateField(name);
+            invalidateConnectionTest();
           });
           field.addEventListener("blur", () => {
             validateField(name);
@@ -663,6 +704,7 @@ export function renderDatabaseProfileFormHtml(
           if (field instanceof HTMLSelectElement) {
             field.addEventListener("change", () => {
               validateField(name);
+              invalidateConnectionTest();
             });
           }
         }
@@ -670,10 +712,14 @@ export function renderDatabaseProfileFormHtml(
 
       initializeVisualSelects();
       updateProfilePreview();
+      setConnectionTestSucceeded(false);
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (!validateForm()) {
+          return;
+        }
+        if (!connectionTestSucceeded) {
           return;
         }
 
@@ -687,11 +733,20 @@ export function renderDatabaseProfileFormHtml(
         if (!validateForm()) {
           return;
         }
+        setConnectionTestSucceeded(false);
 
         vscode.postMessage({
           type: "testConnection",
           profile: readProfilePayload(),
         });
+      });
+
+      window.addEventListener("message", (event) => {
+        const message = event.data;
+        if (!message || message.type !== "testConnectionResult") {
+          return;
+        }
+        setConnectionTestSucceeded(Boolean(message.ok));
       });
 
       cancelButton.addEventListener("click", () => {
@@ -776,7 +831,7 @@ function renderSelectField(options: {
   name: string;
   label: string;
   value: string;
-  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string }>;
+  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string; defaultPort?: string }>;
   requiredMessage?: string;
 }): string {
   const selectAttributes = [`name="${escapeAttribute(options.name)}"`, 'class="native-select"'];
@@ -825,7 +880,7 @@ function renderSelectField(options: {
 
 function renderVisualSelectOption(
   selectName: string,
-  option: { value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string },
+  option: { value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string; defaultPort?: string },
   selected: boolean,
 ): string {
   const attributes = [
@@ -846,6 +901,9 @@ function renderVisualSelectOption(
   }
   if (option.defaultAccent) {
     attributes.push(`data-default-accent="${escapeAttribute(option.defaultAccent)}"`);
+  }
+  if (option.defaultPort !== undefined) {
+    attributes.push(`data-default-port="${escapeAttribute(option.defaultPort)}"`);
   }
   if (option.icon) {
     attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
