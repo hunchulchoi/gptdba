@@ -1,7 +1,7 @@
 import { ConnectionProfile, DatabaseMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
-import { TableMetadataInput } from "../domain/semanticOverlay";
+import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
 import { IngestionRun, MetadataStore } from "../store/metadataStore";
 import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
 
@@ -22,6 +22,7 @@ export interface DatabaseIndexResult {
 
 export interface TableMetadataOverlayWriter {
   saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<unknown>;
+  getOverlay?(profileId: string): Promise<SemanticOverlay>;
 }
 
 export class DatabaseIndexingService {
@@ -85,10 +86,17 @@ export class DatabaseIndexingService {
     }
 
     const emptyTables = metadata.tables.filter((table) => table.kind === "table" && table.rowCount === 0);
+    const overlay = await this.overlayStore.getOverlay?.(profileId);
+    const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
     for (const table of emptyTables) {
+      const existing = existingMetadataByTableId.get(table.id);
+      const input: TableMetadataInput = {
+        usageStatus: existing?.usageStatus ?? "inactive",
+        note: existing?.note ?? "row없음",
+      };
       await this.overlayStore.saveTableMetadata(profileId, table.id, {
-        usageStatus: "inactive",
-        note: "row없음",
+        usageStatus: input.usageStatus,
+        note: input.note,
       });
     }
   }

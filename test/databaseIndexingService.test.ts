@@ -8,7 +8,7 @@ import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profi
 import { MetadataStore, IngestionRun } from "../src/store/metadataStore";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 import { DbAdapter } from "../src/adapters/dbAdapter";
-import { TableMetadataInput } from "../src/domain/semanticOverlay";
+import { SemanticOverlay, TableMetadataInput } from "../src/domain/semanticOverlay";
 
 class MemoryKeyValueStore implements KeyValueStore {
   private readonly values = new Map<string, unknown>();
@@ -101,6 +101,20 @@ class RecordingMetadataStore implements MetadataStore {
 
 class RecordingOverlayStore {
   tableMetadata: Array<{ profileId: string; tableId: string; input: TableMetadataInput }> = [];
+
+  constructor(private readonly overlay?: SemanticOverlay) {}
+
+  async getOverlay(profileId: string): Promise<SemanticOverlay> {
+    return this.overlay ?? {
+      profileId,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    };
+  }
 
   async saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<void> {
     this.tableMetadata.push({ profileId, tableId, input });
@@ -306,6 +320,66 @@ describe("DatabaseIndexingService", () => {
         input: {
           usageStatus: "inactive",
           note: "row없음",
+        },
+      },
+    ]);
+  });
+
+  it("does not overwrite existing user table metadata when marking empty tables", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const overlayStore = new RecordingOverlayStore({
+      profileId: active.id,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [
+        {
+          tableId: "table:orders",
+          usageStatus: "active",
+          comment: "사용자 코멘트",
+          note: "사용자 노트",
+          tags: ["회원"],
+          updatedAt: "2026-06-19T00:00:00.000Z",
+        },
+      ],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [{ ...sampleMetadata.tables[0], rowCount: 0 }],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:orders",
+        input: {
+          usageStatus: "active",
+          note: "사용자 노트",
         },
       },
     ]);
