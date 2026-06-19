@@ -127,18 +127,14 @@ describe("extension manifest", () => {
 
   it("contributes table metadata edit commands from tree context menus", () => {
     const manifest = readManifest();
+    const treeContextMenus = manifest.contributes?.menus?.["view/item/context"] ?? [];
 
-    expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
+    expect(treeContextMenus).toEqual(
       expect.arrayContaining([
         {
           command: "gptdba.openTableDetails",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
           group: "inline@1",
-        },
-        {
-          command: "gptdba.editTableMetadata",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
-          group: "inline@2",
         },
         {
           command: "gptdba.editColumnMetadata",
@@ -155,6 +151,14 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles",
           group: "navigation@5",
         },
+      ]),
+    );
+    expect(treeContextMenus).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "gptdba.editTableMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
+        }),
       ]),
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
