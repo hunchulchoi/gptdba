@@ -13,7 +13,7 @@ import {
   SchemaMetadata,
   TableMetadata,
 } from "../domain/types";
-import { IngestionRun, MetadataStore } from "./metadataStore";
+import { IngestionRun, KeyColumnsForTable, MetadataStore } from "./metadataStore";
 
 interface StoredMetadata {
   run: IngestionRun;
@@ -105,6 +105,42 @@ export class JsonMetadataStore implements MetadataStore {
     }
 
     return columnsByTableId;
+  }
+
+  async getKeyColumnsForTables(tableIds: string[]): Promise<Record<string, KeyColumnsForTable>> {
+    const { metadata } = await this.load();
+    const requested = new Set(tableIds);
+    const keysByTableId: Record<string, KeyColumnsForTable> = {};
+
+    for (const tableId of tableIds) {
+      keysByTableId[tableId] = { primaryKeyColumnIds: [], foreignKeyColumnIds: [] };
+    }
+
+    for (const primaryKey of metadata.primaryKeys) {
+      if (!requested.has(primaryKey.tableId)) {
+        continue;
+      }
+
+      keysByTableId[primaryKey.tableId] = keysByTableId[primaryKey.tableId] ?? {
+        primaryKeyColumnIds: [],
+        foreignKeyColumnIds: [],
+      };
+      keysByTableId[primaryKey.tableId].primaryKeyColumnIds.push(...primaryKey.columnIds);
+    }
+
+    for (const foreignKey of metadata.foreignKeys) {
+      if (!requested.has(foreignKey.sourceTableId)) {
+        continue;
+      }
+
+      keysByTableId[foreignKey.sourceTableId] = keysByTableId[foreignKey.sourceTableId] ?? {
+        primaryKeyColumnIds: [],
+        foreignKeyColumnIds: [],
+      };
+      keysByTableId[foreignKey.sourceTableId].foreignKeyColumnIds.push(...foreignKey.sourceColumnIds);
+    }
+
+    return keysByTableId;
   }
 
   async getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>> {

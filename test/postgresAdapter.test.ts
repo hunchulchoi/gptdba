@@ -173,8 +173,26 @@ describe("normalizePostgresMetadataRows", () => {
           ordinal_position: 1,
         },
       ],
+      [
+        {
+          constraint_schema: "public",
+          constraint_name: "User_pkey",
+          table_schema: "public",
+          table_name: "User",
+          column_name: "id",
+          ordinal_position: 1,
+        },
+      ],
     );
 
+    expect(metadata.primaryKeys).toEqual([
+      {
+        id: "pk:public.User_pkey",
+        tableId: "table:User",
+        columnIds: ["column:User.id"],
+        name: "User_pkey",
+      },
+    ]);
     expect(metadata.foreignKeys).toEqual([
       {
         id: "fk:public.Account_userId_fkey",

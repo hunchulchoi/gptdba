@@ -24,6 +24,15 @@ export interface OracleForeignKeyRow {
   ordinal_position: number;
 }
 
+export interface OraclePrimaryKeyRow {
+  owner: string;
+  constraint_name: string;
+  table_owner: string;
+  table_name: string;
+  column_name: string;
+  ordinal_position: number;
+}
+
 interface OracleDriver {
   getConnection(config: {
     user: string;
@@ -127,12 +136,33 @@ export class OracleAdapter implements DbAdapter {
         {},
         options,
       );
+      const primaryKeyResult = await connection.execute<OraclePrimaryKeyRow>(
+        `
+        select
+          pk.owner,
+          pk.constraint_name,
+          pk.owner as table_owner,
+          pk.table_name,
+          key_columns.column_name,
+          key_columns.position as ordinal_position
+        from all_constraints pk
+        join all_cons_columns key_columns
+          on key_columns.owner = pk.owner
+         and key_columns.constraint_name = pk.constraint_name
+        where pk.constraint_type = 'P'
+          and pk.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+        order by pk.owner, pk.constraint_name, key_columns.position
+        `,
+        {},
+        options,
+      );
 
       return normalizeOracleMetadataRows(
         profile.database,
         normalizeOracleRows<OracleMetadataRow>(result.rows ?? []),
         versionResult.rows?.[0]?.BANNER_FULL ?? versionResult.rows?.[0]?.BANNER,
         normalizeOracleRows<OracleForeignKeyRow>(foreignKeyResult.rows ?? []),
+        normalizeOracleRows<OraclePrimaryKeyRow>(primaryKeyResult.rows ?? []),
       );
     } finally {
       await connection.close().catch(() => undefined);
@@ -145,6 +175,7 @@ export function normalizeOracleMetadataRows(
   rows: OracleMetadataRow[],
   serverVersion?: string,
   foreignKeyRows: OracleForeignKeyRow[] = [],
+  primaryKeyRows: OraclePrimaryKeyRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -191,10 +222,34 @@ export function normalizeOracleMetadataRows(
     schemas: [...schemaMap.values()],
     tables: [...tableMap.values()],
     columns,
-    primaryKeys: [],
+    primaryKeys: normalizeOraclePrimaryKeys(primaryKeyRows),
     foreignKeys: normalizeOracleForeignKeys(foreignKeyRows),
     indexes: [],
   };
+}
+
+function normalizeOraclePrimaryKeys(rows: OraclePrimaryKeyRow[]): DatabaseMetadata["primaryKeys"] {
+  const primaryKeyMap = new Map<string, DatabaseMetadata["primaryKeys"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = primaryKeyMetadataId(row.owner, row.constraint_name);
+    const existing = primaryKeyMap.get(id);
+    const columnId = columnMetadataId(row.table_owner, row.table_name, row.column_name);
+
+    if (existing) {
+      existing.columnIds.push(columnId);
+      continue;
+    }
+
+    primaryKeyMap.set(id, {
+      id,
+      tableId: tableMetadataId(row.table_owner, row.table_name),
+      columnIds: [columnId],
+      name: row.constraint_name,
+    });
+  }
+
+  return [...primaryKeyMap.values()];
 }
 
 function normalizeOracleForeignKeys(rows: OracleForeignKeyRow[]): DatabaseMetadata["foreignKeys"] {
@@ -259,6 +314,10 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 
 function foreignKeyMetadataId(owner: string, constraintName: string): string {
   return `fk:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function primaryKeyMetadataId(owner: string, constraintName: string): string {
+  return `pk:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(constraintName)}`;
 }
 
 function formatOracleServerVersion(version?: string): string | undefined {

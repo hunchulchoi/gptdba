@@ -81,6 +81,31 @@ class MemoryMetadataStore implements MetadataStore {
     }, {});
   }
 
+  async getKeyColumnsForTables(
+    tableIds: string[],
+  ): Promise<Record<string, { primaryKeyColumnIds: string[]; foreignKeyColumnIds: string[] }>> {
+    const requested = new Set(tableIds);
+    const keysByTableId: Record<string, { primaryKeyColumnIds: string[]; foreignKeyColumnIds: string[] }> = {};
+
+    for (const tableId of tableIds) {
+      keysByTableId[tableId] = { primaryKeyColumnIds: [], foreignKeyColumnIds: [] };
+    }
+
+    for (const primaryKey of this.metadata.primaryKeys) {
+      if (requested.has(primaryKey.tableId)) {
+        keysByTableId[primaryKey.tableId]?.primaryKeyColumnIds.push(...primaryKey.columnIds);
+      }
+    }
+
+    for (const foreignKey of this.metadata.foreignKeys) {
+      if (requested.has(foreignKey.sourceTableId)) {
+        keysByTableId[foreignKey.sourceTableId]?.foreignKeyColumnIds.push(...foreignKey.sourceColumnIds);
+      }
+    }
+
+    return keysByTableId;
+  }
+
   async getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>> {
     const requested = new Set(tableIds);
     return this.metadata.indexes.reduce<Record<string, IndexMetadata[]>>((indexesByTableId, index) => {
@@ -223,6 +248,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             updatedAt: "2026-06-09T07:20:00.000Z",
           },
         ],
+        columnMetadata: [
+          {
+            columnId: "column:orders.customer_id",
+            comment: "주문 고객",
+            updatedAt: "2026-06-09T07:21:00.000Z",
+          },
+        ],
       }),
     );
 
@@ -284,15 +316,16 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         label: "id",
         columnId: "column:orders.id",
-        description: "integer · not null",
-        iconPath: { id: "symbol-field" },
+        description: "PK · integer · not null",
+        iconPath: { id: "key" },
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({
         label: "customer_id",
         columnId: "column:orders.customer_id",
-        description: "integer · not null",
-        iconPath: { id: "symbol-field" },
+        description: "FK · 주문 고객 · integer · not null",
+        tooltip: "customer_id: integer not null\nFK\nComment: 주문 고객",
+        iconPath: { id: "references" },
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({

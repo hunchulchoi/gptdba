@@ -11,6 +11,11 @@ import {
   TableMetadata,
 } from "../domain/types";
 
+export interface KeyColumnsForTable {
+  primaryKeyColumnIds: string[];
+  foreignKeyColumnIds: string[];
+}
+
 export interface IngestionRun {
   id: string;
   startedAt: string;
@@ -27,6 +32,7 @@ export interface MetadataStore {
   listTables(): Promise<TableMetadata[]>;
   getTable(tableId: string): Promise<TableMetadata | undefined>;
   getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>>;
+  getKeyColumnsForTables(tableIds: string[]): Promise<Record<string, KeyColumnsForTable>>;
   getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>>;
   getTableNeighborhood(tableId: string, depth: number): Promise<ErdGraph>;
   getSchemaGraph(schemaId: string): Promise<ErdGraph>;

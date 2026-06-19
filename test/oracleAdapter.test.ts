@@ -100,8 +100,26 @@ describe("normalizeOracleMetadataRows", () => {
           ordinal_position: 1,
         },
       ],
+      [
+        {
+          owner: "APP",
+          constraint_name: "CUSTOMERS_PK",
+          table_owner: "APP",
+          table_name: "CUSTOMERS",
+          column_name: "ID",
+          ordinal_position: 1,
+        },
+      ],
     );
 
+    expect(metadata.primaryKeys).toEqual([
+      {
+        id: "pk:APP.CUSTOMERS_PK",
+        tableId: "table:APP.CUSTOMERS",
+        columnIds: ["column:APP.CUSTOMERS.ID"],
+        name: "CUSTOMERS_PK",
+      },
+    ]);
     expect(metadata.foreignKeys).toEqual([
       {
         id: "fk:APP.ORDERS_CUSTOMER_FK",

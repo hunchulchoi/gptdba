@@ -1,8 +1,8 @@
 import type * as vscode from "vscode";
 import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, TableMetadata } from "../domain/types";
-import { SemanticOverlay, TableMetadataOverlay, TableUsageStatus } from "../domain/semanticOverlay";
+import { ColumnMetadataOverlay, SemanticOverlay, TableMetadataOverlay, TableUsageStatus } from "../domain/semanticOverlay";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
-import { MetadataStore } from "../store/metadataStore";
+import { KeyColumnsForTable, MetadataStore } from "../store/metadataStore";
 import {
   createDatabaseProfilesPresentationModel,
   formatDatabaseProfileConnection,
@@ -52,6 +52,8 @@ const TREE_ICONS = {
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
   column: "symbol-field",
+  primaryKeyColumn: "key",
+  foreignKeyColumn: "references",
   index: "key",
   empty: "info",
 } as const;
@@ -341,18 +343,32 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     if (!this.metadataStore || !section.profileId || !section.tableId || !section.sectionKind) {
       return [];
     }
+    const tableId = section.tableId;
 
     if (section.sectionKind === "indexes") {
-      const indexesByTableId = await this.metadataStore.getIndexesForTables([section.tableId]);
-      return (indexesByTableId[section.tableId] ?? []).map((index) =>
-        this.toIndexTreeItem(section.profileId ?? "", section.tableId ?? "", index),
+      const indexesByTableId = await this.metadataStore.getIndexesForTables([tableId]);
+      return (indexesByTableId[tableId] ?? []).map((index) =>
+        this.toIndexTreeItem(section.profileId ?? "", tableId, index),
       );
     }
 
-    const columnsByTableId = await this.metadataStore.getColumnsForTables([section.tableId]);
-    return (columnsByTableId[section.tableId] ?? [])
+    const [columnsByTableId, keysByTableId, overlay] = await Promise.all([
+      this.metadataStore.getColumnsForTables([tableId]),
+      this.metadataStore.getKeyColumnsForTables([tableId]),
+      this.overlayStore?.getOverlay(section.profileId),
+    ]);
+    const columnMetadataById = new Map((overlay?.columnMetadata ?? []).map((metadata) => [metadata.columnId, metadata]));
+    return (columnsByTableId[tableId] ?? [])
       .sort((a, b) => a.ordinal - b.ordinal)
-      .map((column) => this.toColumnTreeItem(section.profileId ?? "", section.tableId ?? "", column));
+      .map((column) =>
+        this.toColumnTreeItem(
+          section.profileId ?? "",
+          tableId,
+          column,
+          columnMetadataById.get(column.id),
+          keysByTableId[tableId],
+        ),
+      );
   }
 
   private toSchemaTreeItem(profileId: string, schema: SchemaMetadata): DatabaseProfilesTreeItem {
@@ -429,16 +445,23 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private toColumnTreeItem(profileId: string, tableId: string, column: ColumnMetadata): DatabaseProfilesTreeItem {
+  private toColumnTreeItem(
+    profileId: string,
+    tableId: string,
+    column: ColumnMetadata,
+    metadata?: ColumnMetadataOverlay,
+    keys?: KeyColumnsForTable,
+  ): DatabaseProfilesTreeItem {
+    const keyRole = getColumnKeyRole(column.id, keys);
     return {
       nodeType: "column",
       profileId,
       tableId,
       columnId: column.id,
       label: column.name,
-      description: `${column.dataType} · ${column.nullable ? "nullable" : "not null"}`,
-      tooltip: `${column.name}: ${column.dataType}${column.nullable ? "" : " not null"}`,
-      iconPath: this.icon(TREE_ICONS.column),
+      description: formatColumnDescription(column, metadata, keyRole),
+      tooltip: formatColumnTooltip(column, metadata, keyRole),
+      iconPath: this.icon(columnIconId(keyRole)),
       collapsibleState: TREE_ITEM_NONE,
       contextValue: "databaseColumn",
     };
@@ -472,6 +495,7 @@ function isMetadataStore(value: MetadataStore | Partial<DatabaseProfilesTreeComm
       "listTables" in value &&
       "getServerMetadata" in value &&
       "getColumnsForTables" in value &&
+      "getKeyColumnsForTables" in value &&
       "getIndexesForTables" in value &&
       typeof value.listSchemas === "function",
   );
@@ -538,6 +562,76 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
 function formatRowCount(rowCount: number | undefined): string {
   const count = rowCount ?? 0;
   return count.toLocaleString("en-US");
+}
+
+type ColumnKeyRole = "primary" | "foreign" | "primaryForeign" | undefined;
+
+function getColumnKeyRole(columnId: string, keys?: KeyColumnsForTable): ColumnKeyRole {
+  const primary = keys?.primaryKeyColumnIds.includes(columnId) ?? false;
+  const foreign = keys?.foreignKeyColumnIds.includes(columnId) ?? false;
+
+  if (primary && foreign) {
+    return "primaryForeign";
+  }
+
+  if (primary) {
+    return "primary";
+  }
+
+  if (foreign) {
+    return "foreign";
+  }
+
+  return undefined;
+}
+
+function columnIconId(role: ColumnKeyRole): string {
+  if (role === "primary" || role === "primaryForeign") {
+    return TREE_ICONS.primaryKeyColumn;
+  }
+
+  if (role === "foreign") {
+    return TREE_ICONS.foreignKeyColumn;
+  }
+
+  return TREE_ICONS.column;
+}
+
+function formatColumnDescription(
+  column: ColumnMetadata,
+  metadata?: ColumnMetadataOverlay,
+  role?: ColumnKeyRole,
+): string {
+  return [
+    formatColumnKeyRole(role),
+    metadata?.comment,
+    column.dataType,
+    column.nullable ? "nullable" : "not null",
+  ].filter(Boolean).join(" · ");
+}
+
+function formatColumnTooltip(column: ColumnMetadata, metadata?: ColumnMetadataOverlay, role?: ColumnKeyRole): string {
+  return [
+    `${column.name}: ${column.dataType}${column.nullable ? "" : " not null"}`,
+    formatColumnKeyRole(role),
+    metadata?.comment ? `Comment: ${metadata.comment}` : undefined,
+  ].filter(Boolean).join("\n");
+}
+
+function formatColumnKeyRole(role: ColumnKeyRole): string | undefined {
+  if (role === "primaryForeign") {
+    return "PK · FK";
+  }
+
+  if (role === "primary") {
+    return "PK";
+  }
+
+  if (role === "foreign") {
+    return "FK";
+  }
+
+  return undefined;
 }
 
 function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {

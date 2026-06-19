@@ -86,6 +86,10 @@ class RecordingMetadataStore implements MetadataStore {
     throw new Error("not used");
   }
 
+  async getKeyColumnsForTables(): Promise<Record<string, { primaryKeyColumnIds: never[]; foreignKeyColumnIds: never[] }>> {
+    throw new Error("not used");
+  }
+
   async getTableNeighborhood(): Promise<never> {
     throw new Error("not used");
   }
