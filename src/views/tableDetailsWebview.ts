@@ -107,6 +107,17 @@ export function renderTableDetailsWebviewHtml(
       text-transform: uppercase;
     }
 
+    .usage-control {
+      display: grid;
+      gap: 4px;
+    }
+
+    .usage-current {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
     input, textarea, select {
       box-sizing: border-box;
       width: 100%;
@@ -320,7 +331,7 @@ export function renderTableDetailsWebviewHtml(
     <section>
       <h2>User Metadata</h2>
       <div class="identity">
-        <label class="kv"><span class="label">Usage</span>${renderUsageSelect(model.tableMetadata.usageStatus)}</label>
+        <label class="kv"><span class="label">Usage</span>${renderUsageControl(model.tableMetadata.usageStatus)}</label>
         <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}"></label>
       </div>
       <label class="kv"><span class="label">Memo</span><textarea name="table-memo" data-original="${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}">${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}</textarea></label>
@@ -453,6 +464,10 @@ function renderIdentityItem(item: { label: string; value: string }): string {
   return `<div class="kv"><span class="label">${escapeHtml(item.label)}</span><span>${escapeHtml(item.value)}</span></div>`;
 }
 
+function renderUsageControl(value: string): string {
+  return `<span class="usage-control">${renderUsageSelect(value)}<span class="usage-current">현재: ${escapeHtml(usageStatusLabel(value))}</span></span>`;
+}
+
 function renderUsageSelect(value: string): string {
   const options = [
     ["", ""],
@@ -463,6 +478,19 @@ function renderUsageSelect(value: string): string {
   return `<select name="table-usage" data-original="${escapeHtml(value)}">${options.map(([optionValue, label]) =>
     `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("")}</select>`;
+}
+
+function usageStatusLabel(value: string): string {
+  if (value === "active") {
+    return "사용";
+  }
+  if (value === "inactive") {
+    return "미사용";
+  }
+  if (value === "temporary") {
+    return "임시";
+  }
+  return "미지정";
 }
 
 function renderTableTitleComment(model: TableDetailsPresentationModel): string {
