@@ -50,6 +50,8 @@ export interface CommandHandlers {
 
 const TREE_ICON_FILES: Record<string, string> = {
   postgres: "media/postgres.svg",
+  "column-pk": "media/column-pk.svg",
+  "column-fk": "media/column-fk.svg",
   "table-inactive": "media/table-inactive.svg",
   "table-temporary": "media/table-temporary.svg",
 };

@@ -319,7 +319,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         label: "id",
         columnId: "column:orders.id",
         description: "PK · integer · not null",
-        iconPath: { id: "key" },
+        iconPath: { id: "column-pk" },
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({
@@ -327,7 +327,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         columnId: "column:orders.customer_id",
         description: "FK · 주문 고객 · integer · not null",
         tooltip: "customer_id: integer not null\nFK\nComment: 주문 고객",
-        iconPath: { id: "references" },
+        iconPath: { id: "column-fk" },
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({

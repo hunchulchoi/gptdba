@@ -52,8 +52,8 @@ const TREE_ICONS = {
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
   column: "symbol-field",
-  primaryKeyColumn: "key",
-  foreignKeyColumn: "references",
+  primaryKeyColumn: "column-pk",
+  foreignKeyColumn: "column-fk",
   index: "key",
   empty: "info",
 } as const;
