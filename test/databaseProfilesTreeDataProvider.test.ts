@@ -267,7 +267,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         description: "임시 · 주문 헤더 · 3 columns",
         tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n3 columns",
-        iconPath: { id: "table", color: "descriptionForeground" },
+        iconPath: { id: "table-temporary" },
         contextValue: "databaseTable",
       }),
     );

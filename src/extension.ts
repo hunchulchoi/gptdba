@@ -48,6 +48,12 @@ export interface CommandHandlers {
   analyzeTableImpact(tableId: string): Promise<string>;
 }
 
+const TREE_ICON_FILES: Record<string, string> = {
+  postgres: "media/postgres.svg",
+  "table-inactive": "media/table-inactive.svg",
+  "table-temporary": "media/table-temporary.svg",
+};
+
 export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
   const metadataDirectory = resolveMetadataStorageDirectory(vscodeApi, context);
@@ -67,10 +73,14 @@ export function activate(context: vscode.ExtensionContext): void {
     profiles,
     store,
     {},
-    (iconId, color) =>
-      iconId === "postgres"
-        ? vscodeApi.Uri.file(context.asAbsolutePath("media/postgres.svg"))
-        : new vscodeApi.ThemeIcon(iconId, color ? new vscodeApi.ThemeColor(color) : undefined),
+    (iconId, color) => {
+      const iconFile = TREE_ICON_FILES[iconId];
+      if (iconFile) {
+        return vscodeApi.Uri.file(context.asAbsolutePath(iconFile));
+      }
+
+      return new vscodeApi.ThemeIcon(iconId, color ? new vscodeApi.ThemeColor(color) : undefined);
+    },
     overlayStore,
   );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);

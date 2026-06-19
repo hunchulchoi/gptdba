@@ -46,6 +46,8 @@ const TREE_ICONS = {
   tablesGroup: "list-tree",
   viewsGroup: "eye",
   table: "table",
+  inactiveTable: "table-inactive",
+  temporaryTable: "table-temporary",
   view: "preview",
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
@@ -398,7 +400,6 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     columns: ColumnMetadata[],
     metadata?: TableMetadataOverlay,
   ): DatabaseProfilesTreeItem {
-    const muted = isMutedUsageStatus(metadata?.usageStatus);
     return {
       nodeType: "table",
       profileId,
@@ -407,7 +408,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label: table.name,
       description: formatTableDescription(columns.length, metadata),
       tooltip: formatTableTooltip(table, columns.length, metadata),
-      iconPath: this.icon(table.kind === "table" ? TREE_ICONS.table : TREE_ICONS.view, muted ? "descriptionForeground" : undefined),
+      iconPath: this.icon(tableIconId(table, metadata?.usageStatus)),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: "databaseTable",
     };
@@ -540,8 +541,20 @@ function formatTableTooltip(table: TableMetadata, columnCount: number, metadata?
   return details.filter(Boolean).join("\n");
 }
 
-function isMutedUsageStatus(status?: TableUsageStatus): boolean {
-  return status === "inactive" || status === "temporary";
+function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {
+  if (table.kind !== "table") {
+    return TREE_ICONS.view;
+  }
+
+  if (status === "inactive") {
+    return TREE_ICONS.inactiveTable;
+  }
+
+  if (status === "temporary") {
+    return TREE_ICONS.temporaryTable;
+  }
+
+  return TREE_ICONS.table;
 }
 
 function usageStatusLabel(status: TableUsageStatus): string {
