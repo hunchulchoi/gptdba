@@ -67,10 +67,11 @@ export function activate(context: vscode.ExtensionContext): void {
     profiles,
     store,
     {},
-    (iconId) =>
+    (iconId, color) =>
       iconId === "postgres"
         ? vscodeApi.Uri.file(context.asAbsolutePath("media/postgres.svg"))
-        : new vscodeApi.ThemeIcon(iconId),
+        : new vscodeApi.ThemeIcon(iconId, color ? new vscodeApi.ThemeColor(color) : undefined),
+    overlayStore,
   );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);
   statusBar.command = "gptdba.indexDatabaseMetadata";

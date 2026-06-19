@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ColumnMetadata, DatabaseMetadata, ErdGraph, ImpactCandidate, IndexMetadata, SchemaMetadata, SearchQuery, SearchResult, TableMetadata } from "../src/domain/types";
+import { SemanticOverlay } from "../src/domain/semanticOverlay";
 import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profiles/databaseProfiles";
 import { IngestionRun, MetadataStore } from "../src/store/metadataStore";
 import {
@@ -102,6 +103,26 @@ class MemoryMetadataStore implements MetadataStore {
   }
 }
 
+class MemorySemanticOverlayStore {
+  constructor(private readonly overlay: SemanticOverlay) {}
+
+  async getOverlay(_profileId: string): Promise<SemanticOverlay> {
+    return this.overlay;
+  }
+}
+
+function emptyOverlay(profileId: string): SemanticOverlay {
+  return {
+    profileId,
+    tableNotes: [],
+    columnNotes: [],
+    semanticRelations: [],
+    tableMetadata: [],
+    columnMetadata: [],
+    virtualForeignKeys: [],
+  };
+}
+
 describe("DatabaseProfilesTreeDataProvider", () => {
   it("renders the saved profiles and marks the active one", async () => {
     const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
@@ -184,7 +205,23 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         },
       ],
     };
-    const provider = new DatabaseProfilesTreeDataProvider(manager, new MemoryMetadataStore(metadataWithIndex));
+    const provider = new DatabaseProfilesTreeDataProvider(
+      manager,
+      new MemoryMetadataStore(metadataWithIndex),
+      {},
+      (id, color) => (color ? { id, color } : { id }),
+      new MemorySemanticOverlayStore({
+        ...emptyOverlay(profile.id),
+        tableMetadata: [
+          {
+            tableId: "table:orders",
+            usageStatus: "temporary",
+            comment: "주문 헤더",
+            updatedAt: "2026-06-09T07:20:00.000Z",
+          },
+        ],
+      }),
+    );
 
     const [profileItem] = await provider.getChildren();
     const databaseItems = await provider.getChildren(profileItem);
@@ -228,8 +265,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
-        description: "3 columns",
-        iconPath: { id: "table" },
+        description: "임시 · 주문 헤더 · 3 columns",
+        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n3 columns",
+        iconPath: { id: "table", color: "descriptionForeground" },
         contextValue: "databaseTable",
       }),
     );

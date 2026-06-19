@@ -1,5 +1,6 @@
 import type * as vscode from "vscode";
 import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, TableMetadata } from "../domain/types";
+import { SemanticOverlay, TableMetadataOverlay, TableUsageStatus } from "../domain/semanticOverlay";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
 import { MetadataStore } from "../store/metadataStore";
 import {
@@ -18,7 +19,11 @@ interface TreeCommand {
 }
 
 type TreeIcon = vscode.TreeItem["iconPath"];
-type TreeIconFactory = (id: string) => TreeIcon;
+type TreeIconFactory = (id: string, color?: string) => TreeIcon;
+
+interface SemanticOverlayReader {
+  getOverlay(profileId: string): Promise<SemanticOverlay>;
+}
 
 interface DatabaseProfilesTreeCommandIds {
   addProfile: string;
@@ -110,6 +115,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     metadataStoreOrCommandIds?: MetadataStore | Partial<DatabaseProfilesTreeCommandIds>,
     commandIds: Partial<DatabaseProfilesTreeCommandIds> = {},
     private readonly iconFactory: TreeIconFactory = icon,
+    private readonly overlayStore?: SemanticOverlayReader,
   ) {
     if (isMetadataStore(metadataStoreOrCommandIds)) {
       this.metadataStore = metadataStoreOrCommandIds;
@@ -300,8 +306,14 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const tables = (await this.metadataStore.listTables())
       .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
       .sort((a, b) => a.name.localeCompare(b.name));
-    const columnsByTableId = await this.metadataStore.getColumnsForTables(tables.map((table) => table.id));
-    return tables.map((table) => this.toTableTreeItem(group.profileId ?? "", table, columnsByTableId[table.id] ?? []));
+    const [columnsByTableId, overlay] = await Promise.all([
+      this.metadataStore.getColumnsForTables(tables.map((table) => table.id)),
+      this.overlayStore?.getOverlay(group.profileId),
+    ]);
+    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    return tables.map((table) =>
+      this.toTableTreeItem(group.profileId ?? "", table, columnsByTableId[table.id] ?? [], metadataByTableId.get(table.id)),
+    );
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -380,16 +392,22 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private toTableTreeItem(profileId: string, table: TableMetadata, columns: ColumnMetadata[]): DatabaseProfilesTreeItem {
+  private toTableTreeItem(
+    profileId: string,
+    table: TableMetadata,
+    columns: ColumnMetadata[],
+    metadata?: TableMetadataOverlay,
+  ): DatabaseProfilesTreeItem {
+    const muted = isMutedUsageStatus(metadata?.usageStatus);
     return {
       nodeType: "table",
       profileId,
       schemaId: table.schemaId,
       tableId: table.id,
       label: table.name,
-      description: `${columns.length} ${pluralize("column", columns.length)}`,
-      tooltip: `${table.kind} ${table.name}`,
-      iconPath: this.icon(table.kind === "table" ? TREE_ICONS.table : TREE_ICONS.view),
+      description: formatTableDescription(columns.length, metadata),
+      tooltip: formatTableTooltip(table, columns.length, metadata),
+      iconPath: this.icon(table.kind === "table" ? TREE_ICONS.table : TREE_ICONS.view, muted ? "descriptionForeground" : undefined),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: "databaseTable",
     };
@@ -445,8 +463,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private icon(id: string): TreeIcon {
-    return this.iconFactory(id);
+  private icon(id: string, color?: string): TreeIcon {
+    return this.iconFactory(id, color);
   }
 }
 
@@ -484,8 +502,8 @@ function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): Datab
   };
 }
 
-function icon(id: string): TreeIcon {
-  return { id };
+function icon(id: string, color?: string): TreeIcon {
+  return color ? { id, color: { id: color } as vscode.ThemeColor } : { id };
 }
 
 function formatProfileServerDescription(
@@ -501,6 +519,41 @@ function formatProfileServerDescription(
 
 function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
+}
+
+function formatTableDescription(columnCount: number, metadata?: TableMetadataOverlay): string {
+  const parts = [
+    metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
+    metadata?.comment,
+    `${columnCount} ${pluralize("column", columnCount)}`,
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+
+function formatTableTooltip(table: TableMetadata, columnCount: number, metadata?: TableMetadataOverlay): string {
+  const details = [
+    `${table.kind} ${table.name}`,
+    metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
+    metadata?.comment ? `Comment: ${metadata.comment}` : undefined,
+    `${columnCount} ${pluralize("column", columnCount)}`,
+  ];
+  return details.filter(Boolean).join("\n");
+}
+
+function isMutedUsageStatus(status?: TableUsageStatus): boolean {
+  return status === "inactive" || status === "temporary";
+}
+
+function usageStatusLabel(status: TableUsageStatus): string {
+  if (status === "inactive") {
+    return "미사용";
+  }
+
+  if (status === "temporary") {
+    return "임시";
+  }
+
+  return "사용";
 }
 
 function isMissingMetadataError(error: unknown): boolean {
