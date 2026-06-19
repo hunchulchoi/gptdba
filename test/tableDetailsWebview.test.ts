@@ -24,7 +24,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           dataType: "integer",
           nullableText: "not null",
           keyRole: "FK",
-          comment: "",
+          comment: "Customer reference",
           userComment: "Buyer",
           userNote: "References customers",
           personalInfo: false,
@@ -49,6 +49,9 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Used by checkout");
     expect(html).toContain('option value="active" selected');
     expect(html).toContain('data-column-id="column:orders.customer_id"');
+    expect(html).toContain('class="column-db-comment"');
+    expect(html).toContain("Customer reference");
+    expect(html).not.toContain("<th>DB Comment</th>");
     expect(html).toContain('class="column-flags"');
     expect(html).toContain(".metadata-table tbody tr:nth-child(even)");
     expect(html).toContain(".metadata-table tbody tr:hover");

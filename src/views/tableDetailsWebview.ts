@@ -139,6 +139,17 @@ export function renderTableDetailsWebviewHtml(
       background: color-mix(in srgb, var(--surface), var(--accent) 14%);
     }
 
+    .column-name-cell {
+      min-width: 150px;
+    }
+
+    .column-db-comment {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
     .actions {
       display: flex;
       gap: 8px;
@@ -394,16 +405,15 @@ function renderColumns(model: TableDetailsPresentationModel): string {
 
   return `<table class="metadata-table">
     <thead>
-      <tr><th>#</th><th>Name</th><th>Type</th><th>Null</th><th>Key</th><th>DB Comment</th><th>User Metadata</th></tr>
+      <tr><th>#</th><th>Name</th><th>Type</th><th>Null</th><th>Key</th><th>User Metadata</th></tr>
     </thead>
     <tbody>
       ${model.columns.map((column) => `<tr>
         <td>${column.ordinal}</td>
-        <td>${escapeHtml(column.name)}</td>
+        <td class="column-name-cell">${escapeHtml(column.name)}${renderColumnDbComment(column.comment)}</td>
         <td>${escapeHtml(column.dataType)}</td>
         <td>${escapeHtml(column.nullableText)}</td>
         <td>${escapeHtml(column.keyRole)}</td>
-        <td>${escapeHtml(column.comment)}</td>
         <td data-column-id="${escapeHtml(column.id)}">
           <div class="column-metadata-editor">
             <div class="column-flags">
@@ -416,6 +426,10 @@ function renderColumns(model: TableDetailsPresentationModel): string {
       </tr>`).join("\n")}
     </tbody>
   </table>`;
+}
+
+function renderColumnDbComment(comment: string): string {
+  return comment ? `<div class="column-db-comment">${escapeHtml(comment)}</div>` : "";
 }
 
 function renderPrimaryKeys(model: TableDetailsPresentationModel): string {
