@@ -30,6 +30,19 @@ describe("renderTableDetailsWebviewHtml", () => {
           personalInfo: false,
           encrypted: false,
         },
+        {
+          id: "column:orders.total_amount",
+          name: "total_amount",
+          ordinal: 3,
+          dataType: "numeric",
+          nullableText: "not null",
+          keyRole: "",
+          comment: "",
+          userComment: "",
+          userNote: "",
+          personalInfo: false,
+          encrypted: false,
+        },
       ],
       primaryKeys: [{ name: "orders_pkey", columnsText: "id" }],
       relationships: [{ name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" }],
@@ -72,6 +85,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("beforeunload");
     expect(html).toContain("Unsaved changes");
     expect(html).toContain("markDirty");
+    expect(html).toContain("syncMemoHeight");
+    expect(html).toContain('class="compact-memo expanded-memo"');
+    expect(html).toContain('class="compact-memo"');
+    expect(html).toContain('aria-label="total_amount memo"');
+    expect(html).toContain(".compact-memo");
+    expect(html).toContain(".compact-memo:focus");
     expect(html).toContain(".dirty");
     expect(html).not.toContain("saveTableMetadata");
     expect(html).not.toContain("saveColumnMetadata");

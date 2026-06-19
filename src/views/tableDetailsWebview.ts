@@ -102,6 +102,21 @@ export function renderTableDetailsWebviewHtml(
       resize: vertical;
     }
 
+    .compact-memo {
+      min-height: 30px;
+      height: 30px;
+      overflow: hidden;
+      resize: none;
+    }
+
+    .compact-memo:focus,
+    .compact-memo.expanded-memo {
+      min-height: 72px;
+      height: auto;
+      overflow: auto;
+      resize: vertical;
+    }
+
     button {
       border: 0;
       background: var(--button);
@@ -313,6 +328,10 @@ export function renderTableDetailsWebviewHtml(
       input.classList.toggle("dirty", currentValue(input) !== input.dataset.original);
     }
 
+    function syncMemoHeight(textarea) {
+      textarea.classList.toggle("expanded-memo", textarea.value.trim().length > 0 || document.activeElement === textarea);
+    }
+
     function buildSavePayload() {
       const form = new FormData(detailsForm);
       return {
@@ -348,8 +367,16 @@ export function renderTableDetailsWebviewHtml(
         input.dataset.original = currentValue(input);
       }
       markDirty(input);
+      if (input.classList.contains("compact-memo")) {
+        syncMemoHeight(input);
+        input.addEventListener("focus", () => syncMemoHeight(input));
+        input.addEventListener("blur", () => syncMemoHeight(input));
+      }
       input.addEventListener("input", () => {
         markDirty(input);
+        if (input.classList.contains("compact-memo")) {
+          syncMemoHeight(input);
+        }
         postDirtyState();
       });
       input.addEventListener("change", () => {
@@ -420,12 +447,18 @@ function renderColumns(model: TableDetailsPresentationModel): string {
               <label title="Personal info"><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}" aria-label="Personal info"${column.personalInfo ? " checked" : ""}><span class="flag-icon personal-info-icon" aria-hidden="true"></span></label>
               <label title="Encrypted"><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}" aria-label="Encrypted"${column.encrypted ? " checked" : ""}><span class="flag-icon encrypted-icon" aria-hidden="true"></span></label>
             </div>
-            <textarea name="column-memo" data-original="${escapeHtml(formatMemo(column.userComment, column.userNote))}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(formatMemo(column.userComment, column.userNote))}</textarea>
+            ${renderColumnMemo(column)}
           </div>
         </td>
       </tr>`).join("\n")}
     </tbody>
   </table>`;
+}
+
+function renderColumnMemo(column: TableDetailsPresentationModel["columns"][number]): string {
+  const memo = formatMemo(column.userComment, column.userNote);
+  const className = memo ? "compact-memo expanded-memo" : "compact-memo";
+  return `<textarea name="column-memo" class="${className}" data-original="${escapeHtml(memo)}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(memo)}</textarea>`;
 }
 
 function renderColumnDbComment(comment: string): string {
