@@ -25,6 +25,7 @@
     "onCommand:gptdba.editTableMetadata",
     "onCommand:gptdba.editColumnMetadata",
     "onCommand:gptdba.openMetadataJsonl",
+    "onCommand:gptdba.searchTables",
     "onCommand:gptdba.showTablesByTag",
     "onCommand:gptdba.searchTablesAndColumns",
     "onCommand:gptdba.openErdAroundTable",
@@ -118,24 +119,29 @@
           "group": "inline@1"
         },
         {
-          "command": "gptdba.refreshTables",
+          "command": "gptdba.searchTables",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
           "group": "inline@1"
         },
         {
-          "command": "gptdba.openErdFromTablesGroup",
+          "command": "gptdba.refreshTables",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
           "group": "inline@2"
         },
         {
+          "command": "gptdba.openErdFromTablesGroup",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          "group": "inline@3"
+        },
+        {
           "command": "gptdba.hideUnusedTables",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
-          "group": "inline@3"
+          "group": "inline@4"
         },
         {
           "command": "gptdba.showUnusedTables",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
-          "group": "inline@3"
+          "group": "inline@4"
         },
         {
           "command": "gptdba.openTableDetails",
@@ -201,6 +207,11 @@
       {
         "command": "gptdba.openMetadataJsonl",
         "title": "GPTDBA: Open Metadata JSONL"
+      },
+      {
+        "command": "gptdba.searchTables",
+        "title": "GPTDBA: Search Tables",
+        "icon": "$(search)"
       },
       {
         "command": "gptdba.showTablesByTag",

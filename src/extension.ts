@@ -6,6 +6,7 @@ import { ErdService } from "./services/erdService";
 import { DatabaseIndexingService, DatabaseIndexResult, DbAdapterRegistry } from "./services/databaseIndexingService";
 import { ImpactAnalysisService } from "./services/impactAnalysisService";
 import { SearchService } from "./services/searchService";
+import { searchTableMetadata } from "./services/tableSearchService";
 import { createDatabaseStatusPresentationModel } from "./core/databaseStatusPresentationModel";
 import {
   createImpactPresentationModel,
@@ -265,6 +266,48 @@ export function activate(context: vscode.ExtensionContext): void {
     vscodeApi.commands.registerCommand("gptdba.openMetadataJsonl", async () => {
       const document = await vscodeApi.workspace.openTextDocument(await overlayStore.getJsonlPath());
       await vscodeApi.window.showTextDocument(document);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.searchTables", async () => {
+      const activeProfile = await profiles.getActiveProfile();
+      if (!activeProfile) {
+        await vscodeApi.window.showInformationMessage("No active database profile.");
+        return;
+      }
+
+      const query = await vscodeApi.window.showInputBox({ prompt: "Search tables by name, comment, or note" });
+      if (!query) {
+        return;
+      }
+
+      try {
+        const results = await searchTableMetadata(store, overlayStore, activeProfile.id, query);
+        if (results.length === 0) {
+          await vscodeApi.window.showInformationMessage(`No tables found for "${query}".`);
+          return;
+        }
+
+        const selection = await vscodeApi.window.showQuickPick(
+          results.map((result) => ({
+            label: result.label,
+            description: result.description,
+            detail: result.detail,
+            tableId: result.tableId,
+          })),
+          { placeHolder: "Select a table" },
+        );
+        if (!selection) {
+          return;
+        }
+
+        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, activeProfile.id, selection.tableId);
+      } catch (error) {
+        if (isMissingMetadataError(error)) {
+          await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
+          return;
+        }
+
+        throw error;
+      }
     }),
     vscodeApi.commands.registerCommand("gptdba.showTablesByTag", async () => {
       const activeProfile = await profiles.getActiveProfile();

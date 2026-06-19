@@ -49,35 +49,45 @@ describe("extension manifest", () => {
     );
   });
 
-  it("shows refresh, ERD, and unused-filter inline actions on the Tables group", () => {
+  it("shows search, refresh, ERD, and unused-filter inline actions on the Tables group", () => {
     const manifest = readManifest();
 
     expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
       expect.arrayContaining([
         {
-          command: "gptdba.refreshTables",
+          command: "gptdba.searchTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
           group: "inline@1",
         },
         {
-          command: "gptdba.openErdFromTablesGroup",
+          command: "gptdba.refreshTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
           group: "inline@2",
         },
         {
+          command: "gptdba.openErdFromTablesGroup",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          group: "inline@3",
+        },
+        {
           command: "gptdba.hideUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
-          group: "inline@3",
+          group: "inline@4",
         },
         {
           command: "gptdba.showUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
-          group: "inline@3",
+          group: "inline@4",
         },
       ]),
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({
+          command: "gptdba.searchTables",
+          title: "GPTDBA: Search Tables",
+          icon: "$(search)",
+        }),
         expect.objectContaining({
           command: "gptdba.refreshTables",
           title: "GPTDBA: Refresh Tables",
