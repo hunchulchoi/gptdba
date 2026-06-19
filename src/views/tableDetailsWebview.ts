@@ -131,6 +131,14 @@ export function renderTableDetailsWebviewHtml(
       text-transform: uppercase;
     }
 
+    .metadata-table tbody tr:nth-child(even) {
+      background: color-mix(in srgb, var(--surface), var(--field) 45%);
+    }
+
+    .metadata-table tbody tr:hover {
+      background: color-mix(in srgb, var(--surface), var(--accent) 14%);
+    }
+
     .actions {
       display: flex;
       gap: 8px;
@@ -146,7 +154,17 @@ export function renderTableDetailsWebviewHtml(
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 8px;
+    }
+
+    .column-metadata-editor {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .column-metadata-editor textarea {
+      flex: 1 1 220px;
+      min-width: 160px;
     }
 
     .column-flags label {
@@ -374,7 +392,7 @@ function renderColumns(model: TableDetailsPresentationModel): string {
     return `<p class="muted">No indexed columns.</p>`;
   }
 
-  return `<table>
+  return `<table class="metadata-table">
     <thead>
       <tr><th>#</th><th>Name</th><th>Type</th><th>Null</th><th>Key</th><th>DB Comment</th><th>User Metadata</th></tr>
     </thead>
@@ -387,10 +405,12 @@ function renderColumns(model: TableDetailsPresentationModel): string {
         <td>${escapeHtml(column.keyRole)}</td>
         <td>${escapeHtml(column.comment)}</td>
         <td data-column-id="${escapeHtml(column.id)}">
-          <textarea name="column-memo" data-original="${escapeHtml(formatMemo(column.userComment, column.userNote))}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(formatMemo(column.userComment, column.userNote))}</textarea>
-          <div class="column-flags">
-            <label title="Personal info"><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}" aria-label="Personal info"${column.personalInfo ? " checked" : ""}><span class="flag-icon personal-info-icon" aria-hidden="true"></span></label>
-            <label title="Encrypted"><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}" aria-label="Encrypted"${column.encrypted ? " checked" : ""}><span class="flag-icon encrypted-icon" aria-hidden="true"></span></label>
+          <div class="column-metadata-editor">
+            <div class="column-flags">
+              <label title="Personal info"><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}" aria-label="Personal info"${column.personalInfo ? " checked" : ""}><span class="flag-icon personal-info-icon" aria-hidden="true"></span></label>
+              <label title="Encrypted"><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}" aria-label="Encrypted"${column.encrypted ? " checked" : ""}><span class="flag-icon encrypted-icon" aria-hidden="true"></span></label>
+            </div>
+            <textarea name="column-memo" data-original="${escapeHtml(formatMemo(column.userComment, column.userNote))}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(formatMemo(column.userComment, column.userNote))}</textarea>
           </div>
         </td>
       </tr>`).join("\n")}

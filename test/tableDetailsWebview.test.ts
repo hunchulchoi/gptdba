@@ -50,12 +50,15 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('option value="active" selected');
     expect(html).toContain('data-column-id="column:orders.customer_id"');
     expect(html).toContain('class="column-flags"');
+    expect(html).toContain(".metadata-table tbody tr:nth-child(even)");
+    expect(html).toContain(".metadata-table tbody tr:hover");
     expect(html).toContain('class="flag-icon personal-info-icon"');
     expect(html).toContain('class="flag-icon encrypted-icon"');
     expect(html).toContain('aria-label="Personal info"');
     expect(html).toContain('aria-label="Encrypted"');
     expect(html).not.toContain("> Personal info</label>");
     expect(html).not.toContain("> Encrypted</label>");
+    expect(html.indexOf('class="column-flags"')).toBeLessThan(html.indexOf('name="column-memo"'));
     expect(html).toContain("orders_customer_id_idx");
     expect(html).toContain("orders.customer_id -&gt; customers.id");
     expect(html).toContain("Load statistics");
