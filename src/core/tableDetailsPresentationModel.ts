@@ -84,7 +84,7 @@ export function createTableDetailsPresentationModel(
           name: column.name,
           ordinal: column.ordinal,
           dataType: column.dataType,
-          nullableText: column.nullable ? "nullable" : "not null",
+          nullableText: column.nullable ? "" : "NN",
           keyRole: formatColumnKeyRole(column.id, primaryColumnIds, foreignColumnIds),
           comment: column.comment ?? "",
           userComment: metadata?.comment ?? "",

@@ -65,6 +65,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="column-db-comment"');
     expect(html).toContain("Customer reference");
     expect(html).not.toContain("<th>DB Comment</th>");
+    expect(html).toContain("<th>NN</th>");
+    expect(html).not.toContain("<th>Null</th>");
     expect(html).toContain('class="column-flags"');
     expect(html).toContain(".metadata-table tbody tr:nth-child(even)");
     expect(html).toContain(".metadata-table tbody tr:hover");

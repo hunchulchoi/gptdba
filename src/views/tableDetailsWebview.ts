@@ -432,7 +432,7 @@ function renderColumns(model: TableDetailsPresentationModel): string {
 
   return `<table class="metadata-table">
     <thead>
-      <tr><th>#</th><th>Name</th><th>Type</th><th>Null</th><th>Key</th><th>User Metadata</th></tr>
+      <tr><th>#</th><th>Name</th><th>Type</th><th>NN</th><th>Key</th><th>User Metadata</th></tr>
     </thead>
     <tbody>
       ${model.columns.map((column) => `<tr>

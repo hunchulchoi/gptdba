@@ -6,7 +6,18 @@ describe("createTableDetailsPresentationModel", () => {
   it("builds a table properties model with columns, keys, indexes, relationships, and editable overlay metadata", () => {
     const table = sampleMetadata.tables.find((candidate) => candidate.id === "table:orders");
     const schema = sampleMetadata.schemas[0];
-    const columns = sampleMetadata.columns.filter((column) => column.tableId === "table:orders");
+    const columns = [
+      ...sampleMetadata.columns.filter((column) => column.tableId === "table:orders"),
+      {
+        id: "column:orders.optional_note",
+        tableId: "table:orders",
+        name: "optional_note",
+        ordinal: 4,
+        dataType: "text",
+        nullable: true,
+        searchText: "optional note",
+      },
+    ];
     const primaryKeys = sampleMetadata.primaryKeys.filter((key) => key.tableId === "table:orders");
     const foreignKeys = sampleMetadata.foreignKeys.filter(
       (key) => key.sourceTableId === "table:orders" || key.targetTableId === "table:orders",
@@ -72,10 +83,11 @@ describe("createTableDetailsPresentationModel", () => {
       note: "Used by checkout",
       tagsText: "sales, core",
     });
-    expect(model.columns.map((column) => [column.name, column.keyRole, column.comment, column.userComment])).toEqual([
-      ["id", "PK", "", ""],
-      ["customer_id", "FK", "", "Buyer"],
-      ["total_amount", "", "", ""],
+    expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
+      ["id", "NN", "PK", "", ""],
+      ["customer_id", "NN", "FK", "", "Buyer"],
+      ["total_amount", "NN", "", "", ""],
+      ["optional_note", "", "", "", ""],
     ]);
     expect(model.relationships.map((relationship) => relationship.summary)).toEqual([
       "orders.customer_id -> customers.id",
