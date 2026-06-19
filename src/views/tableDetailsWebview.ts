@@ -1,0 +1,298 @@
+import { TableDetailsPresentationModel } from "../core/tableDetailsPresentationModel";
+
+export function renderTableDetailsWebviewHtml(
+  model: TableDetailsPresentationModel,
+  cspSource: string,
+): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src ${cspSource} 'unsafe-inline';">
+  <title>GPTDBA Table: ${escapeHtml(model.title)}</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --surface: var(--vscode-editor-background);
+      --text: var(--vscode-editor-foreground);
+      --muted: var(--vscode-descriptionForeground);
+      --border: var(--vscode-panel-border);
+      --accent: var(--vscode-focusBorder);
+      --field: var(--vscode-input-background);
+      --field-border: var(--vscode-input-border);
+      --button: var(--vscode-button-background);
+      --button-text: var(--vscode-button-foreground);
+    }
+
+    body {
+      margin: 0;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+    }
+
+    .page {
+      box-sizing: border-box;
+      min-height: 100vh;
+      padding: 18px;
+      display: grid;
+      gap: 18px;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    h1, h2 {
+      margin: 0;
+      font-weight: 600;
+    }
+
+    h1 {
+      font-size: 20px;
+    }
+
+    h2 {
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+
+    section {
+      display: grid;
+      gap: 10px;
+    }
+
+    .identity {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px 14px;
+    }
+
+    .kv {
+      display: grid;
+      gap: 3px;
+    }
+
+    .label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    input, textarea, select {
+      box-sizing: border-box;
+      width: 100%;
+      border: 1px solid var(--field-border, var(--border));
+      background: var(--field);
+      color: var(--text);
+      font: inherit;
+      padding: 6px 8px;
+    }
+
+    textarea {
+      min-height: 72px;
+      resize: vertical;
+    }
+
+    button {
+      border: 0;
+      background: var(--button);
+      color: var(--button-text);
+      min-height: 30px;
+      padding: 0 12px;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 7px 6px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-start;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>${escapeHtml(model.title)}</h1>
+    </header>
+    <section>
+      <h2>Identity</h2>
+      <div class="identity">
+        ${model.identity.map(renderIdentityItem).join("\n")}
+      </div>
+    </section>
+    <section>
+      <h2>User Metadata</h2>
+      <form id="table-metadata-form">
+        <div class="identity">
+          <label class="kv"><span class="label">Usage</span>${renderUsageSelect(model.tableMetadata.usageStatus)}</label>
+          <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}"></label>
+        </div>
+        <label class="kv"><span class="label">Comment</span><input name="table-comment" value="${escapeHtml(model.tableMetadata.comment)}"></label>
+        <label class="kv"><span class="label">Note</span><textarea name="table-note">${escapeHtml(model.tableMetadata.note)}</textarea></label>
+        <div class="actions"><button type="submit">Save table metadata</button></div>
+      </form>
+    </section>
+    <section>
+      <h2>Columns</h2>
+      ${renderColumns(model)}
+    </section>
+    <section>
+      <h2>Keys and Relationships</h2>
+      ${renderPrimaryKeys(model)}
+      ${renderRelationships(model)}
+    </section>
+    <section>
+      <h2>Indexes</h2>
+      ${renderIndexes(model)}
+    </section>
+    <section>
+      <h2>Statistics</h2>
+      <p class="muted" id="statisticsUnavailable">${escapeHtml(model.statistics.message)}</p>
+      <div class="actions"><button type="button" id="load-statistics">Load statistics</button></div>
+    </section>
+  </main>
+  <script>
+    const vscode = acquireVsCodeApi();
+    document.getElementById("table-metadata-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      vscode.postMessage({
+        type: "saveTableMetadata",
+        usageStatus: form.get("table-usage") || undefined,
+        comment: form.get("table-comment") || "",
+        note: form.get("table-note") || "",
+        tagsText: form.get("table-tags") || ""
+      });
+    });
+
+    document.querySelectorAll("[data-column-id]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        vscode.postMessage({
+          type: "saveColumnMetadata",
+          columnId: event.currentTarget.getAttribute("data-column-id"),
+          comment: data.get("column-comment") || "",
+          note: data.get("column-note") || "",
+          personalInfo: data.get("column-personal-info") === "on",
+          encrypted: data.get("column-encrypted") === "on"
+        });
+      });
+    });
+
+    document.getElementById("load-statistics").addEventListener("click", () => {
+      vscode.postMessage({ type: "loadStatistics" });
+    });
+  </script>
+</body>
+</html>`;
+}
+
+function renderIdentityItem(item: { label: string; value: string }): string {
+  return `<div class="kv"><span class="label">${escapeHtml(item.label)}</span><span>${escapeHtml(item.value)}</span></div>`;
+}
+
+function renderUsageSelect(value: string): string {
+  const options = [
+    ["", ""],
+    ["active", "사용"],
+    ["inactive", "미사용"],
+    ["temporary", "임시"],
+  ];
+  return `<select name="table-usage">${options.map(([optionValue, label]) =>
+    `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
+  ).join("")}</select>`;
+}
+
+function renderColumns(model: TableDetailsPresentationModel): string {
+  if (model.columns.length === 0) {
+    return `<p class="muted">No indexed columns.</p>`;
+  }
+
+  return `<table>
+    <thead>
+      <tr><th>#</th><th>Name</th><th>Type</th><th>Null</th><th>Key</th><th>DB Comment</th><th>User Metadata</th></tr>
+    </thead>
+    <tbody>
+      ${model.columns.map((column) => `<tr>
+        <td>${column.ordinal}</td>
+        <td>${escapeHtml(column.name)}</td>
+        <td>${escapeHtml(column.dataType)}</td>
+        <td>${escapeHtml(column.nullableText)}</td>
+        <td>${escapeHtml(column.keyRole)}</td>
+        <td>${escapeHtml(column.comment)}</td>
+        <td>
+          <form data-column-id="${escapeHtml(column.id)}">
+            <input name="column-comment" value="${escapeHtml(column.userComment)}" aria-label="${escapeHtml(column.name)} comment">
+            <textarea name="column-note" aria-label="${escapeHtml(column.name)} note">${escapeHtml(column.userNote)}</textarea>
+            <label><input type="checkbox" name="column-personal-info"${column.personalInfo ? " checked" : ""}> Personal info</label>
+            <label><input type="checkbox" name="column-encrypted"${column.encrypted ? " checked" : ""}> Encrypted</label>
+            <button type="submit">Save</button>
+          </form>
+        </td>
+      </tr>`).join("\n")}
+    </tbody>
+  </table>`;
+}
+
+function renderPrimaryKeys(model: TableDetailsPresentationModel): string {
+  if (model.primaryKeys.length === 0) {
+    return `<p class="muted">No primary key metadata.</p>`;
+  }
+  return `<ul>${model.primaryKeys.map((key) => `<li>${escapeHtml(key.name)}: ${escapeHtml(key.columnsText)}</li>`).join("")}</ul>`;
+}
+
+function renderRelationships(model: TableDetailsPresentationModel): string {
+  if (model.relationships.length === 0) {
+    return `<p class="muted">No indexed relationships.</p>`;
+  }
+  return `<ul>${model.relationships.map((relationship) =>
+    `<li>${escapeHtml(relationship.name)} (${escapeHtml(relationship.direction)}): ${escapeHtml(relationship.summary)}</li>`,
+  ).join("")}</ul>`;
+}
+
+function renderIndexes(model: TableDetailsPresentationModel): string {
+  if (model.indexes.length === 0) {
+    return `<p class="muted">No indexed indexes.</p>`;
+  }
+  return `<ul>${model.indexes.map((index) =>
+    `<li>${escapeHtml(index.name)}${index.unique ? " unique" : ""}: ${escapeHtml(index.columnsText)}</li>`,
+  ).join("")}</ul>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}

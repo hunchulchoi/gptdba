@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { renderTableDetailsWebviewHtml } from "../src/views/tableDetailsWebview";
+import { TableDetailsPresentationModel } from "../src/core/tableDetailsPresentationModel";
+
+describe("renderTableDetailsWebviewHtml", () => {
+  it("renders table properties sections with editable overlay fields and an on-demand statistics button", () => {
+    const model: TableDetailsPresentationModel = {
+      title: "orders",
+      identity: [
+        { label: "Schema", value: "public" },
+        { label: "Database comment", value: "Order <header>" },
+      ],
+      tableMetadata: {
+        usageStatus: "active",
+        comment: "Order header",
+        note: "Used by checkout",
+        tagsText: "sales, core",
+      },
+      columns: [
+        {
+          id: "column:orders.customer_id",
+          name: "customer_id",
+          ordinal: 2,
+          dataType: "integer",
+          nullableText: "not null",
+          keyRole: "FK",
+          comment: "",
+          userComment: "Buyer",
+          userNote: "References customers",
+          personalInfo: false,
+          encrypted: false,
+        },
+      ],
+      primaryKeys: [{ name: "orders_pkey", columnsText: "id" }],
+      relationships: [{ name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" }],
+      indexes: [{ name: "orders_customer_id_idx", unique: false, columnsText: "customer_id" }],
+      statistics: {
+        available: false,
+        message: "Statistics are loaded on demand in a future adapter-backed checkpoint.",
+      },
+    };
+
+    const html = renderTableDetailsWebviewHtml(model, "vscode-resource:");
+
+    expect(html).toContain("<title>GPTDBA Table: orders</title>");
+    expect(html).toContain("Order &lt;header&gt;");
+    expect(html).toContain('name="table-comment"');
+    expect(html).toContain("Order header");
+    expect(html).toContain('data-column-id="column:orders.customer_id"');
+    expect(html).toContain("orders_customer_id_idx");
+    expect(html).toContain("orders.customer_id -&gt; customers.id");
+    expect(html).toContain("Load statistics");
+    expect(html).toContain("statisticsUnavailable");
+    expect(html).toContain("saveTableMetadata");
+    expect(html).toContain("saveColumnMetadata");
+  });
+});
