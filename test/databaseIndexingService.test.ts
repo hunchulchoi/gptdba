@@ -264,7 +264,7 @@ describe("DatabaseIndexingService", () => {
     }
   });
 
-  it("marks empty tables as inactive with a row없음 note", async () => {
+  it("normalizes collected table usage while skipping views", async () => {
     const metadataStore = new RecordingMetadataStore();
     const overlayStore = new RecordingOverlayStore();
     const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
@@ -322,10 +322,17 @@ describe("DatabaseIndexingService", () => {
           note: "row없음",
         },
       },
+      {
+        profileId: active.id,
+        tableId: "table:customers",
+        input: {
+          usageStatus: "active",
+        },
+      },
     ]);
   });
 
-  it("does not overwrite existing user table metadata when marking empty tables", async () => {
+  it("preserves existing notes while normalizing collected table usage", async () => {
     const metadataStore = new RecordingMetadataStore();
     const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
     const active = await profiles.addProfile({
@@ -378,8 +385,75 @@ describe("DatabaseIndexingService", () => {
         profileId: active.id,
         tableId: "table:orders",
         input: {
-          usageStatus: "active",
+          usageStatus: "inactive",
           note: "사용자 노트",
+        },
+      },
+    ]);
+  });
+
+  it("keeps existing inactive usage for non-empty tables", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const overlayStore = new RecordingOverlayStore({
+      profileId: active.id,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [
+        {
+          tableId: "table:customers",
+          usageStatus: "inactive",
+          note: "현재 미사용",
+          updatedAt: "2026-06-19T00:00:00.000Z",
+        },
+      ],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [
+                  {
+                    id: "table:customers",
+                    schemaId: "schema:public",
+                    name: "customers",
+                    kind: "table",
+                    searchText: "public customers",
+                    rowCount: 12,
+                  },
+                ],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:customers",
+        input: {
+          usageStatus: "inactive",
+          note: "현재 미사용",
         },
       },
     ]);

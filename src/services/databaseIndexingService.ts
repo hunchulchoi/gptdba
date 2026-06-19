@@ -71,7 +71,7 @@ export class DatabaseIndexingService {
     const filtered = filterMetadataByExclusionRules(metadata, activeProfile.indexExclusions);
     const run = createIngestionRun(activeProfile);
     await this.store.saveMetadata(run, filtered.metadata);
-    await this.markEmptyTablesInactive(activeProfile.id, filtered.metadata);
+    await this.normalizeCollectedTableUsage(activeProfile.id, filtered.metadata);
     await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
 
     return {
@@ -80,24 +80,24 @@ export class DatabaseIndexingService {
     };
   }
 
-  private async markEmptyTablesInactive(profileId: string, metadata: DatabaseMetadata): Promise<void> {
+  private async normalizeCollectedTableUsage(profileId: string, metadata: DatabaseMetadata): Promise<void> {
     if (!this.overlayStore) {
       return;
     }
 
-    const emptyTables = metadata.tables.filter((table) => table.kind === "table" && table.rowCount === 0);
+    const collectedTables = metadata.tables.filter((table) => table.kind === "table");
     const overlay = await this.overlayStore.getOverlay?.(profileId);
     const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
-    for (const table of emptyTables) {
+    for (const table of collectedTables) {
       const existing = existingMetadataByTableId.get(table.id);
-      const input: TableMetadataInput = {
-        usageStatus: existing?.usageStatus ?? "inactive",
-        note: existing?.note ?? "row없음",
-      };
-      await this.overlayStore.saveTableMetadata(profileId, table.id, {
-        usageStatus: input.usageStatus,
-        note: input.note,
-      });
+      const usageStatus = table.rowCount === 0 || existing?.usageStatus === "inactive" ? "inactive" : "active";
+      const input: TableMetadataInput = { usageStatus };
+
+      if (usageStatus === "inactive") {
+        input.note = existing?.note ?? (table.rowCount === 0 ? "row없음" : undefined);
+      }
+
+      await this.overlayStore.saveTableMetadata(profileId, table.id, input);
     }
   }
 }
