@@ -56,6 +56,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     const html = renderTableDetailsWebviewHtml(model, "vscode-resource:");
 
     expect(html).toContain("<title>GPTDBA Table: orders</title>");
+    expect(html).toContain('class="table-details-header"');
+    expect(html).toContain('class="title-row"');
+    expect(html).toContain('class="table-title-comment"');
+    expect(html).toContain(".table-details-header");
+    expect(html).toContain("position: sticky");
+    expect(html).toContain("justify-content: space-between");
     expect(html).toContain("Order &lt;header&gt;");
     expect(html).toContain('name="table-memo"');
     expect(html).toContain("Order header");

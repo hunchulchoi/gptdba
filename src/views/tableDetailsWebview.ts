@@ -41,9 +41,34 @@ export function renderTableDetailsWebviewHtml(
       gap: 18px;
     }
 
-    header {
+    .table-details-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 12px;
+      padding: 12px 0;
+      background: var(--surface);
+    }
+
+    .title-row {
+      display: flex;
+      align-items: baseline;
+      min-width: 0;
+      gap: 10px;
+    }
+
+    .table-title-comment {
+      min-width: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.35;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     h1, h2 {
@@ -273,8 +298,11 @@ export function renderTableDetailsWebviewHtml(
 </head>
 <body>
   <main class="page">
-    <header>
-      <h1>${escapeHtml(model.title)}</h1>
+    <header class="table-details-header">
+      <div class="title-row">
+        <h1>${escapeHtml(model.title)}</h1>
+        ${renderTableTitleComment(model)}
+      </div>
       <div class="actions"><button type="submit" form="table-details-form">Save changes</button></div>
     </header>
     <form id="table-details-form">
@@ -305,7 +333,6 @@ export function renderTableDetailsWebviewHtml(
       <h2>Indexes</h2>
       ${renderIndexes(model)}
     </section>
-    <div class="actions"><button type="submit">Save changes</button></div>
     </form>
     <section>
       <h2>Statistics</h2>
@@ -423,6 +450,12 @@ function renderUsageSelect(value: string): string {
   return `<select name="table-usage" data-original="${escapeHtml(value)}">${options.map(([optionValue, label]) =>
     `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("")}</select>`;
+}
+
+function renderTableTitleComment(model: TableDetailsPresentationModel): string {
+  const databaseComment = model.identity.find((item) => item.label === "Database comment")?.value ?? "";
+  const comment = databaseComment || model.tableMetadata.comment;
+  return comment ? `<span class="table-title-comment">${escapeHtml(comment)}</span>` : "";
 }
 
 function renderColumns(model: TableDetailsPresentationModel): string {
