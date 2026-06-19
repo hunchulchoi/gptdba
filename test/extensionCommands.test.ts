@@ -3,11 +3,53 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MockAiProvider } from "../src/ai/mockAiProvider";
-import { createCommandHandlers, resolveMetadataStorageDirectory } from "../src/extension";
+import { createCommandHandlers, ensureMetadataIndexed, resolveMetadataStorageDirectory } from "../src/extension";
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 
 describe("createCommandHandlers", () => {
+  it("auto-indexes when workspace metadata has not been created yet", async () => {
+    let indexed = false;
+
+    const result = await ensureMetadataIndexed(
+      {
+        async getLatestRun() {
+          return undefined;
+        },
+      },
+      {
+        async indexActiveDatabase() {
+          indexed = true;
+          return { ok: true, message: "Indexed 1 tables and 1 columns from Primary." };
+        },
+      },
+    );
+
+    expect(indexed).toBe(true);
+    expect(result?.ok).toBe(true);
+  });
+
+  it("does not auto-index when metadata already exists", async () => {
+    let indexed = false;
+
+    const result = await ensureMetadataIndexed(
+      {
+        async getLatestRun() {
+          return { id: "run:1", startedAt: "2026-06-19T00:00:00.000Z" };
+        },
+      },
+      {
+        async indexActiveDatabase() {
+          indexed = true;
+          return { ok: true, message: "Indexed." };
+        },
+      },
+    );
+
+    expect(indexed).toBe(false);
+    expect(result).toBeUndefined();
+  });
+
   it("stores metadata in a workspace .gptdba directory so files can be tracked by git", () => {
     const directory = resolveMetadataStorageDirectory(
       {

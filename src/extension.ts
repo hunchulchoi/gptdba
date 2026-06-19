@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { AiProvider } from "./ai/aiProvider";
 import { MockAiProvider } from "./ai/mockAiProvider";
 import { ErdService } from "./services/erdService";
-import { DatabaseIndexingService } from "./services/databaseIndexingService";
+import { DatabaseIndexingService, DatabaseIndexResult } from "./services/databaseIndexingService";
 import { ImpactAnalysisService } from "./services/impactAnalysisService";
 import { SearchService } from "./services/searchService";
 import { createDatabaseStatusPresentationModel } from "./core/databaseStatusPresentationModel";
@@ -77,6 +77,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
       try {
         const added = await profiles.addProfile(profile);
+        if (added.active) {
+          const indexResult = await indexingService.indexActiveDatabase();
+          if (!indexResult.ok) {
+            await vscodeApi.window.showWarningMessage(`Profile saved, but metadata indexing did not complete: ${indexResult.message}`);
+          }
+        }
         profilesTreeProvider.refresh();
         await refreshDatabaseStatus(statusBar, profiles, store);
         await vscodeApi.window.showInformationMessage(
@@ -240,7 +246,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, tableId);
+        await openErdWebviewWithAutoIndex(vscodeApi, profiles, store, overlayStore, erdService, indexingService, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -302,6 +308,14 @@ export function resolveMetadataStorageDirectory(
 ): string {
   const workspaceFolder = vscodeApi.workspace.workspaceFolders?.[0];
   return workspaceFolder ? join(workspaceFolder.uri.fsPath, ".gptdba") : context.globalStorageUri.fsPath;
+}
+
+export async function ensureMetadataIndexed(
+  store: Pick<MetadataStore, "getLatestRun">,
+  indexingService: Pick<DatabaseIndexingService, "indexActiveDatabase">,
+): Promise<DatabaseIndexResult | undefined> {
+  const latestRun = await store.getLatestRun();
+  return latestRun ? undefined : indexingService.indexActiveDatabase();
 }
 
 export function deactivate(): void {
@@ -605,6 +619,33 @@ async function openErdWebview(
   const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.aroundTable(tableId, depth);
   await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${tableId}`);
+}
+
+async function openErdWebviewWithAutoIndex(
+  vscodeApi: typeof vscode,
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  indexingService: DatabaseIndexingService,
+  tableId: string,
+): Promise<void> {
+  try {
+    await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, tableId);
+  } catch (error) {
+    if (!isMissingMetadataError(error)) {
+      throw error;
+    }
+
+    const result = await indexingService.indexActiveDatabase();
+    if (!result.ok) {
+      await vscodeApi.window.showWarningMessage(`Could not auto-index metadata before opening ERD: ${result.message}`);
+      return;
+    }
+
+    await vscodeApi.window.showInformationMessage(result.message);
+    await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, tableId);
+  }
 }
 
 async function openSchemaErdWebview(
