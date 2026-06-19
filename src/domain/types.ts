@@ -48,6 +48,7 @@ export interface TableMetadata {
   kind: "table" | "view";
   searchText: string;
   rowCount?: number;
+  comment?: string;
 }
 
 export interface ColumnMetadata {
@@ -58,6 +59,7 @@ export interface ColumnMetadata {
   dataType: string;
   nullable: boolean;
   searchText: string;
+  comment?: string;
 }
 
 export interface PrimaryKeyMetadata {

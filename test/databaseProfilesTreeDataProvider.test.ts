@@ -220,8 +220,19 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         displayName: "PostgreSQL",
         version: "15.17 (Debian 15.17-1.pgdg12+1)",
       },
-      tables: sampleMetadata.tables.map((table) =>
-        table.id === "table:orders" ? { ...table, rowCount: 1280 } : table,
+      tables: sampleMetadata.tables.map((table) => {
+        if (table.id === "table:orders") {
+          return { ...table, rowCount: 1280 };
+        }
+
+        if (table.id === "table:customers") {
+          return { ...table, comment: "고객" };
+        }
+
+        return table;
+      }),
+      columns: sampleMetadata.columns.map((column) =>
+        column.id === "column:orders.total_amount" ? { ...column, comment: "총 주문 금액" } : column,
       ),
       indexes: [
         {
@@ -311,12 +322,12 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
-        description: "0",
+        description: "고객 · 0",
       }),
     );
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
-        description: "임시 · 주문 헤더 · 1,280",
+        description: "주문 헤더 · 1,280",
         tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280",
         iconPath: { id: "table-temporary" },
         contextValue: "databaseTable",
@@ -335,7 +346,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         label: "customer_id",
         columnId: "column:orders.customer_id",
-        description: "FK · 주문 고객 · integer · not null",
+        description: "주문 고객 · FK · integer · not null",
         tooltip: "customer_id: integer not null\nFK\nComment: 주문 고객",
         iconPath: { id: "column-fk" },
         contextValue: "databaseColumn",
@@ -343,7 +354,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         label: "total_amount",
         columnId: "column:orders.total_amount",
-        description: "numeric · not null",
+        description: "총 주문 금액 · numeric · not null",
         iconPath: { id: "symbol-field" },
         contextValue: "databaseColumn",
       }),

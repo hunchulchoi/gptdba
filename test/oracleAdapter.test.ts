@@ -15,6 +15,8 @@ describe("normalizeOracleMetadataRows", () => {
           data_type: "NUMBER",
           nullable: "N",
           row_count: 0,
+          table_comment: "Customer master",
+          column_comment: "Customer id",
         },
         {
           owner: "APP",
@@ -23,8 +25,12 @@ describe("normalizeOracleMetadataRows", () => {
           column_name: "EMAIL",
           ordinal_position: 2,
           data_type: "VARCHAR2",
+          data_length: 320,
+          char_length: 320,
           nullable: "Y",
           row_count: 0,
+          table_comment: "Customer master",
+          column_comment: "Email address",
         },
       ],
       "Oracle Database 21c Express Edition Release 21.0.0.0.0 - Production",
@@ -43,20 +49,25 @@ describe("normalizeOracleMetadataRows", () => {
         schemaId: "schema:APP",
         name: "CUSTOMERS",
         kind: "table",
-        searchText: "APP CUSTOMERS",
+        searchText: "APP CUSTOMERS Customer master",
         rowCount: 0,
+        comment: "Customer master",
       },
     ]);
     expect(metadata.columns).toEqual([
       expect.objectContaining({
         id: "column:APP.CUSTOMERS.ID",
         tableId: "table:APP.CUSTOMERS",
+        dataType: "NUMBER",
         nullable: false,
+        comment: "Customer id",
       }),
       expect.objectContaining({
         id: "column:APP.CUSTOMERS.EMAIL",
         tableId: "table:APP.CUSTOMERS",
+        dataType: "VARCHAR2(320)",
         nullable: true,
+        comment: "Email address",
       }),
     ]);
   });

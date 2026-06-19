@@ -9,8 +9,11 @@ export interface PostgresMetadataRow {
   column_name: string;
   ordinal_position: number;
   data_type: string;
+  character_maximum_length?: number | string | null;
   is_nullable: "YES" | "NO";
   row_count?: number | string | null;
+  table_comment?: string | null;
+  column_comment?: string | null;
 }
 
 export interface PostgresForeignKeyRow {
@@ -79,7 +82,10 @@ export class PostgresAdapter implements DbAdapter {
           c.column_name,
           c.ordinal_position,
           c.data_type,
+          c.character_maximum_length,
           c.is_nullable,
+          obj_description(table_class.oid) as table_comment,
+          col_description(table_class.oid, c.ordinal_position::int) as column_comment,
           case
             when t.table_type = 'BASE TABLE' then coalesce(table_stats.n_live_tup, 0)
             else null
@@ -221,24 +227,29 @@ export function normalizePostgresMetadataRows(
     const tableId = tableMetadataId(row.table_schema, row.table_name);
     if (!tableMap.has(tableId)) {
       const rowCount = normalizeRowCount(row.row_count);
+      const tableComment = normalizeComment(row.table_comment);
       tableMap.set(tableId, {
         id: tableId,
         schemaId,
         name: row.table_name,
         kind: row.table_type === "VIEW" ? "view" : "table",
-        searchText: `${row.table_schema} ${row.table_name}`,
+        searchText: `${row.table_schema} ${row.table_name} ${tableComment ?? ""}`.trim(),
         ...(rowCount === undefined ? {} : { rowCount }),
+        ...(tableComment === undefined ? {} : { comment: tableComment }),
       });
     }
 
+    const dataType = formatPostgresDataType(row);
+    const columnComment = normalizeComment(row.column_comment);
     columns.push({
       id: columnMetadataId(row.table_schema, row.table_name, row.column_name),
       tableId,
       name: row.column_name,
       ordinal: row.ordinal_position,
-      dataType: row.data_type,
+      dataType,
       nullable: row.is_nullable === "YES",
-      searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${row.data_type}`,
+      searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
+      ...(columnComment === undefined ? {} : { comment: columnComment }),
     });
   }
 
@@ -314,6 +325,34 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 
   const count = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isFinite(count) ? count : undefined;
+}
+
+function normalizeComment(value: string | null | undefined): string | undefined {
+  const comment = value?.trim();
+  return comment ? comment : undefined;
+}
+
+function normalizeOptionalInteger(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function formatPostgresDataType(row: PostgresMetadataRow): string {
+  const length = normalizeOptionalInteger(row.character_maximum_length);
+  const normalized = row.data_type.toLowerCase();
+  if (length !== undefined && (normalized === "character varying" || normalized === "varchar")) {
+    return `VARCHAR(${length})`;
+  }
+
+  if (length !== undefined && (normalized === "character" || normalized === "char")) {
+    return `CHAR(${length})`;
+  }
+
+  return row.data_type;
 }
 
 function normalizePostgresForeignKeys(

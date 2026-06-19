@@ -434,7 +434,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       schemaId: table.schemaId,
       tableId: table.id,
       label: table.name,
-      description: formatTableDescription(table.rowCount, metadata),
+      description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata?.usageStatus)),
       collapsibleState: TREE_ITEM_COLLAPSED,
@@ -593,11 +593,10 @@ function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
 }
 
-function formatTableDescription(rowCount: number | undefined, metadata?: TableMetadataOverlay): string {
+function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const parts = [
-    metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
-    metadata?.comment,
-    formatRowCount(rowCount),
+    metadata?.comment ?? table.comment,
+    formatRowCount(table.rowCount),
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -610,7 +609,7 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
   const details = [
     `${table.kind} ${table.name}`,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
-    metadata?.comment ? `Comment: ${metadata.comment}` : undefined,
+    formatCommentTooltipLine(metadata?.comment ?? table.comment),
     formatRowCount(table.rowCount),
   ];
   return details.filter(Boolean).join("\n");
@@ -660,8 +659,8 @@ function formatColumnDescription(
   role?: ColumnKeyRole,
 ): string {
   return [
+    metadata?.comment ?? column.comment,
     formatColumnKeyRole(role),
-    metadata?.comment,
     column.dataType,
     column.nullable ? "nullable" : "not null",
   ].filter(Boolean).join(" · ");
@@ -671,8 +670,12 @@ function formatColumnTooltip(column: ColumnMetadata, metadata?: ColumnMetadataOv
   return [
     `${column.name}: ${column.dataType}${column.nullable ? "" : " not null"}`,
     formatColumnKeyRole(role),
-    metadata?.comment ? `Comment: ${metadata.comment}` : undefined,
+    formatCommentTooltipLine(metadata?.comment ?? column.comment),
   ].filter(Boolean).join("\n");
+}
+
+function formatCommentTooltipLine(comment?: string): string | undefined {
+  return comment ? `Comment: ${comment}` : undefined;
 }
 
 function formatColumnKeyRole(role: ColumnKeyRole): string | undefined {

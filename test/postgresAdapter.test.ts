@@ -14,6 +14,8 @@ describe("normalizePostgresMetadataRows", () => {
           ordinal_position: 1,
           data_type: "integer",
           is_nullable: "NO",
+          table_comment: "Order header",
+          column_comment: "Order id",
         },
         {
           table_schema: "public",
@@ -21,8 +23,11 @@ describe("normalizePostgresMetadataRows", () => {
           table_type: "BASE TABLE",
           column_name: "total_amount",
           ordinal_position: 2,
-          data_type: "numeric",
+          data_type: "character varying",
+          character_maximum_length: 80,
           is_nullable: "NO",
+          table_comment: "Order header",
+          column_comment: "Order memo",
         },
       ],
       "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) on aarch64-unknown-linux-gnu",
@@ -41,7 +46,8 @@ describe("normalizePostgresMetadataRows", () => {
         schemaId: "schema:public",
         name: "orders",
         kind: "table",
-        searchText: "public orders",
+        searchText: "public orders Order header",
+        comment: "Order header",
       },
     ]);
     expect(metadata.columns).toEqual([
@@ -52,16 +58,18 @@ describe("normalizePostgresMetadataRows", () => {
         ordinal: 1,
         dataType: "integer",
         nullable: false,
-        searchText: "public orders id integer",
+        searchText: "public orders id integer Order id",
+        comment: "Order id",
       },
       {
         id: "column:orders.total_amount",
         tableId: "table:orders",
         name: "total_amount",
         ordinal: 2,
-        dataType: "numeric",
+        dataType: "VARCHAR(80)",
         nullable: false,
-        searchText: "public orders total_amount numeric",
+        searchText: "public orders total_amount VARCHAR(80) Order memo",
+        comment: "Order memo",
       },
     ]);
   });

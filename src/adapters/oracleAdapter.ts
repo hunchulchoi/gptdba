@@ -8,8 +8,13 @@ export interface OracleMetadataRow {
   column_name: string;
   ordinal_position: number;
   data_type: string;
+  data_length?: number | string | null;
+  char_length?: number | string | null;
+  char_used?: "B" | "C" | null;
   nullable: "Y" | "N";
   row_count?: number | string | null;
+  table_comment?: string | null;
+  column_comment?: string | null;
 }
 
 export interface OracleForeignKeyRow {
@@ -96,8 +101,13 @@ export class OracleAdapter implements DbAdapter {
           c.column_name,
           c.column_id as ordinal_position,
           c.data_type,
+          c.data_length,
+          c.char_length,
+          c.char_used,
           c.nullable,
-          t.num_rows as row_count
+          t.num_rows as row_count,
+          table_comments.comments as table_comment,
+          column_comments.comments as column_comment
         from all_tab_columns c
         left join all_tables t
           on t.owner = c.owner
@@ -105,6 +115,13 @@ export class OracleAdapter implements DbAdapter {
         left join all_views v
           on v.owner = c.owner
          and v.view_name = c.table_name
+        left join all_tab_comments table_comments
+          on table_comments.owner = c.owner
+         and table_comments.table_name = c.table_name
+        left join all_col_comments column_comments
+          on column_comments.owner = c.owner
+         and column_comments.table_name = c.table_name
+         and column_comments.column_name = c.column_name
         where c.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
         order by c.owner, c.table_name, c.column_id
         `,
@@ -223,24 +240,29 @@ export function normalizeOracleMetadataRows(
     const tableId = tableMetadataId(row.owner, row.table_name);
     if (!tableMap.has(tableId)) {
       const rowCount = normalizeRowCount(row.row_count);
+      const tableComment = normalizeComment(row.table_comment);
       tableMap.set(tableId, {
         id: tableId,
         schemaId,
         name: row.table_name,
         kind: row.table_type === "VIEW" ? "view" : "table",
-        searchText: `${row.owner} ${row.table_name}`,
+        searchText: `${row.owner} ${row.table_name} ${tableComment ?? ""}`.trim(),
         ...(rowCount === undefined ? {} : { rowCount }),
+        ...(tableComment === undefined ? {} : { comment: tableComment }),
       });
     }
 
+    const dataType = formatOracleDataType(row);
+    const columnComment = normalizeComment(row.column_comment);
     columns.push({
       id: columnMetadataId(row.owner, row.table_name, row.column_name),
       tableId,
       name: row.column_name,
       ordinal: row.ordinal_position,
-      dataType: row.data_type,
+      dataType,
       nullable: row.nullable === "Y",
-      searchText: `${row.owner} ${row.table_name} ${row.column_name} ${row.data_type}`,
+      searchText: `${row.owner} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
+      ...(columnComment === undefined ? {} : { comment: columnComment }),
     });
   }
 
@@ -367,6 +389,30 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 
   const count = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isFinite(count) ? count : undefined;
+}
+
+function normalizeComment(value: string | null | undefined): string | undefined {
+  const comment = value?.trim();
+  return comment ? comment : undefined;
+}
+
+function normalizeOptionalInteger(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function formatOracleDataType(row: OracleMetadataRow): string {
+  const normalized = row.data_type.toUpperCase();
+  if (!["VARCHAR2", "NVARCHAR2", "CHAR", "NCHAR"].includes(normalized)) {
+    return row.data_type;
+  }
+
+  const length = normalizeOptionalInteger(row.char_length) ?? normalizeOptionalInteger(row.data_length);
+  return length === undefined ? row.data_type : `${row.data_type}(${length})`;
 }
 
 function foreignKeyMetadataId(owner: string, constraintName: string): string {
