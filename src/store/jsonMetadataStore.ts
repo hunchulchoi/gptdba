@@ -8,6 +8,7 @@ import {
   ForeignKeyMetadata,
   IndexMetadata,
   ImpactCandidate,
+  PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
   SchemaMetadata,
@@ -143,6 +144,45 @@ export class JsonMetadataStore implements MetadataStore {
     return keysByTableId;
   }
 
+  async getPrimaryKeysForTables(tableIds: string[]): Promise<Record<string, PrimaryKeyMetadata[]>> {
+    const { metadata } = await this.load();
+    const requested = new Set(tableIds);
+    const primaryKeysByTableId = initializeTableRecord<PrimaryKeyMetadata>(tableIds);
+
+    for (const primaryKey of metadata.primaryKeys) {
+      if (!requested.has(primaryKey.tableId)) {
+        continue;
+      }
+
+      primaryKeysByTableId[primaryKey.tableId].push(primaryKey);
+    }
+
+    return primaryKeysByTableId;
+  }
+
+  async getForeignKeysForTables(tableIds: string[]): Promise<Record<string, ForeignKeyMetadata[]>> {
+    const { metadata } = await this.load();
+    const requested = new Set(tableIds);
+    const foreignKeysByTableId = initializeTableRecord<ForeignKeyMetadata>(tableIds);
+
+    for (const foreignKey of metadata.foreignKeys) {
+      const matchingTableIds = tableIds.filter(
+        (tableId) => foreignKey.sourceTableId === tableId || foreignKey.targetTableId === tableId,
+      );
+      for (const tableId of matchingTableIds) {
+        if (requested.has(tableId)) {
+          foreignKeysByTableId[tableId].push(foreignKey);
+        }
+      }
+    }
+
+    for (const foreignKeys of Object.values(foreignKeysByTableId)) {
+      foreignKeys.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    return foreignKeysByTableId;
+  }
+
   async getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>> {
     const { metadata } = await this.load();
     const requested = new Set(tableIds);
@@ -229,6 +269,10 @@ export class JsonMetadataStore implements MetadataStore {
   private async load(): Promise<StoredMetadata> {
     return JSON.parse(await readFile(this.filePath, "utf8")) as StoredMetadata;
   }
+}
+
+function initializeTableRecord<T>(tableIds: string[]): Record<string, T[]> {
+  return Object.fromEntries(tableIds.map((tableId) => [tableId, []]));
 }
 
 function isMissingMetadataError(error: unknown): boolean {

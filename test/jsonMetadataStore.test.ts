@@ -71,6 +71,22 @@ describe("JsonMetadataStore", () => {
     expect(indexes["table:orders"]?.map((index) => index.name)).toEqual(["orders_customer_id_idx"]);
   });
 
+  it("returns primary and foreign keys for table details", async () => {
+    const store = new JsonMetadataStore(dir);
+    await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+
+    const [primaryKeys, foreignKeys] = await Promise.all([
+      store.getPrimaryKeysForTables(["table:orders"]),
+      store.getForeignKeysForTables(["table:orders"]),
+    ]);
+
+    expect(primaryKeys["table:orders"]?.map((key) => key.name)).toEqual(["orders_pkey"]);
+    expect(foreignKeys["table:orders"]?.map((key) => key.name).sort()).toEqual([
+      "order_items_order_id_fkey",
+      "orders_customer_id_fkey",
+    ]);
+  });
+
   it("returns a full schema graph for ERD rendering", async () => {
     const store = new JsonMetadataStore(dir);
     await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);

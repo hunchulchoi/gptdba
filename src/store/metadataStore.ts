@@ -3,8 +3,10 @@ import {
   DatabaseMetadata,
   DatabaseServerMetadata,
   ErdGraph,
+  ForeignKeyMetadata,
   ImpactCandidate,
   IndexMetadata,
+  PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
   SchemaMetadata,
@@ -33,6 +35,8 @@ export interface MetadataStore {
   getTable(tableId: string): Promise<TableMetadata | undefined>;
   getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>>;
   getKeyColumnsForTables(tableIds: string[]): Promise<Record<string, KeyColumnsForTable>>;
+  getPrimaryKeysForTables(tableIds: string[]): Promise<Record<string, PrimaryKeyMetadata[]>>;
+  getForeignKeysForTables(tableIds: string[]): Promise<Record<string, ForeignKeyMetadata[]>>;
   getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>>;
   getTableNeighborhood(tableId: string, depth: number): Promise<ErdGraph>;
   getSchemaGraph(schemaId: string): Promise<ErdGraph>;
