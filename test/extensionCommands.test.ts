@@ -3,11 +3,39 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MockAiProvider } from "../src/ai/mockAiProvider";
-import { createCommandHandlers } from "../src/extension";
+import { createCommandHandlers, resolveMetadataStorageDirectory } from "../src/extension";
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 
 describe("createCommandHandlers", () => {
+  it("stores metadata in a workspace .gptdba directory so files can be tracked by git", () => {
+    const directory = resolveMetadataStorageDirectory(
+      {
+        workspace: {
+          workspaceFolders: [{ uri: { fsPath: "/workspace/app" } }],
+        },
+      },
+      {
+        globalStorageUri: { fsPath: "/global/storage" },
+      },
+    );
+
+    expect(directory).toBe("/workspace/app/.gptdba");
+  });
+
+  it("falls back to global storage when no workspace is open", () => {
+    const directory = resolveMetadataStorageDirectory(
+      {
+        workspace: {},
+      },
+      {
+        globalStorageUri: { fsPath: "/global/storage" },
+      },
+    );
+
+    expect(directory).toBe("/global/storage");
+  });
+
   it("creates callable handlers for MVP commands", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gptdba-extension-"));
     try {

@@ -1,4 +1,5 @@
 import type * as vscode from "vscode";
+import { join } from "node:path";
 import { AiProvider } from "./ai/aiProvider";
 import { MockAiProvider } from "./ai/mockAiProvider";
 import { ErdService } from "./services/erdService";
@@ -46,8 +47,9 @@ export interface CommandHandlers {
 
 export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
-  const store = new JsonMetadataStore(context.globalStorageUri.fsPath);
-  const overlayStore = new JsonSemanticOverlayStore(context.globalStorageUri.fsPath);
+  const metadataDirectory = resolveMetadataStorageDirectory(vscodeApi, context);
+  const store = new JsonMetadataStore(metadataDirectory);
+  const overlayStore = new JsonSemanticOverlayStore(metadataDirectory);
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
   const handlers = createCommandHandlers(store, new MockAiProvider());
   const erdService = new ErdService(store);
@@ -292,6 +294,14 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   void refreshDatabaseStatus(statusBar, profiles, store);
+}
+
+export function resolveMetadataStorageDirectory(
+  vscodeApi: Pick<typeof vscode, "workspace">,
+  context: Pick<vscode.ExtensionContext, "globalStorageUri">,
+): string {
+  const workspaceFolder = vscodeApi.workspace.workspaceFolders?.[0];
+  return workspaceFolder ? join(workspaceFolder.uri.fsPath, ".gptdba") : context.globalStorageUri.fsPath;
 }
 
 export function deactivate(): void {
