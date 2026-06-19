@@ -1,5 +1,5 @@
 import { ColumnMetadata, ErdGraph, ForeignKeyMetadata, TableMetadata } from "../domain/types";
-import { SemanticOverlay, SemanticRelation, TableNote } from "../domain/semanticOverlay";
+import { SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote } from "../domain/semanticOverlay";
 
 interface Point {
   x: number;
@@ -13,6 +13,7 @@ export interface ErdPresentationNode {
   center: boolean;
   columns: ColumnMetadata[];
   note?: TableNote;
+  metadata?: TableMetadataOverlay;
 }
 
 export interface ErdPresentationEdge {
@@ -36,6 +37,8 @@ export interface ErdPresentationModel {
   centerTableId: string;
   centerTableName: string;
   depth: 1 | 2;
+  width: number;
+  height: number;
   tableCountText: string;
   relationshipCountText: string;
   nodes: ErdPresentationNode[];
@@ -49,10 +52,13 @@ export interface ErdPresentationOptions {
   overlay?: SemanticOverlay;
 }
 
-const WIDTH = 980;
-const HEIGHT = 640;
+const MIN_WIDTH = 980;
+const MIN_HEIGHT = 640;
 const NODE_WIDTH = 190;
 const NODE_HEIGHT = 142;
+const GRID_GAP_X = 72;
+const GRID_GAP_Y = 56;
+const CANVAS_PADDING = 48;
 
 export function createErdPresentationModel(
   graph: ErdGraph,
@@ -61,13 +67,17 @@ export function createErdPresentationModel(
   const centerTable = graph.nodes.find((table) => table.id === graph.centerTableId) ?? graph.nodes[0];
   const centerTableId = centerTable?.id ?? graph.centerTableId;
   const notesByTableId = new Map((options.overlay?.tableNotes ?? []).map((note) => [note.tableId, note]));
-  const positioned = layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId);
+  const metadataByTableId = new Map((options.overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+  const layout = layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId);
+  const positioned = layout.tables;
   const byId = new Map(positioned.map((item) => [item.table.id, item]));
 
   return {
     centerTableId,
     centerTableName: centerTable?.name ?? graph.centerTableId,
     depth: options.depth,
+    width: layout.width,
+    height: layout.height,
     tableCountText: `${graph.nodes.length} ${graph.nodes.length === 1 ? "table" : "tables"}`,
     relationshipCountText: `${graph.edges.length} ${graph.edges.length === 1 ? "relationship" : "relationships"}`,
     nodes: positioned.map((item) => ({
@@ -77,6 +87,7 @@ export function createErdPresentationModel(
       center: item.center,
       columns: item.columns,
       note: item.note,
+      metadata: item.metadata,
     })),
     edges: graph.edges.flatMap((edge) => buildEdge(edge, byId)),
     semanticRelations: (options.overlay?.semanticRelations ?? []).flatMap((relation) => buildSemanticRelation(relation, byId)),
@@ -133,47 +144,70 @@ interface PositionedTable {
   center: boolean;
   columns: ColumnMetadata[];
   note?: TableNote;
+  metadata?: TableMetadataOverlay;
+}
+
+interface ErdLayout {
+  width: number;
+  height: number;
+  tables: PositionedTable[];
 }
 
 function layoutTables(
   graph: ErdGraph,
   columnsByTableId: Record<string, ColumnMetadata[]>,
   notesByTableId: Map<string, TableNote>,
-): PositionedTable[] {
+  metadataByTableId: Map<string, TableMetadataOverlay>,
+): ErdLayout {
   const centerTable = graph.nodes.find((table) => table.id === graph.centerTableId) ?? graph.nodes[0];
   if (!centerTable) {
-    return [];
+    return { width: MIN_WIDTH, height: MIN_HEIGHT, tables: [] };
   }
 
-  const centerPoint = { x: WIDTH / 2 - NODE_WIDTH / 2, y: HEIGHT / 2 - NODE_HEIGHT / 2 };
-  const surrounding = graph.nodes.filter((table) => table.id !== centerTable.id);
-  const radiusX = 320;
-  const radiusY = 210;
-  const positioned: PositionedTable[] = [
-    {
-      table: centerTable,
-      point: centerPoint,
-      center: true,
-      columns: columnsByTableId[centerTable.id] ?? [],
-      note: notesByTableId.get(centerTable.id),
-    },
+  const orderedTables = [
+    centerTable,
+    ...graph.nodes.filter((table) => table.id !== centerTable.id).sort((a, b) => a.name.localeCompare(b.name)),
   ];
+  const columnCount = Math.max(1, Math.ceil(Math.sqrt(orderedTables.length)));
+  const rowCount = Math.ceil(orderedTables.length / columnCount);
+  const gridWidth = columnCount * NODE_WIDTH + (columnCount - 1) * GRID_GAP_X;
+  const gridHeight = rowCount * NODE_HEIGHT + (rowCount - 1) * GRID_GAP_Y;
+  const width = Math.max(MIN_WIDTH, gridWidth + CANVAS_PADDING * 2);
+  const height = Math.max(MIN_HEIGHT, gridHeight + CANVAS_PADDING * 2);
+  const startX = Math.max(CANVAS_PADDING, (width - gridWidth) / 2);
+  const startY = Math.max(CANVAS_PADDING, (height - gridHeight) / 2);
 
-  surrounding.forEach((table, index) => {
-    const angle = (2 * Math.PI * index) / surrounding.length - Math.PI / 2;
-    positioned.push({
-      table,
-      center: false,
-      columns: columnsByTableId[table.id] ?? [],
-      note: notesByTableId.get(table.id),
-      point: {
-        x: WIDTH / 2 + Math.cos(angle) * radiusX - NODE_WIDTH / 2,
-        y: HEIGHT / 2 + Math.sin(angle) * radiusY - NODE_HEIGHT / 2,
-      },
-    });
-  });
+  return {
+    width,
+    height,
+    tables: orderedTables.map((table, index) => {
+      const row = Math.floor(index / columnCount);
+      const column = index % columnCount;
+      return {
+        table,
+        center: table.id === centerTable.id,
+        point: {
+          x: startX + column * (NODE_WIDTH + GRID_GAP_X),
+          y: startY + row * (NODE_HEIGHT + GRID_GAP_Y),
+        },
+        columns: columnsByTableId[table.id] ?? [],
+        note: notesByTableId.get(table.id) ?? tableMetadataToNote(metadataByTableId.get(table.id)),
+        metadata: metadataByTableId.get(table.id),
+      };
+    }),
+  };
+}
 
-  return positioned;
+function tableMetadataToNote(metadata?: TableMetadataOverlay): TableNote | undefined {
+  if (!metadata?.note) {
+    return undefined;
+  }
+
+  return {
+    tableId: metadata.tableId,
+    note: metadata.note,
+    updatedAt: metadata.updatedAt,
+  };
 }
 
 function nodeAnchor(point: Point): Point {

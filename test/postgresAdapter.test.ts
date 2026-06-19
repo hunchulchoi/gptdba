@@ -3,28 +3,37 @@ import { normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
 
 describe("normalizePostgresMetadataRows", () => {
   it("uses the existing public schema ID convention", () => {
-    const metadata = normalizePostgresMetadataRows("shop", [
-      {
-        table_schema: "public",
-        table_name: "orders",
-        table_type: "BASE TABLE",
-        column_name: "id",
-        ordinal_position: 1,
-        data_type: "integer",
-        is_nullable: "NO",
-      },
-      {
-        table_schema: "public",
-        table_name: "orders",
-        table_type: "BASE TABLE",
-        column_name: "total_amount",
-        ordinal_position: 2,
-        data_type: "numeric",
-        is_nullable: "NO",
-      },
-    ]);
+    const metadata = normalizePostgresMetadataRows(
+      "shop",
+      [
+        {
+          table_schema: "public",
+          table_name: "orders",
+          table_type: "BASE TABLE",
+          column_name: "id",
+          ordinal_position: 1,
+          data_type: "integer",
+          is_nullable: "NO",
+        },
+        {
+          table_schema: "public",
+          table_name: "orders",
+          table_type: "BASE TABLE",
+          column_name: "total_amount",
+          ordinal_position: 2,
+          data_type: "numeric",
+          is_nullable: "NO",
+        },
+      ],
+      "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) on aarch64-unknown-linux-gnu",
+    );
 
     expect(metadata.catalog).toEqual({ id: "catalog:shop", name: "shop" });
+    expect(metadata.server).toEqual({
+      adapterId: "postgres",
+      displayName: "PostgreSQL",
+      version: "15.17 (Debian 15.17-1.pgdg12+1)",
+    });
     expect(metadata.schemas).toEqual([{ id: "schema:public", catalogId: "catalog:shop", name: "public" }]);
     expect(metadata.tables).toEqual([
       {
@@ -124,6 +133,57 @@ describe("normalizePostgresMetadataRows", () => {
         tableId: "table:analytics.orders",
         nullable: true,
       }),
+    ]);
+  });
+
+  it("normalizes PostgreSQL foreign key constraints into ERD relationships", () => {
+    const metadata = normalizePostgresMetadataRows(
+      "shop",
+      [
+        {
+          table_schema: "public",
+          table_name: "User",
+          table_type: "BASE TABLE",
+          column_name: "id",
+          ordinal_position: 1,
+          data_type: "text",
+          is_nullable: "NO",
+        },
+        {
+          table_schema: "public",
+          table_name: "Account",
+          table_type: "BASE TABLE",
+          column_name: "userId",
+          ordinal_position: 1,
+          data_type: "text",
+          is_nullable: "NO",
+        },
+      ],
+      undefined,
+      [
+        {
+          constraint_schema: "public",
+          constraint_name: "Account_userId_fkey",
+          source_table_schema: "public",
+          source_table_name: "Account",
+          source_column_name: "userId",
+          target_table_schema: "public",
+          target_table_name: "User",
+          target_column_name: "id",
+          ordinal_position: 1,
+        },
+      ],
+    );
+
+    expect(metadata.foreignKeys).toEqual([
+      {
+        id: "fk:public.Account_userId_fkey",
+        name: "Account_userId_fkey",
+        sourceTableId: "table:Account",
+        sourceColumnIds: ["column:Account.userId"],
+        targetTableId: "table:User",
+        targetColumnIds: ["column:User.id"],
+      },
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { ColumnMetadata, ErdGraph, TableMetadata } from "../domain/types";
-import { SemanticOverlay, SemanticRelation, TableNote } from "../domain/semanticOverlay";
+import { SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote, TableUsageStatus } from "../domain/semanticOverlay";
 import {
   createErdPresentationModel,
   ErdPresentationModel,
@@ -17,6 +17,7 @@ interface PositionedTable {
   center: boolean;
   columns: ColumnMetadata[];
   note?: TableNote;
+  metadata?: TableMetadataOverlay;
 }
 
 export interface ErdWebviewOptions {
@@ -25,8 +26,6 @@ export interface ErdWebviewOptions {
   overlay?: SemanticOverlay;
 }
 
-const WIDTH = 980;
-const HEIGHT = 640;
 const NODE_WIDTH = 190;
 const NODE_HEIGHT = 142;
 const MAX_COLUMNS_PER_NODE = 4;
@@ -130,8 +129,8 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
 
     svg {
       display: block;
-      min-width: ${WIDTH}px;
-      min-height: ${HEIGHT}px;
+      min-width: ${model.width}px;
+      min-height: ${model.height}px;
     }
 
     .edge {
@@ -212,9 +211,29 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       fill: var(--muted);
     }
 
+    .metadata {
+      font-size: 10px;
+      fill: var(--muted);
+    }
+
+    .tags {
+      font-size: 10px;
+      fill: var(--accent);
+    }
+
     .node.center .note {
       fill: var(--node-active-text);
       opacity: 0.82;
+    }
+
+    .node.center .metadata {
+      fill: var(--node-active-text);
+      opacity: 0.82;
+    }
+
+    .node.center .tags {
+      fill: var(--node-active-text);
+      opacity: 0.9;
     }
 
     .empty {
@@ -236,6 +255,7 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
         <div class="controls" aria-label="ERD depth">
           ${renderDepthButton(1, model.depth)}
           ${renderDepthButton(2, model.depth)}
+          <button class="depth-button" type="button" data-action="editTableMetadata">Table Metadata</button>
           <button class="depth-button" type="button" data-action="addTableNote">Note</button>
           <button class="depth-button" type="button" data-action="addSemanticRelation">Semantic FK</button>
         </div>
@@ -287,7 +307,7 @@ function renderSvg(model: ErdPresentationModel): string {
   const semanticEdges = model.semanticRelations.map(renderSemanticRelation).join("\n");
   const nodes = model.nodes.map(renderNode).join("\n");
   return `<section class="canvas" aria-label="ERD graph">
-    <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="ERD around ${escapeHtml(model.centerTableName)}">
+    <svg viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="ERD around ${escapeHtml(model.centerTableName)}">
       ${edges}
       ${semanticEdges}
       ${nodes}
@@ -323,8 +343,10 @@ function renderNode(positioned: ErdPresentationNode): string {
   return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" transform="translate(${x}, ${y})">
     <rect width="${NODE_WIDTH}" height="${NODE_HEIGHT}" />
     <text x="14" y="28" font-weight="600">${escapeHtml(table.name)}</text>
-    <text class="node-kind" x="14" y="52">${escapeHtml(table.kind)}</text>
+    <text class="node-kind" x="14" y="52">${escapeHtml(formatKindAndUsage(table.kind, positioned.metadata?.usageStatus))}</text>
     ${renderColumns(columns)}
+    ${renderTags(positioned.metadata)}
+    ${renderMetadata(positioned.metadata)}
     ${renderNote(positioned.note)}
   </g>`;
 }
@@ -359,6 +381,36 @@ function renderNote(note?: TableNote): string {
   }
 
   return `<text class="note" x="14" y="134">${escapeHtml(truncate(note.note, 30))}</text>`;
+}
+
+function renderMetadata(metadata?: TableMetadataOverlay): string {
+  if (!metadata?.comment) {
+    return "";
+  }
+
+  return `<text class="metadata" x="14" y="119">${escapeHtml(truncate(metadata.comment, 30))}</text>`;
+}
+
+function renderTags(metadata?: TableMetadataOverlay): string {
+  if (!metadata?.tags?.length) {
+    return "";
+  }
+
+  return `<text class="tags" x="14" y="106">${escapeHtml(truncate(metadata.tags.map((tag) => `#${tag}`).join(" "), 32))}</text>`;
+}
+
+function formatKindAndUsage(kind: TableMetadata["kind"], usageStatus?: TableUsageStatus): string {
+  return [kind, usageStatus ? usageStatusLabel(usageStatus) : undefined].filter(Boolean).join(" · ");
+}
+
+function usageStatusLabel(status: TableUsageStatus): string {
+  if (status === "inactive") {
+    return "미사용";
+  }
+  if (status === "temporary") {
+    return "임시";
+  }
+  return "사용";
 }
 
 function renderEmptyState(): string {

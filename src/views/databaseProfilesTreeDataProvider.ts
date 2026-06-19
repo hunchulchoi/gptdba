@@ -1,5 +1,7 @@
 import type * as vscode from "vscode";
+import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, TableMetadata } from "../domain/types";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
+import { MetadataStore } from "../store/metadataStore";
 import {
   createDatabaseProfilesPresentationModel,
   formatDatabaseProfileConnection,
@@ -7,6 +9,7 @@ import {
 } from "../core/databaseProfilesPresentationModel";
 
 const TREE_ITEM_NONE = 0;
+const TREE_ITEM_COLLAPSED = 1;
 
 interface TreeCommand {
   command: string;
@@ -14,11 +17,59 @@ interface TreeCommand {
   arguments?: unknown[];
 }
 
+type TreeIcon = vscode.TreeItem["iconPath"];
+type TreeIconFactory = (id: string) => TreeIcon;
+
+interface DatabaseProfilesTreeCommandIds {
+  addProfile: string;
+  activateProfile: string;
+  indexDatabase: string;
+}
+
+const DEFAULT_COMMAND_IDS: DatabaseProfilesTreeCommandIds = {
+  addProfile: "gptdba.addDatabaseProfile",
+  activateProfile: "gptdba.activateDatabaseProfile",
+  indexDatabase: "gptdba.indexDatabaseMetadata",
+};
+
+const TREE_ICONS = {
+  inactiveProfile: "plug",
+  activeProfile: "server",
+  postgresProfile: "postgres",
+  database: "database",
+  schema: "symbol-namespace",
+  tablesGroup: "list-tree",
+  viewsGroup: "eye",
+  table: "table",
+  view: "preview",
+  columnsGroup: "symbol-structure",
+  indexesGroup: "key",
+  column: "symbol-field",
+  index: "key",
+  empty: "info",
+} as const;
+
 export interface DatabaseProfilesTreeItem {
+  nodeType?:
+    | "profile"
+    | "catalog"
+    | "schema"
+    | "objectGroup"
+    | "table"
+    | "tableSection"
+    | "column"
+    | "index"
+    | "emptyMetadata";
   profileId?: string;
+  schemaId?: string;
+  tableId?: string;
+  columnId?: string;
+  objectKind?: "table" | "view";
+  sectionKind?: "columns" | "indexes";
   label: string;
   description?: string;
   tooltip?: string;
+  iconPath?: TreeIcon;
   collapsibleState: number;
   command?: TreeCommand;
   contextValue?: string;
@@ -49,17 +100,24 @@ class SimpleEventEmitter<T> {
 
 export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider<DatabaseProfilesTreeItem> {
   private readonly changeEmitter = new SimpleEventEmitter<DatabaseProfilesTreeItem | undefined>();
+  private readonly metadataStore?: MetadataStore;
+  private readonly commandIds: DatabaseProfilesTreeCommandIds;
 
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
   constructor(
     private readonly profiles: DatabaseProfileManager,
-    private readonly commandIds = {
-      addProfile: "gptdba.addDatabaseProfile",
-      activateProfile: "gptdba.activateDatabaseProfile",
-      indexDatabase: "gptdba.indexDatabaseMetadata",
-    },
-  ) {}
+    metadataStoreOrCommandIds?: MetadataStore | Partial<DatabaseProfilesTreeCommandIds>,
+    commandIds: Partial<DatabaseProfilesTreeCommandIds> = {},
+    private readonly iconFactory: TreeIconFactory = icon,
+  ) {
+    if (isMetadataStore(metadataStoreOrCommandIds)) {
+      this.metadataStore = metadataStoreOrCommandIds;
+      this.commandIds = { ...DEFAULT_COMMAND_IDS, ...commandIds };
+    } else {
+      this.commandIds = { ...DEFAULT_COMMAND_IDS, ...metadataStoreOrCommandIds };
+    }
+  }
 
   refresh(): void {
     this.changeEmitter.fire(undefined);
@@ -71,6 +129,30 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   async getChildren(element?: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
     if (element) {
+      if (element.nodeType === "profile") {
+        return this.getCatalogChildren(element);
+      }
+
+      if (element.nodeType === "catalog") {
+        return this.getSchemaChildren(element);
+      }
+
+      if (element.nodeType === "schema") {
+        return this.getSchemaObjectGroupChildren(element);
+      }
+
+      if (element.nodeType === "objectGroup") {
+        return this.getTableChildren(element);
+      }
+
+      if (element.nodeType === "table") {
+        return this.getTableSectionChildren(element);
+      }
+
+      if (element.nodeType === "tableSection") {
+        return this.getTableSectionItemChildren(element);
+      }
+
       return [];
     }
 
@@ -82,6 +164,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
           label: "No database profiles yet",
           description: "Run GPTDBA: Add Database Profile",
           tooltip: "Create your first global database profile",
+          iconPath: this.icon(TREE_ICONS.inactiveProfile),
           collapsibleState: TREE_ITEM_NONE,
           command: {
             command: this.commandIds.addProfile,
@@ -92,17 +175,25 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       ];
     }
 
-    return model.items.map((item) => this.toTreeItem(item));
+    const server = await this.getServerMetadataForTree();
+    return model.items.map((item) => this.toTreeItem(item, server));
   }
 
-  private toTreeItem(profile: DatabaseProfilesPresentationItem): DatabaseProfilesTreeItem {
+  private toTreeItem(
+    profile: DatabaseProfilesPresentationItem,
+    server?: DatabaseServerMetadata,
+  ): DatabaseProfilesTreeItem {
     const active = profile.active;
+    const showMetadata = this.shouldShowIndexedMetadata(profile);
+    const serverDescription = formatProfileServerDescription(profile, server);
     return {
+      nodeType: "profile",
       profileId: profile.profileId,
       label: profile.label,
-      description: profile.description,
+      description: serverDescription ? `${serverDescription} · ${profile.description}` : profile.description,
       tooltip: profile.tooltip,
-      collapsibleState: TREE_ITEM_NONE,
+      iconPath: this.icon(profile.adapterId === "postgres" ? TREE_ICONS.postgresProfile : active ? TREE_ICONS.activeProfile : TREE_ICONS.inactiveProfile),
+      collapsibleState: showMetadata ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
       command: {
         command: active ? this.commandIds.indexDatabase : this.commandIds.activateProfile,
         title: active ? "Index Database Metadata" : "Set Active Database",
@@ -115,6 +206,303 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       database: profile.database,
     };
   }
+
+  private shouldShowIndexedMetadata(profile: DatabaseProfilesPresentationItem): boolean {
+    return Boolean(profile.active && profile.lastIndexedAt && this.metadataStore);
+  }
+
+  private async getServerMetadataForTree(): Promise<DatabaseServerMetadata | undefined> {
+    if (!this.metadataStore) {
+      return undefined;
+    }
+
+    try {
+      return await this.metadataStore.getServerMetadata();
+    } catch (error) {
+      if (isMissingMetadataError(error)) {
+        return undefined;
+      }
+
+      throw error;
+    }
+  }
+
+  private async getCatalogChildren(profile: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !profile.profileId) {
+      return [];
+    }
+
+    try {
+      const tables = await this.metadataStore.listTables();
+      if (tables.length === 0) {
+        return [createEmptyMetadataTreeItem(this.iconFactory)];
+      }
+
+      return [
+        {
+          nodeType: "catalog",
+          profileId: profile.profileId,
+          label: profile.database ?? "Database",
+          tooltip: `Database ${profile.database ?? ""}`.trim(),
+          iconPath: this.icon(TREE_ICONS.database),
+          collapsibleState: TREE_ITEM_COLLAPSED,
+          contextValue: "databaseCatalog",
+        },
+      ];
+    } catch (error) {
+      if (isMissingMetadataError(error)) {
+        return [createEmptyMetadataTreeItem(this.iconFactory)];
+      }
+
+      throw error;
+    }
+  }
+
+  private async getSchemaChildren(catalog: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !catalog.profileId) {
+      return [];
+    }
+
+    const [schemas, tables] = await Promise.all([this.metadataStore.listSchemas(), this.metadataStore.listTables()]);
+    const tableCountBySchemaId = countObjectsBySchemaId(tables);
+    return schemas
+      .filter((schema) => (tableCountBySchemaId.get(schema.id) ?? 0) > 0)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((schema) => this.toSchemaTreeItem(catalog.profileId ?? "", schema));
+  }
+
+  private async getSchemaObjectGroupChildren(schema: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !schema.profileId || !schema.schemaId) {
+      return [];
+    }
+
+    const tables = (await this.metadataStore.listTables()).filter((table) => table.schemaId === schema.schemaId);
+    const tableCount = tables.filter((table) => table.kind === "table").length;
+    const viewCount = tables.filter((table) => table.kind === "view").length;
+    const groups: DatabaseProfilesTreeItem[] = [];
+
+    if (tableCount > 0) {
+      groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "table", "Tables", tableCount));
+    }
+
+    if (viewCount > 0) {
+      groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "view", "Views", viewCount));
+    }
+
+    return groups;
+  }
+
+  private async getTableChildren(group: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !group.profileId || !group.schemaId || !group.objectKind) {
+      return [];
+    }
+
+    const tables = (await this.metadataStore.listTables())
+      .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const columnsByTableId = await this.metadataStore.getColumnsForTables(tables.map((table) => table.id));
+    return tables.map((table) => this.toTableTreeItem(group.profileId ?? "", table, columnsByTableId[table.id] ?? []));
+  }
+
+  private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !table.profileId || !table.tableId) {
+      return [];
+    }
+
+    const [columnsByTableId, indexesByTableId] = await Promise.all([
+      this.metadataStore.getColumnsForTables([table.tableId]),
+      this.metadataStore.getIndexesForTables([table.tableId]),
+    ]);
+    const columnCount = columnsByTableId[table.tableId]?.length ?? 0;
+    const indexCount = indexesByTableId[table.tableId]?.length ?? 0;
+    const sections: DatabaseProfilesTreeItem[] = [];
+
+    if (columnCount > 0) {
+      sections.push(this.toTableSectionTreeItem(table.profileId, table.tableId, "columns", "Columns", columnCount));
+    }
+
+    if (indexCount > 0) {
+      sections.push(this.toTableSectionTreeItem(table.profileId, table.tableId, "indexes", "Index", indexCount));
+    }
+
+    return sections;
+  }
+
+  private async getTableSectionItemChildren(section: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !section.profileId || !section.tableId || !section.sectionKind) {
+      return [];
+    }
+
+    if (section.sectionKind === "indexes") {
+      const indexesByTableId = await this.metadataStore.getIndexesForTables([section.tableId]);
+      return (indexesByTableId[section.tableId] ?? []).map((index) =>
+        this.toIndexTreeItem(section.profileId ?? "", section.tableId ?? "", index),
+      );
+    }
+
+    const columnsByTableId = await this.metadataStore.getColumnsForTables([section.tableId]);
+    return (columnsByTableId[section.tableId] ?? [])
+      .sort((a, b) => a.ordinal - b.ordinal)
+      .map((column) => this.toColumnTreeItem(section.profileId ?? "", section.tableId ?? "", column));
+  }
+
+  private toSchemaTreeItem(profileId: string, schema: SchemaMetadata): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "schema",
+      profileId,
+      schemaId: schema.id,
+      label: schema.name,
+      tooltip: `Schema ${schema.name}`,
+      iconPath: this.icon(TREE_ICONS.schema),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: "databaseSchema",
+    };
+  }
+
+  private toObjectGroupTreeItem(
+    profileId: string,
+    schemaId: string,
+    objectKind: "table" | "view",
+    label: string,
+    count: number,
+  ): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "objectGroup",
+      profileId,
+      schemaId,
+      objectKind,
+      label,
+      description: `(${count})`,
+      tooltip: `${label} (${count})`,
+      iconPath: this.icon(objectKind === "table" ? TREE_ICONS.tablesGroup : TREE_ICONS.viewsGroup),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: objectKind === "table" ? "databaseTablesGroup" : "databaseViewsGroup",
+    };
+  }
+
+  private toTableTreeItem(profileId: string, table: TableMetadata, columns: ColumnMetadata[]): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "table",
+      profileId,
+      schemaId: table.schemaId,
+      tableId: table.id,
+      label: table.name,
+      description: `${columns.length} ${pluralize("column", columns.length)}`,
+      tooltip: `${table.kind} ${table.name}`,
+      iconPath: this.icon(table.kind === "table" ? TREE_ICONS.table : TREE_ICONS.view),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: "databaseTable",
+    };
+  }
+
+  private toTableSectionTreeItem(
+    profileId: string,
+    tableId: string,
+    sectionKind: "columns" | "indexes",
+    label: string,
+    count: number,
+  ): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "tableSection",
+      profileId,
+      tableId,
+      sectionKind,
+      label,
+      description: `(${count})`,
+      tooltip: `${label} (${count})`,
+      iconPath: this.icon(sectionKind === "columns" ? TREE_ICONS.columnsGroup : TREE_ICONS.indexesGroup),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: sectionKind === "columns" ? "databaseColumnsGroup" : "databaseIndexesGroup",
+    };
+  }
+
+  private toColumnTreeItem(profileId: string, tableId: string, column: ColumnMetadata): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "column",
+      profileId,
+      tableId,
+      columnId: column.id,
+      label: column.name,
+      description: `${column.dataType} · ${column.nullable ? "nullable" : "not null"}`,
+      tooltip: `${column.name}: ${column.dataType}${column.nullable ? "" : " not null"}`,
+      iconPath: this.icon(TREE_ICONS.column),
+      collapsibleState: TREE_ITEM_NONE,
+      contextValue: "databaseColumn",
+    };
+  }
+
+  private toIndexTreeItem(profileId: string, tableId: string, index: IndexMetadata): DatabaseProfilesTreeItem {
+    return {
+      nodeType: "index",
+      profileId,
+      tableId,
+      label: index.name,
+      description: index.unique ? "unique" : undefined,
+      tooltip: index.unique ? `${index.name}: unique index` : `${index.name}: index`,
+      iconPath: this.icon(TREE_ICONS.index),
+      collapsibleState: TREE_ITEM_NONE,
+      contextValue: "databaseIndex",
+    };
+  }
+
+  private icon(id: string): TreeIcon {
+    return this.iconFactory(id);
+  }
 }
 
 export { formatDatabaseProfileConnection };
+
+function isMetadataStore(value: MetadataStore | Partial<DatabaseProfilesTreeCommandIds> | undefined): value is MetadataStore {
+  return Boolean(
+    value &&
+      "listSchemas" in value &&
+      "listTables" in value &&
+      "getServerMetadata" in value &&
+      "getColumnsForTables" in value &&
+      "getIndexesForTables" in value &&
+      typeof value.listSchemas === "function",
+  );
+}
+
+function countObjectsBySchemaId(tables: TableMetadata[]): Map<string, number> {
+  const countBySchemaId = new Map<string, number>();
+  for (const table of tables) {
+    countBySchemaId.set(table.schemaId, (countBySchemaId.get(table.schemaId) ?? 0) + 1);
+  }
+  return countBySchemaId;
+}
+
+function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {
+  return {
+    nodeType: "emptyMetadata",
+    label: "No indexed metadata found",
+    description: "Run GPTDBA: Index Database Metadata",
+    tooltip: "Index the active database to show schemas, tables, and columns here.",
+    iconPath: iconFactory(TREE_ICONS.empty),
+    collapsibleState: TREE_ITEM_NONE,
+    contextValue: "databaseMetadataEmptyState",
+  };
+}
+
+function icon(id: string): TreeIcon {
+  return { id };
+}
+
+function formatProfileServerDescription(
+  profile: DatabaseProfilesPresentationItem,
+  server?: DatabaseServerMetadata,
+): string | undefined {
+  if (!server || server.adapterId !== profile.adapterId) {
+    return undefined;
+  }
+
+  return [server.displayName, server.version].filter(Boolean).join(" ");
+}
+
+function pluralize(label: string, count: number): string {
+  return count === 1 ? label : `${label}s`;
+}
+
+function isMissingMetadataError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}

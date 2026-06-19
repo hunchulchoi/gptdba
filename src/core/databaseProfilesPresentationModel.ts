@@ -3,6 +3,7 @@ import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
 export interface DatabaseProfilesPresentationItem {
   profileId: string;
   label: string;
+  adapterId: string;
   description: string;
   tooltip: string;
   active: boolean;
@@ -27,6 +28,7 @@ export function createDatabaseProfilesPresentationModel(
     items: profiles.map((profile) => ({
       profileId: profile.id,
       label: profile.name,
+      adapterId: profile.adapterId,
       active: profile.active,
       username: profile.username,
       host: profile.host,

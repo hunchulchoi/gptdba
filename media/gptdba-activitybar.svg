@@ -1,0 +1,7 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M3 3.5H9V9.5H3V3.5Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M15 3.5H21V9.5H15V3.5Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M9 14.5H15V20.5H9V14.5Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M9 6.5H15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M12 9.5V14.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

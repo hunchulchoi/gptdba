@@ -3,6 +3,9 @@ export interface SemanticOverlay {
   tableNotes: TableNote[];
   columnNotes: ColumnNote[];
   semanticRelations: SemanticRelation[];
+  tableMetadata: TableMetadataOverlay[];
+  columnMetadata: ColumnMetadataOverlay[];
+  virtualForeignKeys: VirtualForeignKey[];
 }
 
 export interface TableNote {
@@ -14,6 +17,30 @@ export interface TableNote {
 export interface ColumnNote {
   columnId: string;
   note: string;
+  updatedAt: string;
+}
+
+export type TableUsageStatus = "active" | "inactive" | "temporary";
+
+export interface TableMetadataInput {
+  usageStatus?: TableUsageStatus;
+  comment?: string;
+  note?: string;
+  tags?: string[];
+}
+
+export interface ColumnMetadataInput {
+  comment?: string;
+  note?: string;
+}
+
+export interface TableMetadataOverlay extends TableMetadataInput {
+  tableId: string;
+  updatedAt: string;
+}
+
+export interface ColumnMetadataOverlay extends ColumnMetadataInput {
+  columnId: string;
   updatedAt: string;
 }
 
@@ -36,3 +63,5 @@ export interface SemanticRelationInput {
   label: string;
   note?: string;
 }
+
+export interface VirtualForeignKey extends SemanticRelation {}

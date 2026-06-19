@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { ColumnMetadata, DatabaseMetadata, ErdGraph, ImpactCandidate, IndexMetadata, SchemaMetadata, SearchQuery, SearchResult, TableMetadata } from "../src/domain/types";
 import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profiles/databaseProfiles";
+import { IngestionRun, MetadataStore } from "../src/store/metadataStore";
 import {
   DatabaseProfilesTreeDataProvider,
   formatDatabaseProfileConnection,
 } from "../src/views/databaseProfilesTreeDataProvider";
+import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 
 class MemoryKeyValueStore implements KeyValueStore {
   private readonly values = new Map<string, unknown>();
@@ -30,6 +33,72 @@ class MemorySecretStore implements SecretStore {
 
   async delete(key: string): Promise<void> {
     this.values.delete(key);
+  }
+}
+
+class MemoryMetadataStore implements MetadataStore {
+  constructor(private readonly metadata: DatabaseMetadata) {}
+
+  async saveMetadata(_run: IngestionRun, metadata: DatabaseMetadata): Promise<void> {
+    this.metadata = metadata;
+  }
+
+  async getLatestRun(): Promise<IngestionRun | undefined> {
+    return { id: "run:1", startedAt: "2026-06-09T00:00:00.000Z", completedAt: "2026-06-09T00:00:01.000Z" };
+  }
+
+  async getServerMetadata(): Promise<DatabaseMetadata["server"]> {
+    return this.metadata.server;
+  }
+
+  async searchEntities(_query: SearchQuery): Promise<SearchResult[]> {
+    return [];
+  }
+
+  async listSchemas(): Promise<SchemaMetadata[]> {
+    return this.metadata.schemas;
+  }
+
+  async listTables(): Promise<TableMetadata[]> {
+    return this.metadata.tables;
+  }
+
+  async getTable(tableId: string): Promise<TableMetadata | undefined> {
+    return this.metadata.tables.find((table) => table.id === tableId);
+  }
+
+  async getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>> {
+    const requested = new Set(tableIds);
+    return this.metadata.columns.reduce<Record<string, ColumnMetadata[]>>((columnsByTableId, column) => {
+      if (!requested.has(column.tableId)) {
+        return columnsByTableId;
+      }
+
+      columnsByTableId[column.tableId] = columnsByTableId[column.tableId] ?? [];
+      columnsByTableId[column.tableId].push(column);
+      return columnsByTableId;
+    }, {});
+  }
+
+  async getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>> {
+    const requested = new Set(tableIds);
+    return this.metadata.indexes.reduce<Record<string, IndexMetadata[]>>((indexesByTableId, index) => {
+      if (!requested.has(index.tableId)) {
+        return indexesByTableId;
+      }
+
+      indexesByTableId[index.tableId] = indexesByTableId[index.tableId] ?? [];
+      indexesByTableId[index.tableId].push(index);
+      return indexesByTableId;
+    }, {});
+  }
+
+  async getTableNeighborhood(tableId: string, _depth: number): Promise<ErdGraph> {
+    return { centerTableId: tableId, nodes: [], edges: [] };
+  }
+
+  async getImpactCandidates(_tableId: string, _depth: number): Promise<ImpactCandidate[]> {
+    return [];
   }
 }
 
@@ -84,6 +153,139 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(items[0]?.label).toBe("No database profiles yet");
     expect(items[0]?.command?.command).toBe("gptdba.addDatabaseProfile");
     expect(items[0]?.contextValue).toBe("databaseProfilesEmptyState");
+  });
+
+  it("renders indexed metadata as database, schema, table group, table section, and column tree children", async () => {
+    const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const profile = await manager.addProfile({
+      name: "Main Postgres",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "shop",
+      username: "app",
+      password: "secret",
+    });
+    await manager.markProfileIndexed(profile.id, "2026-06-09T07:19:55.000Z");
+    const metadataWithIndex: DatabaseMetadata = {
+      ...sampleMetadata,
+      server: {
+        adapterId: "postgres",
+        displayName: "PostgreSQL",
+        version: "15.17 (Debian 15.17-1.pgdg12+1)",
+      },
+      indexes: [
+        {
+          id: "idx:orders.customer_id",
+          tableId: "table:orders",
+          name: "orders_customer_id_idx",
+          unique: false,
+          columnIds: ["column:orders.customer_id"],
+        },
+      ],
+    };
+    const provider = new DatabaseProfilesTreeDataProvider(manager, new MemoryMetadataStore(metadataWithIndex));
+
+    const [profileItem] = await provider.getChildren();
+    const databaseItems = await provider.getChildren(profileItem);
+    const schemaItems = await provider.getChildren(databaseItems[0]);
+    const schemaGroupItems = await provider.getChildren(schemaItems[0]);
+    const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    const tableSectionItems = await provider.getChildren(tableItems.find((item) => item.label === "orders"));
+    const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
+    const indexItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Index"));
+
+    expect(profileItem?.collapsibleState).toBe(1);
+    expect(profileItem).toEqual(
+      expect.objectContaining({
+        label: "Main Postgres",
+        description: "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) · Active · Indexed 2026-06-09 07:19:55",
+        iconPath: { id: "postgres" },
+      }),
+    );
+    expect(databaseItems).toEqual([
+      expect.objectContaining({
+        label: "shop",
+        iconPath: { id: "database" },
+        contextValue: "databaseCatalog",
+      }),
+    ]);
+    expect(schemaItems).toEqual([
+      expect.objectContaining({
+        label: "public",
+        iconPath: { id: "symbol-namespace" },
+        contextValue: "databaseSchema",
+      }),
+    ]);
+    expect(schemaGroupItems).toEqual([
+      expect.objectContaining({
+        label: "Tables",
+        description: "(4)",
+        iconPath: { id: "list-tree" },
+        contextValue: "databaseTablesGroup",
+      }),
+    ]);
+    expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
+    expect(tableItems.find((item) => item.label === "orders")).toEqual(
+      expect.objectContaining({
+        description: "3 columns",
+        iconPath: { id: "table" },
+        contextValue: "databaseTable",
+      }),
+    );
+    expect(tableSectionItems.map((item) => item.label)).toEqual(["Columns", "Index"]);
+    expect(columnItems).toEqual([
+      expect.objectContaining({
+        label: "id",
+        columnId: "column:orders.id",
+        description: "integer · not null",
+        iconPath: { id: "symbol-field" },
+        contextValue: "databaseColumn",
+      }),
+      expect.objectContaining({
+        label: "customer_id",
+        columnId: "column:orders.customer_id",
+        description: "integer · not null",
+        iconPath: { id: "symbol-field" },
+        contextValue: "databaseColumn",
+      }),
+      expect.objectContaining({
+        label: "total_amount",
+        columnId: "column:orders.total_amount",
+        description: "numeric · not null",
+        iconPath: { id: "symbol-field" },
+        contextValue: "databaseColumn",
+      }),
+    ]);
+    expect(indexItems).toEqual([
+      expect.objectContaining({ label: "orders_customer_id_idx", iconPath: { id: "key" }, contextValue: "databaseIndex" }),
+    ]);
+  });
+
+  it("uses an injected icon factory for VS Code runtime theme icons", async () => {
+    const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const profile = await manager.addProfile({
+      name: "Main Postgres",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "shop",
+      username: "app",
+      password: "secret",
+    });
+    await manager.markProfileIndexed(profile.id, "2026-06-09T07:19:55.000Z");
+    const provider = new DatabaseProfilesTreeDataProvider(
+      manager,
+      new MemoryMetadataStore(sampleMetadata),
+      {},
+      (id) => ({ id: `runtime-${id}` }),
+    );
+
+    const [profileItem] = await provider.getChildren();
+    const [databaseItem] = await provider.getChildren(profileItem);
+
+    expect(profileItem?.iconPath).toEqual({ id: "runtime-postgres" });
+    expect(databaseItem?.iconPath).toEqual({ id: "runtime-database" });
   });
 
   it("notifies listeners when refreshed", () => {

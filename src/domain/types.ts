@@ -15,12 +15,19 @@ export interface ConnectionTestResult {
 
 export interface DatabaseMetadata {
   catalog: DatabaseCatalog;
+  server?: DatabaseServerMetadata;
   schemas: SchemaMetadata[];
   tables: TableMetadata[];
   columns: ColumnMetadata[];
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
+}
+
+export interface DatabaseServerMetadata {
+  adapterId: string;
+  displayName: string;
+  version?: string;
 }
 
 export interface DatabaseCatalog {

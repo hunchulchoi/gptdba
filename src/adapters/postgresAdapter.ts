@@ -12,6 +12,22 @@ export interface PostgresMetadataRow {
   is_nullable: "YES" | "NO";
 }
 
+export interface PostgresForeignKeyRow {
+  constraint_schema: string;
+  constraint_name: string;
+  source_table_schema: string;
+  source_table_name: string;
+  source_column_name: string;
+  target_table_schema: string;
+  target_table_name: string;
+  target_column_name: string;
+  ordinal_position: number;
+}
+
+interface PostgresVersionRow {
+  version: string;
+}
+
 export class PostgresAdapter implements DbAdapter {
   readonly id = "postgres";
   readonly displayName = "PostgreSQL";
@@ -51,8 +67,49 @@ export class PostgresAdapter implements DbAdapter {
         where c.table_schema not in ('pg_catalog', 'information_schema')
         order by c.table_schema, c.table_name, c.ordinal_position
       `);
+      const versionResult = await client.query<PostgresVersionRow>("select version()");
+      const foreignKeyResult = await client.query<PostgresForeignKeyRow>(`
+        select
+          constraint_ns.nspname as constraint_schema,
+          constraint_record.conname as constraint_name,
+          source_ns.nspname as source_table_schema,
+          source_table.relname as source_table_name,
+          source_attribute.attname as source_column_name,
+          target_ns.nspname as target_table_schema,
+          target_table.relname as target_table_name,
+          target_attribute.attname as target_column_name,
+          key_columns.ordinality::int as ordinal_position
+        from pg_constraint constraint_record
+        join pg_namespace constraint_ns
+          on constraint_ns.oid = constraint_record.connamespace
+        join pg_class source_table
+          on source_table.oid = constraint_record.conrelid
+        join pg_namespace source_ns
+          on source_ns.oid = source_table.relnamespace
+        join pg_class target_table
+          on target_table.oid = constraint_record.confrelid
+        join pg_namespace target_ns
+          on target_ns.oid = target_table.relnamespace
+        join unnest(constraint_record.conkey, constraint_record.confkey) with ordinality as key_columns(source_attnum, target_attnum, ordinality)
+          on true
+        join pg_attribute source_attribute
+          on source_attribute.attrelid = source_table.oid
+         and source_attribute.attnum = key_columns.source_attnum
+        join pg_attribute target_attribute
+          on target_attribute.attrelid = target_table.oid
+         and target_attribute.attnum = key_columns.target_attnum
+        where constraint_record.contype = 'f'
+          and source_ns.nspname not in ('pg_catalog', 'information_schema')
+          and target_ns.nspname not in ('pg_catalog', 'information_schema')
+        order by constraint_ns.nspname, constraint_record.conname, key_columns.ordinality
+      `);
 
-      return normalizePostgresMetadataRows(profile.database, result.rows);
+      return normalizePostgresMetadataRows(
+        profile.database,
+        result.rows,
+        versionResult.rows[0]?.version,
+        foreignKeyResult.rows,
+      );
     } finally {
       await client.end().catch(() => undefined);
     }
@@ -62,6 +119,8 @@ export class PostgresAdapter implements DbAdapter {
 export function normalizePostgresMetadataRows(
   catalogName: string,
   rows: PostgresMetadataRow[],
+  serverVersion?: string,
+  foreignKeyRows: PostgresForeignKeyRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -98,13 +157,57 @@ export function normalizePostgresMetadataRows(
 
   return {
     catalog,
+    server: {
+      adapterId: "postgres",
+      displayName: "PostgreSQL",
+      version: formatPostgresServerVersion(serverVersion),
+    },
     schemas: [...schemaMap.values()],
     tables: [...tableMap.values()],
     columns,
     primaryKeys: [],
-    foreignKeys: [],
+    foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),
     indexes: [],
   };
+}
+
+function normalizePostgresForeignKeys(
+  rows: PostgresForeignKeyRow[],
+): DatabaseMetadata["foreignKeys"] {
+  const foreignKeyMap = new Map<string, DatabaseMetadata["foreignKeys"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = foreignKeyMetadataId(row.constraint_schema, row.constraint_name);
+    const existing = foreignKeyMap.get(id);
+    const sourceColumnId = columnMetadataId(row.source_table_schema, row.source_table_name, row.source_column_name);
+    const targetColumnId = columnMetadataId(row.target_table_schema, row.target_table_name, row.target_column_name);
+
+    if (existing) {
+      existing.sourceColumnIds.push(sourceColumnId);
+      existing.targetColumnIds.push(targetColumnId);
+      continue;
+    }
+
+    foreignKeyMap.set(id, {
+      id,
+      name: row.constraint_name,
+      sourceTableId: tableMetadataId(row.source_table_schema, row.source_table_name),
+      sourceColumnIds: [sourceColumnId],
+      targetTableId: tableMetadataId(row.target_table_schema, row.target_table_name),
+      targetColumnIds: [targetColumnId],
+    });
+  }
+
+  return [...foreignKeyMap.values()];
+}
+
+function foreignKeyMetadataId(schemaName: string, constraintName: string): string {
+  return `fk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function formatPostgresServerVersion(version?: string): string | undefined {
+  const match = version?.match(/^PostgreSQL\s+(.+?)(?:\s+on\s+|$)/);
+  return match?.[1]?.trim();
 }
 
 function tableMetadataId(schemaName: string, tableName: string): string {

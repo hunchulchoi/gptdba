@@ -24,7 +24,9 @@ export interface SemanticRelationPresentationModel {
   title: string;
   fields: {
     sourceTableId: SemanticRelationFieldModel;
+    sourceColumnId: SemanticRelationFieldModel;
     targetTableId: SemanticRelationFieldModel;
+    targetColumnId: SemanticRelationFieldModel;
     label: SemanticRelationFieldModel;
     note: SemanticRelationFieldModel;
   };
@@ -60,9 +62,19 @@ export function createSemanticRelationPresentationModel(
         label: "Source table id",
         value: sourceTableId,
       },
+      sourceColumnId: {
+        label: "Optional source column id",
+        placeholder: "column:orders.customer_id",
+        value: "",
+      },
       targetTableId: {
         label: "Target table id",
         placeholder: "table:customers",
+        value: "",
+      },
+      targetColumnId: {
+        label: "Optional target column id",
+        placeholder: "column:customers.id",
         value: "",
       },
       label: {

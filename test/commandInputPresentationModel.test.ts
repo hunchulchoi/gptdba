@@ -49,7 +49,9 @@ describe("commandInputPresentationModel", () => {
 
     expect(model.title).toBe("Add Semantic Relation");
     expect(model.fields.sourceTableId.value).toBe("table:orders");
+    expect(model.fields.sourceColumnId.placeholder).toBe("column:orders.customer_id");
     expect(model.fields.targetTableId.placeholder).toBe("table:customers");
+    expect(model.fields.targetColumnId.placeholder).toBe("column:customers.id");
     expect(model.fields.label.value).toBe("");
     expect(model.actions.submit).toBe("Save Relation");
   });

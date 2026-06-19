@@ -1,0 +1,111 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+type ExtensionManifest = {
+  contributes?: {
+    viewsContainers?: {
+      activitybar?: Array<{
+        id?: string;
+        title?: string;
+        icon?: string;
+      }>;
+    };
+    views?: Record<string, Array<{ id?: string; name?: string }>>;
+    menus?: Record<string, Array<{ command?: string; when?: string; group?: string }>>;
+    commands?: Array<{ command?: string; title?: string; icon?: string | { dark?: string; light?: string } }>;
+  };
+};
+
+function readManifest(): ExtensionManifest {
+  return JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8")) as ExtensionManifest;
+}
+
+describe("extension manifest", () => {
+  it("contributes GPTDBA as its own activity bar container", () => {
+    const manifest = readManifest();
+
+    expect(manifest.contributes?.viewsContainers?.activitybar ?? []).toContainEqual({
+      id: "gptdba",
+      title: "GPTDBA",
+      icon: "media/gptdba-activitybar.svg",
+    });
+    expect(manifest.contributes?.views?.gptdba ?? []).toContainEqual({
+      id: "gptdba.databaseProfiles",
+      name: "Database Profiles",
+    });
+    expect(manifest.contributes?.views?.explorer ?? []).not.toContainEqual(
+      expect.objectContaining({ id: "gptdba.databaseProfiles" }),
+    );
+  });
+
+  it("shows refresh and ERD inline actions on the Tables group", () => {
+    const manifest = readManifest();
+
+    expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
+      expect.arrayContaining([
+        {
+          command: "gptdba.refreshTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          group: "inline@1",
+        },
+        {
+          command: "gptdba.openErdFromTablesGroup",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          group: "inline@2",
+        },
+      ]),
+    );
+    expect(manifest.contributes?.commands ?? []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "gptdba.refreshTables",
+          title: "GPTDBA: Refresh Tables",
+          icon: "$(refresh)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.openErdFromTablesGroup",
+          title: "GPTDBA: Open ERD from Tables",
+          icon: "$(type-hierarchy)",
+        }),
+      ]),
+    );
+  });
+
+  it("contributes table metadata edit commands from tree context menus", () => {
+    const manifest = readManifest();
+
+    expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
+      expect.arrayContaining([
+        {
+          command: "gptdba.editTableMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          group: "inline@1",
+        },
+        {
+          command: "gptdba.editColumnMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseColumn",
+          group: "inline@1",
+        },
+        {
+          command: "gptdba.openMetadataJsonl",
+          when: "view == gptdba.databaseProfiles",
+          group: "navigation@4",
+        },
+        {
+          command: "gptdba.showTablesByTag",
+          when: "view == gptdba.databaseProfiles",
+          group: "navigation@5",
+        },
+      ]),
+    );
+    expect(manifest.contributes?.commands ?? []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ command: "gptdba.editTableMetadata", title: "GPTDBA: Edit Table Metadata" }),
+        expect.objectContaining({ command: "gptdba.editColumnMetadata", title: "GPTDBA: Edit Column Metadata" }),
+        expect.objectContaining({ command: "gptdba.openMetadataJsonl", title: "GPTDBA: Open Metadata JSONL" }),
+        expect.objectContaining({ command: "gptdba.showTablesByTag", title: "GPTDBA: Show Tables by Tag" }),
+      ]),
+    );
+  });
+});

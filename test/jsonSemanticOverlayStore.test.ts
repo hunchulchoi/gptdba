@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -57,5 +57,94 @@ describe("JsonSemanticOverlayStore", () => {
       targetTableId: "table:customers",
       label: "business customer",
     });
+  });
+
+  it("saves table and column metadata as editable JSONL records", async () => {
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await store.saveTableMetadata("profile-1", "table:orders", {
+      usageStatus: "temporary",
+      comment: "Order header",
+      note: "Keep until order v2 migration finishes",
+      tags: ["회원", "결제"],
+    });
+    await store.saveColumnMetadata("profile-1", "column:orders.total_amount", {
+      comment: "Gross order amount",
+      note: "Includes tax",
+    });
+
+    const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
+    expect(jsonl.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({
+        kind: "table",
+        profileId: "profile-1",
+        tableId: "table:orders",
+        usageStatus: "temporary",
+        comment: "Order header",
+        note: "Keep until order v2 migration finishes",
+        tags: ["회원", "결제"],
+      }),
+      expect.objectContaining({
+        kind: "column",
+        profileId: "profile-1",
+        columnId: "column:orders.total_amount",
+        comment: "Gross order amount",
+        note: "Includes tax",
+      }),
+    ]);
+
+    const overlay = await store.getOverlay("profile-1");
+    expect(overlay.tableMetadata).toEqual([
+      expect.objectContaining({
+        tableId: "table:orders",
+        usageStatus: "temporary",
+        comment: "Order header",
+        tags: ["회원", "결제"],
+      }),
+    ]);
+    expect(overlay.columnMetadata).toEqual([
+      expect.objectContaining({
+        columnId: "column:orders.total_amount",
+        comment: "Gross order amount",
+      }),
+    ]);
+  });
+
+  it("loads legacy semantic overlays when JSONL has not been created yet", async () => {
+    await writeFile(
+      `${dir}/semantic-overlays.json`,
+      JSON.stringify({
+        overlays: [
+          {
+            profileId: "profile-1",
+            tableNotes: [{ tableId: "table:orders", note: "Legacy table note", updatedAt: "2026-06-01T00:00:00.000Z" }],
+            columnNotes: [{ columnId: "column:orders.id", note: "Legacy column note", updatedAt: "2026-06-01T00:00:00.000Z" }],
+            semanticRelations: [
+              {
+                id: "semantic:orders.customers",
+                sourceTableId: "table:orders",
+                targetTableId: "table:customers",
+                label: "legacy customer",
+                createdAt: "2026-06-01T00:00:00.000Z",
+              },
+            ],
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const store = new JsonSemanticOverlayStore(dir);
+
+    const overlay = await store.getOverlay("profile-1");
+
+    expect(overlay.tableMetadata).toEqual([
+      expect.objectContaining({ tableId: "table:orders", note: "Legacy table note" }),
+    ]);
+    expect(overlay.columnMetadata).toEqual([
+      expect.objectContaining({ columnId: "column:orders.id", note: "Legacy column note" }),
+    ]);
+    expect(overlay.virtualForeignKeys).toEqual([
+      expect.objectContaining({ sourceTableId: "table:orders", targetTableId: "table:customers" }),
+    ]);
   });
 });

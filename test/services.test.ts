@@ -39,6 +39,14 @@ describe("services", () => {
     expect(graph.nodes.map((node) => node.name).sort()).toEqual(["customers", "order_items", "orders"]);
   });
 
+  it("loads a full schema ERD graph", async () => {
+    const service = new ErdService(store);
+    const graph = await service.schema("schema:public");
+
+    expect(graph.nodes.map((node) => node.name).sort()).toEqual(["customers", "order_items", "orders", "products"]);
+    expect(graph.edges).toHaveLength(3);
+  });
+
   it("generates a SQL draft with retrieved context", async () => {
     const search = new SearchService(store);
     const service = new TextToSqlService(search, new MockAiProvider());

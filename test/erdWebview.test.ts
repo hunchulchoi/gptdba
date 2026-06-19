@@ -56,6 +56,18 @@ describe("renderErdWebviewHtml", () => {
             createdAt: "2026-05-30T00:00:00.000Z",
           },
         ],
+        tableMetadata: [
+          {
+            tableId: "table:orders",
+            usageStatus: "inactive",
+            comment: "Legacy order table",
+            note: "Order header used by finance reconciliation",
+            tags: ["회원", "결제"],
+            updatedAt: "2026-06-19T00:00:00.000Z",
+          },
+        ],
+        columnMetadata: [],
+        virtualForeignKeys: [],
       },
       columnsByTableId: {
         "table:orders": [
@@ -98,9 +110,14 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("total_amount");
     expect(html).toContain("numeric");
     expect(html).toContain("Order header used by finance ...");
+    expect(html).toContain("미사용");
+    expect(html).toContain("Legacy order table");
+    expect(html).toContain("회원");
+    expect(html).toContain("결제");
     expect(html).toContain("business customer");
     expect(html).toContain("semantic-edge");
     expect(html).toContain("addTableNote");
+    expect(html).toContain("editTableMetadata");
     expect(html).toContain("addSemanticRelation");
   });
 

@@ -65,6 +65,10 @@ class RecordingMetadataStore implements MetadataStore {
     return this.latestRun;
   }
 
+  async getServerMetadata(): Promise<undefined> {
+    throw new Error("not used");
+  }
+
   async searchEntities(): Promise<never[]> {
     throw new Error("not used");
   }

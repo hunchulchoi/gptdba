@@ -16,10 +16,16 @@
     "onCommand:gptdba.setActiveDatabase",
     "onCommand:gptdba.listDatabaseProfiles",
     "onCommand:gptdba.refreshDatabaseProfiles",
+    "onCommand:gptdba.refreshTables",
     "onCommand:gptdba.copyDatabaseProfileConnection",
     "onCommand:gptdba.configureIndexExclusions",
+    "onCommand:gptdba.editTableMetadata",
+    "onCommand:gptdba.editColumnMetadata",
+    "onCommand:gptdba.openMetadataJsonl",
+    "onCommand:gptdba.showTablesByTag",
     "onCommand:gptdba.searchTablesAndColumns",
     "onCommand:gptdba.openErdAroundTable",
+    "onCommand:gptdba.openErdFromTablesGroup",
     "onCommand:gptdba.generateSqlDraft",
     "onCommand:gptdba.analyzeTableImpact",
     "onCommand:gptdba.indexDatabaseMetadata",
@@ -27,11 +33,20 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gptdba",
+          "title": "GPTDBA",
+          "icon": "media/gptdba-activitybar.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "gptdba": [
         {
           "id": "gptdba.databaseProfiles",
-          "name": "GPTDBA Database Profiles"
+          "name": "Database Profiles"
         }
       ]
     },
@@ -51,6 +66,16 @@
           "command": "gptdba.indexDatabaseMetadata",
           "when": "view == gptdba.databaseProfiles",
           "group": "navigation@3"
+        },
+        {
+          "command": "gptdba.openMetadataJsonl",
+          "when": "view == gptdba.databaseProfiles",
+          "group": "navigation@4"
+        },
+        {
+          "command": "gptdba.showTablesByTag",
+          "when": "view == gptdba.databaseProfiles",
+          "group": "navigation@5"
         }
       ],
       "view/item/context": [
@@ -88,6 +113,36 @@
           "command": "gptdba.addDatabaseProfile",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseProfilesEmptyState",
           "group": "inline@1"
+        },
+        {
+          "command": "gptdba.refreshTables",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          "group": "inline@1"
+        },
+        {
+          "command": "gptdba.openErdFromTablesGroup",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          "group": "inline@2"
+        },
+        {
+          "command": "gptdba.editTableMetadata",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          "group": "inline@1"
+        },
+        {
+          "command": "gptdba.editColumnMetadata",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseColumn",
+          "group": "inline@1"
+        },
+        {
+          "command": "gptdba.openMetadataJsonl",
+          "when": "view == gptdba.databaseProfiles",
+          "group": "navigation@4"
+        },
+        {
+          "command": "gptdba.showTablesByTag",
+          "when": "view == gptdba.databaseProfiles",
+          "group": "navigation@5"
         }
       ]
     },
@@ -106,7 +161,8 @@
       },
       {
         "command": "gptdba.refreshDatabaseProfiles",
-        "title": "GPTDBA: Refresh Database Profiles"
+        "title": "GPTDBA: Refresh Database Profiles",
+        "icon": "$(refresh)"
       },
       {
         "command": "gptdba.copyDatabaseProfileConnection",
@@ -117,8 +173,29 @@
         "title": "GPTDBA: Configure Index Exclusions"
       },
       {
+        "command": "gptdba.editTableMetadata",
+        "title": "GPTDBA: Edit Table Metadata"
+      },
+      {
+        "command": "gptdba.editColumnMetadata",
+        "title": "GPTDBA: Edit Column Metadata"
+      },
+      {
+        "command": "gptdba.openMetadataJsonl",
+        "title": "GPTDBA: Open Metadata JSONL"
+      },
+      {
+        "command": "gptdba.showTablesByTag",
+        "title": "GPTDBA: Show Tables by Tag"
+      },
+      {
         "command": "gptdba.indexDatabaseMetadata",
         "title": "GPTDBA: Index Database Metadata"
+      },
+      {
+        "command": "gptdba.refreshTables",
+        "title": "GPTDBA: Refresh Tables",
+        "icon": "$(refresh)"
       },
       {
         "command": "gptdba.searchTablesAndColumns",
@@ -127,6 +204,11 @@
       {
         "command": "gptdba.openErdAroundTable",
         "title": "GPTDBA: Open ERD Around Table"
+      },
+      {
+        "command": "gptdba.openErdFromTablesGroup",
+        "title": "GPTDBA: Open ERD from Tables",
+        "icon": "$(type-hierarchy)"
       },
       {
         "command": "gptdba.generateSqlDraft",

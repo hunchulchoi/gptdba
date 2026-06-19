@@ -35,7 +35,7 @@ import {
 } from "./views/databaseProfilesTreeDataProvider";
 import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebview";
 import { renderErdWebviewHtml } from "./views/erdWebview";
-import { SemanticRelationInput } from "./domain/semanticOverlay";
+import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
 
 export interface CommandHandlers {
   searchTablesAndColumns(query: string): Promise<string>;
@@ -52,7 +52,15 @@ export function activate(context: vscode.ExtensionContext): void {
   const handlers = createCommandHandlers(store, new MockAiProvider());
   const erdService = new ErdService(store);
   const indexingService = new DatabaseIndexingService(profiles, new AdapterRegistry([new PostgresAdapter()]), store);
-  const profilesTreeProvider = new DatabaseProfilesTreeDataProvider(profiles);
+  const profilesTreeProvider = new DatabaseProfilesTreeDataProvider(
+    profiles,
+    store,
+    {},
+    (iconId) =>
+      iconId === "postgres"
+        ? vscodeApi.Uri.file(context.asAbsolutePath("media/postgres.svg"))
+        : new vscodeApi.ThemeIcon(iconId),
+  );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);
   statusBar.command = "gptdba.indexDatabaseMetadata";
   statusBar.tooltip = "Index metadata for the active database profile";
@@ -117,6 +125,17 @@ export function activate(context: vscode.ExtensionContext): void {
       profilesTreeProvider.refresh();
       await refreshDatabaseStatus(statusBar, profiles, store);
     }),
+    vscodeApi.commands.registerCommand("gptdba.refreshTables", async () => {
+      const result = await indexingService.indexActiveDatabase();
+      if (result.ok) {
+        await vscodeApi.window.showInformationMessage(result.message);
+        await refreshDatabaseStatus(statusBar, profiles, store);
+        profilesTreeProvider.refresh();
+        return;
+      }
+
+      await vscodeApi.window.showWarningMessage(result.message);
+    }),
     vscodeApi.commands.registerCommand("gptdba.copyDatabaseProfileConnection", async (item?: DatabaseProfilesTreeItem) => {
       if (!item || !item.host || !item.username || !item.database || typeof item.port !== "number") {
         return;
@@ -156,6 +175,56 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscodeApi.window.showErrorMessage(messageFromError(error));
       }
     }),
+    vscodeApi.commands.registerCommand("gptdba.editTableMetadata", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item?.profileId || !item.tableId) {
+        return;
+      }
+
+      const metadata = await promptForTableMetadata(vscodeApi, item.label);
+      if (!metadata) {
+        return;
+      }
+
+      await overlayStore.saveTableMetadata(item.profileId, item.tableId, metadata);
+      profilesTreeProvider.refresh();
+      await vscodeApi.window.showInformationMessage(`Updated metadata for ${item.label}.`);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.editColumnMetadata", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item?.profileId || !item.columnId) {
+        return;
+      }
+
+      const metadata = await promptForColumnMetadata(vscodeApi, item.label);
+      if (!metadata) {
+        return;
+      }
+
+      await overlayStore.saveColumnMetadata(item.profileId, item.columnId, metadata);
+      profilesTreeProvider.refresh();
+      await vscodeApi.window.showInformationMessage(`Updated metadata for ${item.label}.`);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.openMetadataJsonl", async () => {
+      const document = await vscodeApi.workspace.openTextDocument(await overlayStore.getJsonlPath());
+      await vscodeApi.window.showTextDocument(document);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.showTablesByTag", async () => {
+      const activeProfile = await profiles.getActiveProfile();
+      if (!activeProfile) {
+        await vscodeApi.window.showInformationMessage("No active database profile.");
+        return;
+      }
+
+      try {
+        await showTablesByTag(vscodeApi, store, overlayStore, erdService, profiles, activeProfile.id);
+      } catch (error) {
+        if (isMissingMetadataError(error)) {
+          await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
+          return;
+        }
+
+        throw error;
+      }
+    }),
     vscodeApi.commands.registerCommand("gptdba.searchTablesAndColumns", async () => {
       const query = await vscodeApi.window.showInputBox({ prompt: "Search tables and columns" });
       if (!query) {
@@ -169,57 +238,23 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        let depth: 1 | 2 = 1;
-        const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
-        const graph = await erdService.aroundTable(tableId, depth);
-        const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
-        const overlay = await overlayStore.getOverlay(overlayProfileId);
-        const panel = vscodeApi.window.createWebviewPanel(
-          "gptdba.erd",
-          `GPTDBA ERD: ${tableId}`,
-          vscodeApi.ViewColumn.One,
-          {
-            enableScripts: true,
-            retainContextWhenHidden: true,
-          },
-        );
-        panel.webview.html = renderErdWebviewHtml(graph, { depth, columnsByTableId, overlay });
-        panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
-          if (!message.tableId) {
-            return;
-          }
+        await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, tableId);
+      } catch (error) {
+        if (isMissingMetadataError(error)) {
+          await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
+          return;
+        }
 
-          if (message.type === "changeDepth") {
-            depth = normalizeErdDepth(message.depth);
-          } else if (message.type === "addTableNote") {
-            const note = await vscodeApi.window.showInputBox({
-              prompt: `Note for ${message.tableId}`,
-              placeHolder: "Business meaning, caveat, owner, or usage hint",
-            });
-            if (!note) {
-              return;
-            }
-            await overlayStore.saveTableNote(overlayProfileId, message.tableId, note);
-          } else if (message.type === "addSemanticRelation") {
-            const relation = await promptForSemanticRelation(vscodeApi, message.tableId);
-            if (!relation) {
-              return;
-            }
-            await overlayStore.addSemanticRelation(overlayProfileId, relation);
-          } else if (message.type !== "navigateToTable") {
-            return;
-          }
+        throw error;
+      }
+    }),
+    vscodeApi.commands.registerCommand("gptdba.openErdFromTablesGroup", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item || item.contextValue !== "databaseTablesGroup" || !item.schemaId) {
+        return;
+      }
 
-          const nextGraph = await erdService.aroundTable(message.tableId, depth);
-          const nextColumnsByTableId = await store.getColumnsForTables(nextGraph.nodes.map((node) => node.id));
-          const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
-          panel.title = `GPTDBA ERD: ${message.tableId}`;
-          panel.webview.html = renderErdWebviewHtml(nextGraph, {
-            depth,
-            columnsByTableId: nextColumnsByTableId,
-            overlay: nextOverlay,
-          });
-        });
+      try {
+        await openSchemaErdWebview(vscodeApi, profiles, store, overlayStore, erdService, item.schemaId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -359,6 +394,77 @@ async function promptForDatabaseProfile(vscodeApi: typeof vscode): Promise<Datab
   });
 }
 
+async function promptForTableMetadata(
+  vscodeApi: typeof vscode,
+  label: string,
+): Promise<TableMetadataInput | undefined> {
+  const usage = await vscodeApi.window.showQuickPick(
+    [
+      { label: "사용", description: "Active table", usageStatus: "active" as const },
+      { label: "미사용", description: "Inactive or deprecated table", usageStatus: "inactive" as const },
+      { label: "임시", description: "Temporary table", usageStatus: "temporary" as const },
+    ],
+    { placeHolder: `Usage status for ${label}` },
+  );
+  if (!usage) {
+    return undefined;
+  }
+
+  const comment = await vscodeApi.window.showInputBox({
+    prompt: `Comment for ${label}`,
+    placeHolder: "Business meaning, ownership, or short description",
+  });
+  if (comment === undefined) {
+    return undefined;
+  }
+
+  const note = await vscodeApi.window.showInputBox({
+    prompt: `Note for ${label}`,
+    placeHolder: "Caveats, lifecycle notes, or DBA memo",
+  });
+  if (note === undefined) {
+    return undefined;
+  }
+
+  const tagsText = await vscodeApi.window.showInputBox({
+    prompt: `Tags for ${label}`,
+    placeHolder: "회원, 결제",
+  });
+  if (tagsText === undefined) {
+    return undefined;
+  }
+
+  return {
+    usageStatus: usage.usageStatus,
+    comment,
+    note,
+    tags: parseTags(tagsText),
+  };
+}
+
+async function promptForColumnMetadata(
+  vscodeApi: typeof vscode,
+  label: string,
+): Promise<ColumnMetadataInput | undefined> {
+  const comment = await vscodeApi.window.showInputBox({
+    prompt: `Comment for ${label}`,
+    placeHolder: "Column meaning or business name",
+  });
+  if (comment === undefined) {
+    return undefined;
+  }
+
+  const note = await vscodeApi.window.showInputBox({
+    prompt: `Note for ${label}`,
+    placeHolder: "Caveats, derivation, or DBA memo",
+  });
+  if (note === undefined) {
+    return undefined;
+  }
+
+  return { comment, note };
+}
+
 async function chooseDatabaseProfile(
   vscodeApi: typeof vscode,
   profiles: DatabaseProfileManager,
@@ -406,8 +512,151 @@ function messageFromError(error: unknown): string {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+async function showTablesByTag(
+  vscodeApi: typeof vscode,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  profiles: DatabaseProfileManager,
+  profileId: string,
+): Promise<void> {
+  const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
+  const metadataWithTags = overlay.tableMetadata.filter((metadata) => metadata.tags?.length);
+  const tags = [...new Set(metadataWithTags.flatMap((metadata) => metadata.tags ?? []))].sort((a, b) => a.localeCompare(b));
+  if (tags.length === 0) {
+    await vscodeApi.window.showInformationMessage("No table tags yet. Edit table metadata and add tags first.");
+    return;
+  }
+
+  const tag = await vscodeApi.window.showQuickPick(
+    tags.map((label) => ({
+      label,
+      description: `${metadataWithTags.filter((metadata) => metadata.tags?.includes(label)).length} tables`,
+    })),
+    { placeHolder: "Select a table tag" },
+  );
+  if (!tag) {
+    return;
+  }
+
+  const tableIds = new Set(metadataWithTags.filter((metadata) => metadata.tags?.includes(tag.label)).map((metadata) => metadata.tableId));
+  const taggedTables = tables.filter((table) => tableIds.has(table.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const table = await vscodeApi.window.showQuickPick(
+    taggedTables.map((candidate) => ({
+      label: candidate.name,
+      description: candidate.id,
+      tableId: candidate.id,
+    })),
+    { placeHolder: `${tag.label} tables` },
+  );
+  if (!table) {
+    return;
+  }
+
+  await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, table.tableId);
+}
+
+async function openErdWebview(
+  vscodeApi: typeof vscode,
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  tableId: string,
+): Promise<void> {
+  let depth: 1 | 2 = 1;
+  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
+  const graph = await erdService.aroundTable(tableId, depth);
+  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${tableId}`);
+}
+
+async function openSchemaErdWebview(
+  vscodeApi: typeof vscode,
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  schemaId: string,
+): Promise<void> {
+  const depth: 1 | 2 = 2;
+  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
+  const graph = await erdService.schema(schemaId);
+  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`);
+}
+
+async function openErdPanel(
+  vscodeApi: typeof vscode,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  overlayProfileId: string,
+  graph: Awaited<ReturnType<ErdService["aroundTable"]>>,
+  initialDepth: 1 | 2,
+  title: string,
+): Promise<void> {
+  let depth = initialDepth;
+  const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
+  const overlay = await overlayStore.getOverlay(overlayProfileId);
+  const panel = vscodeApi.window.createWebviewPanel(
+    "gptdba.erd",
+    title,
+    vscodeApi.ViewColumn.One,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+    },
+  );
+  panel.webview.html = renderErdWebviewHtml(graph, { depth, columnsByTableId, overlay });
+  panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
+    if (!message.tableId) {
+      return;
+    }
+
+    if (message.type === "changeDepth") {
+      depth = normalizeErdDepth(message.depth);
+    } else if (message.type === "editTableMetadata") {
+      const metadata = await promptForTableMetadata(vscodeApi, message.tableId);
+      if (!metadata) {
+        return;
+      }
+      await overlayStore.saveTableMetadata(overlayProfileId, message.tableId, metadata);
+    } else if (message.type === "addTableNote") {
+      const note = await vscodeApi.window.showInputBox({
+        prompt: `Note for ${message.tableId}`,
+        placeHolder: "Business meaning, caveat, owner, or usage hint",
+      });
+      if (!note) {
+        return;
+      }
+      await overlayStore.saveTableNote(overlayProfileId, message.tableId, note);
+    } else if (message.type === "addSemanticRelation") {
+      const relation = await promptForSemanticRelation(vscodeApi, message.tableId);
+      if (!relation) {
+        return;
+      }
+      await overlayStore.addSemanticRelation(overlayProfileId, relation);
+    } else if (message.type !== "navigateToTable") {
+      return;
+    }
+
+    const nextGraph = await erdService.aroundTable(message.tableId, depth);
+    const nextColumnsByTableId = await store.getColumnsForTables(nextGraph.nodes.map((node) => node.id));
+    const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
+    panel.title = `GPTDBA ERD: ${message.tableId}`;
+    panel.webview.html = renderErdWebviewHtml(nextGraph, {
+      depth,
+      columnsByTableId: nextColumnsByTableId,
+      overlay: nextOverlay,
+    });
+  });
+}
+
 function normalizeErdDepth(value: unknown): 1 | 2 {
   return value === 2 ? 2 : 1;
+}
+
+function parseTags(value: string): string[] {
+  return [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))];
 }
 
 async function promptForSemanticRelation(
@@ -423,6 +672,11 @@ async function promptForSemanticRelation(
     return undefined;
   }
 
+  const sourceColumnId = await vscodeApi.window.showInputBox({
+    prompt: model.fields.sourceColumnId.label,
+    placeHolder: model.fields.sourceColumnId.placeholder,
+  });
+
   const targetTableId = await vscodeApi.window.showInputBox({
     prompt: model.fields.targetTableId.label,
     placeHolder: model.fields.targetTableId.placeholder,
@@ -430,6 +684,11 @@ async function promptForSemanticRelation(
   if (!targetTableId) {
     return undefined;
   }
+
+  const targetColumnId = await vscodeApi.window.showInputBox({
+    prompt: model.fields.targetColumnId.label,
+    placeHolder: model.fields.targetColumnId.placeholder,
+  });
 
   const label = await vscodeApi.window.showInputBox({
     prompt: model.fields.label.label,
@@ -446,7 +705,9 @@ async function promptForSemanticRelation(
 
   return {
     sourceTableId,
+    sourceColumnId: sourceColumnId || undefined,
     targetTableId,
+    targetColumnId: targetColumnId || undefined,
     label,
     note,
   };
