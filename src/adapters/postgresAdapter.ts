@@ -10,6 +10,7 @@ export interface PostgresMetadataRow {
   ordinal_position: number;
   data_type: string;
   is_nullable: "YES" | "NO";
+  row_count?: number | string | null;
 }
 
 export interface PostgresForeignKeyRow {
@@ -59,11 +60,22 @@ export class PostgresAdapter implements DbAdapter {
           c.column_name,
           c.ordinal_position,
           c.data_type,
-          c.is_nullable
+          c.is_nullable,
+          case
+            when t.table_type = 'BASE TABLE' then coalesce(table_stats.n_live_tup, 0)
+            else null
+          end as row_count
         from information_schema.columns c
         join information_schema.tables t
           on t.table_schema = c.table_schema
          and t.table_name = c.table_name
+        left join pg_namespace table_ns
+          on table_ns.nspname = c.table_schema
+        left join pg_class table_class
+          on table_class.relnamespace = table_ns.oid
+         and table_class.relname = c.table_name
+        left join pg_stat_all_tables table_stats
+          on table_stats.relid = table_class.oid
         where c.table_schema not in ('pg_catalog', 'information_schema')
         order by c.table_schema, c.table_name, c.ordinal_position
       `);
@@ -135,12 +147,14 @@ export function normalizePostgresMetadataRows(
 
     const tableId = tableMetadataId(row.table_schema, row.table_name);
     if (!tableMap.has(tableId)) {
+      const rowCount = normalizeRowCount(row.row_count);
       tableMap.set(tableId, {
         id: tableId,
         schemaId,
         name: row.table_name,
         kind: row.table_type === "VIEW" ? "view" : "table",
         searchText: `${row.table_schema} ${row.table_name}`,
+        ...(rowCount === undefined ? {} : { rowCount }),
       });
     }
 
@@ -169,6 +183,15 @@ export function normalizePostgresMetadataRows(
     foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),
     indexes: [],
   };
+}
+
+function normalizeRowCount(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const count = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(count) ? count : undefined;
 }
 
 function normalizePostgresForeignKeys(

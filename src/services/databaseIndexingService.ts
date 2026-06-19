@@ -1,6 +1,7 @@
 import { ConnectionProfile, DatabaseMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
+import { TableMetadataInput } from "../domain/semanticOverlay";
 import { IngestionRun, MetadataStore } from "../store/metadataStore";
 import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
 
@@ -19,11 +20,16 @@ export interface DatabaseIndexResult {
   message: string;
 }
 
+export interface TableMetadataOverlayWriter {
+  saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<unknown>;
+}
+
 export class DatabaseIndexingService {
   constructor(
     private readonly profiles: ActiveDatabaseProfileSource,
     private readonly adapters: DbAdapterRegistry,
     private readonly store: MetadataStore,
+    private readonly overlayStore?: TableMetadataOverlayWriter,
   ) {}
 
   async indexActiveDatabase(): Promise<DatabaseIndexResult> {
@@ -64,12 +70,27 @@ export class DatabaseIndexingService {
     const filtered = filterMetadataByExclusionRules(metadata, activeProfile.indexExclusions);
     const run = createIngestionRun(activeProfile);
     await this.store.saveMetadata(run, filtered.metadata);
+    await this.markEmptyTablesInactive(activeProfile.id, filtered.metadata);
     await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
 
     return {
       ok: true,
       message: `Indexed ${filtered.metadata.tables.length} tables and ${filtered.metadata.columns.length} columns from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
     };
+  }
+
+  private async markEmptyTablesInactive(profileId: string, metadata: DatabaseMetadata): Promise<void> {
+    if (!this.overlayStore) {
+      return;
+    }
+
+    const emptyTables = metadata.tables.filter((table) => table.kind === "table" && table.rowCount === 0);
+    for (const table of emptyTables) {
+      await this.overlayStore.saveTableMetadata(profileId, table.id, {
+        usageStatus: "inactive",
+        note: "row없음",
+      });
+    }
   }
 }
 

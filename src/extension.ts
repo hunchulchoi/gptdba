@@ -53,7 +53,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
   const handlers = createCommandHandlers(store, new MockAiProvider());
   const erdService = new ErdService(store);
-  const indexingService = new DatabaseIndexingService(profiles, new AdapterRegistry([new PostgresAdapter()]), store);
+  const indexingService = new DatabaseIndexingService(profiles, new AdapterRegistry([new PostgresAdapter()]), store, overlayStore);
   const profilesTreeProvider = new DatabaseProfilesTreeDataProvider(
     profiles,
     store,

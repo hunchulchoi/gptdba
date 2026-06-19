@@ -47,6 +47,7 @@ export interface TableMetadata {
   name: string;
   kind: "table" | "view";
   searchText: string;
+  rowCount?: number;
 }
 
 export interface ColumnMetadata {

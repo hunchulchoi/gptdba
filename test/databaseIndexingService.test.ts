@@ -8,6 +8,7 @@ import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profi
 import { MetadataStore, IngestionRun } from "../src/store/metadataStore";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 import { DbAdapter } from "../src/adapters/dbAdapter";
+import { TableMetadataInput } from "../src/domain/semanticOverlay";
 
 class MemoryKeyValueStore implements KeyValueStore {
   private readonly values = new Map<string, unknown>();
@@ -91,6 +92,14 @@ class RecordingMetadataStore implements MetadataStore {
 
   async getImpactCandidates(): Promise<never[]> {
     throw new Error("not used");
+  }
+}
+
+class RecordingOverlayStore {
+  tableMetadata: Array<{ profileId: string; tableId: string; input: TableMetadataInput }> = [];
+
+  async saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<void> {
+    this.tableMetadata.push({ profileId, tableId, input });
   }
 }
 
@@ -236,6 +245,67 @@ describe("DatabaseIndexingService", () => {
       await rm(storeDir, { recursive: true, force: true });
     }
   });
+
+  it("marks empty tables as inactive with a row없음 note", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const overlayStore = new RecordingOverlayStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [
+                  { ...sampleMetadata.tables[0], rowCount: 0 },
+                  {
+                    id: "table:customers",
+                    schemaId: "schema:public",
+                    name: "customers",
+                    kind: "table",
+                    searchText: "public customers",
+                    rowCount: 12,
+                  },
+                  {
+                    id: "table:order_summary",
+                    schemaId: "schema:public",
+                    name: "order_summary",
+                    kind: "view",
+                    searchText: "public order_summary",
+                    rowCount: 0,
+                  },
+                ],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:orders",
+        input: {
+          usageStatus: "inactive",
+          note: "row없음",
+        },
+      },
+    ]);
+  });
 });
 
 const sampleMetadata: DatabaseMetadata = {
@@ -248,6 +318,7 @@ const sampleMetadata: DatabaseMetadata = {
       name: "orders",
       kind: "table",
       searchText: "public orders",
+      rowCount: 1,
     },
   ],
   columns: [
