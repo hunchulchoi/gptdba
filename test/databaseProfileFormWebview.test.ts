@@ -29,12 +29,31 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('class="profile-shell"');
     expect(html).toContain('class="profile-card theme-rose"');
     expect(html).toContain('data-theme-accent="rose"');
-    expect(html).toContain('data-theme-icon="rocket"');
+    expect(html).toContain('data-role="profile-card"');
+    expect(html).toContain('data-role="profile-icon"');
+    expect(html).toContain('data-role="profile-badge"');
+    expect(html).not.toContain('data-theme-icon="rocket"');
     expect(html).toContain("PostgreSQL");
     expect(html).toContain('name="name"');
     expect(html).toContain('value="Warehouse"');
     expect(html).toContain('name="name"');
     expect(html).toContain('name="adapterId"');
+    expect(html.indexOf('data-field="adapterId"')).toBeLessThan(html.indexOf('data-field="name"'));
+    expect(html.indexOf('data-field="name"')).toBeLessThan(html.indexOf('data-field="themeAccent"'));
+    expect(html.indexOf('data-field="themeAccent"')).toBeLessThan(html.indexOf('data-field="host"'));
+    expect(html).toContain('class="field-grid primary-grid"');
+    expect(html).toContain('class="field-grid connection-grid"');
+    expect(html.indexOf('data-field="host"')).toBeLessThan(html.indexOf('data-field="port"'));
+    expect(html.indexOf('data-field="port"')).toBeLessThan(html.indexOf('data-field="database"'));
+    expect(html).not.toContain('class="field full-width" data-field="database"');
+    expect(html).toContain('data-role="visual-select"');
+    expect(html).toContain('data-role="visual-select-menu"');
+    expect(html).toContain('class="visual-select-swatch"');
+    expect(html).not.toContain('class="visual-select-icon"');
+    expect(html).toContain('class="visual-select-dbms-icon"');
+    expect(html).toContain('data-dbms-icon-svg="true"');
+    expect(html).toContain('data-default-accent="violet"');
+    expect(html).toContain("updateProfilePreview");
     expect(html).toContain('<option value="postgres" selected');
     expect(html).toContain('<option value="mysql" disabled');
     expect(html).toContain('name="host"');
@@ -46,15 +65,11 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('name="themeAccent"');
     expect(html).toContain('<option value="rose" selected');
     expect(html).toContain('data-accent-color="#e46b93"');
-    expect(html).toContain('Rose #e46b93');
-    expect(html).toContain('name="themeIcon"');
-    expect(html).toContain('<option value="rocket" selected');
-    expect(html).toContain('data-profile-icon="R"');
-    expect(html).toContain('R Rocket');
-    expect(html).toContain('data-role="advanced-toggle"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('data-role="advanced-panel"');
-    expect(html).toContain("hidden");
+    expect(html).toContain('style="--option-color: #e46b93"');
+    expect(html).not.toContain('name="themeIcon"');
+    expect(html).not.toContain('data-profile-icon=');
+    expect(html).not.toContain('data-role="advanced-toggle"');
+    expect(html).not.toContain('data-role="advanced-panel"');
     expect(html).toContain('data-field="name"');
     expect(html).toContain('data-field="port"');
     expect(html).toContain('data-role="field-error"');
@@ -63,7 +78,7 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('data-port-message-range="Port must be between 1 and 65535."');
     expect(html).toContain("focusFirstInvalidField");
     expect(html).toContain('themeAccent: String(data.get("themeAccent") ?? "")');
-    expect(html).toContain('themeIcon: String(data.get("themeIcon") ?? "")');
+    expect(html).not.toContain('themeIcon: String(data.get("themeIcon") ?? "")');
     expect(html).toContain('adapterId: String(data.get("adapterId") ?? "")');
     expect(html).toContain("Test Connection");
     expect(html).toContain('id="test-connection-button"');
@@ -109,23 +124,14 @@ describe("databaseProfileFormWebview", () => {
           username: "reader",
           password: "",
           themeAccent: "rose",
-          themeIcon: "rocket",
         },
       },
     ]);
     expect(runtime.fields.password.focused).toBe(false);
   });
 
-  it("expands advanced settings inline and sends cancel messages", () => {
+  it("sends cancel messages", () => {
     const runtime = mountWebviewRuntime();
-
-    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(runtime.advancedPanel.hidden).toBe(true);
-
-    runtime.clickAdvancedToggle();
-
-    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(runtime.advancedPanel.hidden).toBe(false);
 
     runtime.clickCancel();
 
@@ -157,7 +163,6 @@ describe("databaseProfileFormWebview", () => {
           username: "reader",
           password: "secret",
           themeAccent: "",
-          themeIcon: "",
         },
       },
     ]);
@@ -481,11 +486,6 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
   const form = new TestForm(fieldContainers, elements);
   const cancelButton = new TestElement();
   const testConnectionButton = new TestElement();
-  const advancedToggle = new TestElement();
-  advancedToggle.setAttribute("aria-expanded", "false");
-  const advancedPanel = new TestElement();
-  advancedPanel.hidden = true;
-
   const document = {
     getElementById(id: string) {
       if (id === "profile-form") {
@@ -500,12 +500,6 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
       return null;
     },
     querySelector(selector: string) {
-      if (selector === '[data-role="advanced-toggle"]') {
-        return advancedToggle;
-      }
-      if (selector === '[data-role="advanced-panel"]') {
-        return advancedPanel;
-      }
       return null;
     },
   };
@@ -540,8 +534,6 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
     fields,
     fieldContainers,
     fieldErrors,
-    advancedToggle,
-    advancedPanel,
     submitForm() {
       form.dispatch("submit");
     },
@@ -550,9 +542,6 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
     },
     clickTestConnection() {
       testConnectionButton.dispatch("click");
-    },
-    clickAdvancedToggle() {
-      advancedToggle.dispatch("click");
     },
   };
 }

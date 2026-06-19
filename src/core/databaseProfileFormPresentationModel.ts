@@ -2,13 +2,10 @@ import { DatabaseProfileFormModel } from "./databaseProfileForm";
 import {
   DATABASE_PROFILE_FORM_ADAPTER_OPTIONS,
   DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
-  DATABASE_PROFILE_THEME_ICON_OPTIONS,
   DatabaseProfileThemeOption,
   DatabaseProfileThemeAccent,
-  DatabaseProfileThemeIcon,
   ResolvedDatabaseProfileTheme,
   isDatabaseProfileThemeAccent,
-  isDatabaseProfileThemeIcon,
   resolveDatabaseProfileTheme,
 } from "./databaseProfileTheme";
 
@@ -39,30 +36,20 @@ export interface DatabaseProfileFormPresentationModel {
   theme: ResolvedDatabaseProfileTheme;
   sections: {
     primaryTitle: string;
-    advancedTitle: string;
   };
   fields: {
     name: DatabaseProfileFormFieldModel;
     adapterId: DatabaseProfileFormSelectFieldModel;
-    host: DatabaseProfileFormFieldModel;
-    port: DatabaseProfileFormFieldModel;
-    database: DatabaseProfileFormFieldModel;
-    username: DatabaseProfileFormFieldModel;
-    password: DatabaseProfileFormFieldModel;
-  };
-  advanced: {
-    title: string;
-    description: string;
     themeAccent: {
       label: string;
       value: string;
       options: DatabaseProfileThemeOption<DatabaseProfileThemeAccent>[];
     };
-    themeIcon: {
-      label: string;
-      value: string;
-      options: DatabaseProfileThemeOption<DatabaseProfileThemeIcon>[];
-    };
+    host: DatabaseProfileFormFieldModel;
+    port: DatabaseProfileFormFieldModel;
+    database: DatabaseProfileFormFieldModel;
+    username: DatabaseProfileFormFieldModel;
+    password: DatabaseProfileFormFieldModel;
   };
   actions: {
     submit: string;
@@ -75,18 +62,15 @@ export function createDatabaseProfileFormPresentationModel(
   model: DatabaseProfileFormModel,
 ): DatabaseProfileFormPresentationModel {
   const themeAccent = isDatabaseProfileThemeAccent(model.themeAccent) ? model.themeAccent : undefined;
-  const themeIcon = isDatabaseProfileThemeIcon(model.themeIcon) ? model.themeIcon : undefined;
 
   return {
     title: "New Connection",
     subtitle: "Save a reusable database connection profile for GPTDBA.",
     theme: resolveDatabaseProfileTheme(model.adapterId, {
       accent: themeAccent,
-      icon: themeIcon,
     }),
     sections: {
       primaryTitle: "Connection details",
-      advancedTitle: "Advanced settings",
     },
     fields: {
       name: {
@@ -99,6 +83,11 @@ export function createDatabaseProfileFormPresentationModel(
         label: "Database type",
         value: model.adapterId,
         options: DATABASE_PROFILE_FORM_ADAPTER_OPTIONS,
+      },
+      themeAccent: {
+        label: "Theme accent",
+        value: model.themeAccent,
+        options: DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
       },
       host: {
         label: "Host",
@@ -126,20 +115,6 @@ export function createDatabaseProfileFormPresentationModel(
         label: "Password",
         value: model.password,
         inputType: "password",
-      },
-    },
-    advanced: {
-      title: "Advanced settings",
-      description: "Adjust a visual identity for this profile without changing the active VS Code theme.",
-      themeAccent: {
-        label: "Theme accent",
-        value: model.themeAccent,
-        options: DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
-      },
-      themeIcon: {
-        label: "Profile icon",
-        value: model.themeIcon,
-        options: DATABASE_PROFILE_THEME_ICON_OPTIONS,
       },
     },
     actions: {

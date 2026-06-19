@@ -86,8 +86,14 @@ export function renderDatabaseProfileFormHtml(
         align-items: center;
         justify-content: center;
         font-size: 18px;
-        background: color-mix(in srgb, var(--profile-accent) 22%, transparent);
+        background: color-mix(in srgb, var(--profile-accent) 10%, transparent);
         color: var(--profile-accent);
+        overflow: hidden;
+      }
+      .profile-icon svg {
+        width: 34px;
+        height: 34px;
+        display: block;
       }
       .profile-badge {
         display: inline-flex;
@@ -139,8 +145,11 @@ export function renderDatabaseProfileFormHtml(
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 14px;
       }
-      .field-grid.single-column {
-        grid-template-columns: 1fr;
+      .field-grid.primary-grid {
+        grid-template-columns: minmax(170px, 0.95fr) minmax(220px, 1.25fr) minmax(180px, 1fr);
+      }
+      .field-grid.connection-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(110px, 0.55fr) minmax(0, 1.1fr);
       }
       .field {
         display: grid;
@@ -175,8 +184,109 @@ export function renderDatabaseProfileFormHtml(
         border-color: var(--profile-accent);
         box-shadow: 0 0 0 1px var(--profile-accent);
       }
+      .native-select {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .visual-select {
+        position: relative;
+      }
+      .visual-select-button {
+        width: 100%;
+        min-height: 42px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border: 1px solid var(--vscode-input-border, transparent);
+        border-radius: 10px;
+        padding: 8px 10px;
+        background: var(--vscode-input-background);
+        color: var(--vscode-input-foreground);
+        text-align: left;
+      }
+      .visual-select-value,
+      .visual-select-option-content {
+        min-width: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .visual-select-menu {
+        position: absolute;
+        z-index: 20;
+        inset-inline: 0;
+        top: calc(100% + 4px);
+        display: grid;
+        gap: 2px;
+        padding: 6px;
+        border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border, transparent));
+        border-radius: 10px;
+        background: var(--vscode-dropdown-background, var(--vscode-input-background));
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+      }
+      .visual-select-menu[hidden] {
+        display: none;
+      }
+      .visual-select-option {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border: 0;
+        border-radius: 8px;
+        padding: 8px 10px;
+        background: transparent;
+        color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+        text-align: left;
+      }
+      .visual-select-option:hover,
+      .visual-select-option[data-selected="true"] {
+        background: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--profile-accent) 12%, transparent));
+      }
+      .visual-select-option:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+      .visual-select-swatch,
+      .visual-select-dbms-icon {
+        width: 20px;
+        height: 20px;
+        flex: 0 0 20px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .visual-select-swatch {
+        background: var(--option-color);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+      }
+      .visual-select-dbms-icon {
+        overflow: hidden;
+        background: transparent;
+      }
+      .visual-select-dbms-icon svg {
+        width: 20px;
+        height: 20px;
+        display: block;
+      }
+      .visual-select-caret {
+        color: var(--vscode-descriptionForeground);
+      }
       .field[data-invalid="true"] input,
       .field[data-invalid="true"] select {
+        border-color: var(--vscode-inputValidation-errorBorder, #d33b3b);
+        box-shadow: 0 0 0 1px var(--vscode-inputValidation-errorBorder, #d33b3b);
+      }
+      .field[data-invalid="true"] .visual-select-button {
         border-color: var(--vscode-inputValidation-errorBorder, #d33b3b);
         box-shadow: 0 0 0 1px var(--vscode-inputValidation-errorBorder, #d33b3b);
       }
@@ -184,32 +294,6 @@ export function renderDatabaseProfileFormHtml(
         min-height: 16px;
         font-size: 11px;
         color: var(--vscode-inputValidation-errorForeground, #f14c4c);
-      }
-      .advanced-toggle {
-        border: 1px solid color-mix(in srgb, var(--profile-accent) 26%, var(--vscode-button-secondaryBackground, transparent));
-        border-radius: 999px;
-        padding: 7px 12px;
-        background: color-mix(in srgb, var(--profile-accent) 12%, transparent);
-        color: var(--profile-accent);
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .advanced-panel {
-        display: grid;
-        gap: 14px;
-        padding: 16px;
-        border: 1px solid color-mix(in srgb, var(--profile-accent) 20%, var(--vscode-panel-border, transparent));
-        border-radius: 14px;
-        background: color-mix(in srgb, var(--profile-accent) 5%, transparent);
-      }
-      .advanced-panel[hidden] {
-        display: none;
-      }
-      .advanced-copy {
-        margin: 0;
-        color: var(--vscode-descriptionForeground);
-        font-size: 12px;
-        line-height: 1.5;
       }
       .actions {
         display: flex;
@@ -244,16 +328,22 @@ export function renderDatabaseProfileFormHtml(
         .field-grid {
           grid-template-columns: 1fr;
         }
+        .field-grid.primary-grid {
+          grid-template-columns: 1fr;
+        }
+        .field-grid.connection-grid {
+          grid-template-columns: 1fr;
+        }
       }
     </style>
   </head>
   <body>
     <div class="profile-shell">
-      <div class="profile-card ${escapeAttribute(themeClass)}" data-theme-accent="${escapeAttribute(viewModel.theme.accent)}" data-theme-icon="${escapeAttribute(viewModel.theme.icon)}">
+      <div class="profile-card ${escapeAttribute(themeClass)}" data-role="profile-card" data-theme-accent="${escapeAttribute(viewModel.theme.accent)}">
         <header class="profile-header">
           <div class="profile-badge-row">
-            <span class="profile-icon" aria-hidden="true">${escapeHtml(themeIconGlyph(viewModel.theme.icon))}</span>
-            <span class="profile-badge">${escapeHtml(viewModel.theme.badgeLabel)}</span>
+            <span class="profile-icon" data-role="profile-icon" aria-hidden="true">${sanitizeInlineSvg(viewModel.theme.dbmsIconSvg)}</span>
+            <span class="profile-badge" data-role="profile-badge">${escapeHtml(viewModel.theme.badgeLabel)}</span>
           </div>
           <h1>${escapeHtml(viewModel.title)}</h1>
           <p class="hint">${escapeHtml(viewModel.subtitle)}</p>
@@ -263,7 +353,14 @@ export function renderDatabaseProfileFormHtml(
             <div class="section-heading">
               <h2 class="section-title" id="primary-section-title">${escapeHtml(viewModel.sections.primaryTitle)}</h2>
             </div>
-            <div class="field-grid">
+            <div class="field-grid primary-grid">
+              ${renderSelectField({
+                name: "adapterId",
+                label: viewModel.fields.adapterId.label,
+                value: viewModel.fields.adapterId.value,
+                options: viewModel.fields.adapterId.options,
+                requiredMessage: "Database type is required.",
+              })}
               ${renderInputField({
                 name: "name",
                 label: viewModel.fields.name.label,
@@ -274,12 +371,16 @@ export function renderDatabaseProfileFormHtml(
                 autofocus: true,
               })}
               ${renderSelectField({
-                name: "adapterId",
-                label: viewModel.fields.adapterId.label,
-                value: viewModel.fields.adapterId.value,
-                options: viewModel.fields.adapterId.options,
-                requiredMessage: "Database type is required.",
+                name: "themeAccent",
+                label: viewModel.fields.themeAccent.label,
+                value: viewModel.fields.themeAccent.value,
+                options: [
+                  { value: "", label: "Use adapter default", disabled: false },
+                  ...viewModel.fields.themeAccent.options,
+                ],
               })}
+            </div>
+            <div class="field-grid connection-grid">
               ${renderInputField({
                 name: "host",
                 label: viewModel.fields.host.label,
@@ -308,8 +409,9 @@ export function renderDatabaseProfileFormHtml(
                 placeholder: viewModel.fields.database.placeholder,
                 type: viewModel.fields.database.inputType ?? "text",
                 requiredMessage: "Database is required.",
-                fullWidth: true,
               })}
+            </div>
+            <div class="field-grid">
               ${renderInputField({
                 name: "username",
                 label: viewModel.fields.username.label,
@@ -327,35 +429,6 @@ export function renderDatabaseProfileFormHtml(
               })}
             </div>
           </section>
-          <section class="section" aria-labelledby="advanced-section-title">
-            <div class="section-heading">
-              <h2 class="section-title" id="advanced-section-title">${escapeHtml(viewModel.sections.advancedTitle)}</h2>
-              <button type="button" class="advanced-toggle" data-role="advanced-toggle" aria-expanded="false" aria-controls="advanced-panel">${escapeHtml(viewModel.advanced.title)}</button>
-            </div>
-            <div id="advanced-panel" class="advanced-panel" data-role="advanced-panel" hidden>
-              <p class="advanced-copy">${escapeHtml(viewModel.advanced.description)}</p>
-              <div class="field-grid single-column">
-                ${renderSelectField({
-                  name: "themeAccent",
-                  label: viewModel.advanced.themeAccent.label,
-                  value: viewModel.advanced.themeAccent.value,
-                  options: [
-                    { value: "", label: "Use adapter default", disabled: false },
-                    ...viewModel.advanced.themeAccent.options,
-                  ],
-                })}
-                ${renderSelectField({
-                  name: "themeIcon",
-                  label: viewModel.advanced.themeIcon.label,
-                  value: viewModel.advanced.themeIcon.value,
-                  options: [
-                    { value: "", label: "Use adapter default", disabled: false },
-                    ...viewModel.advanced.themeIcon.options,
-                  ],
-                })}
-              </div>
-            </div>
-          </section>
           <div class="actions">
             <button type="button" class="secondary" id="test-connection-button">${escapeHtml(viewModel.actions.testConnection)}</button>
             <button type="button" class="secondary" id="cancel-button">${escapeHtml(viewModel.actions.cancel)}</button>
@@ -369,8 +442,9 @@ export function renderDatabaseProfileFormHtml(
       const form = document.getElementById("profile-form");
       const cancelButton = document.getElementById("cancel-button");
       const testConnectionButton = document.getElementById("test-connection-button");
-      const advancedToggle = document.querySelector('[data-role="advanced-toggle"]');
-      const advancedPanel = document.querySelector('[data-role="advanced-panel"]');
+      const profileCard = document.querySelector('[data-role="profile-card"]');
+      const profileIcon = document.querySelector('[data-role="profile-icon"]');
+      const profileBadge = document.querySelector('[data-role="profile-badge"]');
       const requiredFieldNames = ["name", "adapterId", "host", "port", "database", "username"];
 
       function getFieldContainer(name) {
@@ -465,7 +539,7 @@ export function renderDatabaseProfileFormHtml(
       }
 
       function validateForm() {
-        const names = [...requiredFieldNames, "themeAccent", "themeIcon"];
+        const names = [...requiredFieldNames, "themeAccent"];
         let hasError = false;
 
         for (const name of names) {
@@ -493,8 +567,88 @@ export function renderDatabaseProfileFormHtml(
           username: String(data.get("username") ?? ""),
           password: String(data.get("password") ?? ""),
           themeAccent: String(data.get("themeAccent") ?? ""),
-          themeIcon: String(data.get("themeIcon") ?? ""),
         };
+      }
+
+      function selectedVisualOption(selectName) {
+        const select = form.elements.namedItem(selectName);
+        if (!(select instanceof HTMLSelectElement) || typeof document.querySelector !== "function") {
+          return null;
+        }
+        return document.querySelector('[data-select-name="' + selectName + '"] [data-option-value="' + select.value + '"]');
+      }
+
+      function updateProfilePreview() {
+        if (!profileCard) {
+          return;
+        }
+
+        const adapterOption = selectedVisualOption("adapterId");
+        const accentOption = selectedVisualOption("themeAccent");
+        const adapterDefaultAccent = adapterOption?.getAttribute("data-default-accent") || "violet";
+        const selectedAccent = accentOption?.getAttribute("data-accent-value") || "";
+        const accent = selectedAccent || adapterDefaultAccent;
+
+        profileCard.className = profileCard.className.replace(/\btheme-\w+\b/g, "").trim() + " theme-" + accent;
+        profileCard.setAttribute("data-theme-accent", accent);
+
+        const iconSvg = adapterOption?.querySelector('[data-role="visual-select-option-content"] [data-dbms-icon-svg="true"]')?.innerHTML;
+        if (profileIcon && iconSvg) {
+          profileIcon.innerHTML = iconSvg;
+        }
+        if (profileBadge && adapterOption) {
+          profileBadge.textContent = adapterOption.getAttribute("data-option-label") || "";
+        }
+      }
+
+      function initializeVisualSelects() {
+        if (typeof document.querySelectorAll !== "function") {
+          return;
+        }
+
+        for (const root of document.querySelectorAll('[data-role="visual-select"]')) {
+          const selectName = root.getAttribute("data-select-name");
+          const select = selectName ? form.elements.namedItem(selectName) : null;
+          const button = root.querySelector('[data-role="visual-select-button"]');
+          const menu = root.querySelector('[data-role="visual-select-menu"]');
+          const valueLabel = root.querySelector('[data-role="visual-select-value"]');
+          if (!(select instanceof HTMLSelectElement) || !button || !menu || !valueLabel) {
+            continue;
+          }
+
+          const syncSelectedOption = () => {
+            for (const optionButton of root.querySelectorAll("[data-option-value]")) {
+              const selected = optionButton.getAttribute("data-option-value") === select.value;
+              optionButton.setAttribute("data-selected", String(selected));
+              if (selected) {
+                valueLabel.innerHTML = optionButton.querySelector('[data-role="visual-select-option-content"]').innerHTML;
+              }
+            }
+          };
+
+          button.addEventListener("click", () => {
+            menu.hidden = !menu.hidden;
+          });
+
+          for (const optionButton of root.querySelectorAll("[data-option-value]")) {
+            optionButton.addEventListener("click", () => {
+              if (optionButton.hasAttribute("disabled")) {
+                return;
+              }
+              select.value = optionButton.getAttribute("data-option-value") || "";
+              validateField(select.name);
+              syncSelectedOption();
+              updateProfilePreview();
+              menu.hidden = true;
+            });
+          }
+
+          select.addEventListener("change", () => {
+            syncSelectedOption();
+            updateProfilePreview();
+          });
+          syncSelectedOption();
+        }
       }
 
       for (const name of requiredFieldNames) {
@@ -514,11 +668,8 @@ export function renderDatabaseProfileFormHtml(
         }
       }
 
-      advancedToggle.addEventListener("click", () => {
-        const isExpanded = advancedToggle.getAttribute("aria-expanded") === "true";
-        advancedToggle.setAttribute("aria-expanded", String(!isExpanded));
-        advancedPanel.hidden = isExpanded;
-      });
+      initializeVisualSelects();
+      updateProfilePreview();
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -625,13 +776,17 @@ function renderSelectField(options: {
   name: string;
   label: string;
   value: string;
-  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; color?: string }>;
+  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string }>;
   requiredMessage?: string;
 }): string {
-  const selectAttributes = [`name="${escapeAttribute(options.name)}"`];
+  const selectAttributes = [`name="${escapeAttribute(options.name)}"`, 'class="native-select"'];
   if (options.requiredMessage) {
     selectAttributes.push(`data-required-message="${escapeAttribute(options.requiredMessage)}"`);
   }
+  const selectedOption =
+    options.options.find((option) => option.value === options.value) ??
+    options.options.find((option) => !option.disabled) ??
+    options.options[0];
 
   return `<label class="field" data-field="${escapeAttribute(options.name)}">
         <span class="field-label">${escapeHtml(options.label)}</span>
@@ -646,48 +801,85 @@ function renderSelectField(options: {
                 attributes.push("disabled");
               }
               if (option.icon) {
-                if (options.name === "adapterId") {
-                  attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
-                } else {
-                  attributes.push(`data-profile-icon="${escapeAttribute(option.icon)}"`);
-                }
+                attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
               }
               if (option.color) {
                 attributes.push(`data-accent-color="${escapeAttribute(option.color)}"`);
-                attributes.push(`style="color: ${escapeAttribute(option.color)}"`);
               }
-              const label = formatOptionPreview(option);
-              return `<option ${attributes.join(" ")}>${escapeHtml(label)}</option>`;
+              return `<option ${attributes.join(" ")}>${escapeHtml(option.label)}</option>`;
             })
             .join("")}
         </select>
+        <div class="visual-select" data-role="visual-select" data-select-name="${escapeAttribute(options.name)}">
+          <button type="button" class="visual-select-button" data-role="visual-select-button" aria-haspopup="listbox" aria-expanded="false">
+            <span class="visual-select-value" data-role="visual-select-value">${renderVisualSelectOptionContent(selectedOption)}</span>
+            <span class="visual-select-caret" aria-hidden="true">v</span>
+          </button>
+          <div class="visual-select-menu" data-role="visual-select-menu" role="listbox" hidden>
+            ${options.options.map((option) => renderVisualSelectOption(options.name, option, option.value === options.value)).join("")}
+          </div>
+        </div>
         <span class="field-error" data-role="field-error" aria-live="polite"></span>
       </label>`;
 }
 
-function formatOptionPreview(option: { label: string; icon?: string; color?: string }): string {
+function renderVisualSelectOption(
+  selectName: string,
+  option: { value: string; label: string; disabled?: boolean; icon?: string; iconSvg?: string; color?: string; defaultAccent?: string },
+  selected: boolean,
+): string {
+  const attributes = [
+    'type="button"',
+    'class="visual-select-option"',
+    'role="option"',
+    `data-option-value="${escapeAttribute(option.value)}"`,
+    `data-option-label="${escapeAttribute(option.label)}"`,
+    `data-selected="${selected ? "true" : "false"}"`,
+    `aria-selected="${selected ? "true" : "false"}"`,
+  ];
+  if (option.disabled) {
+    attributes.push("disabled");
+  }
   if (option.color) {
-    return `${option.label} ${option.color}`;
+    attributes.push(`style="--option-color: ${escapeAttribute(option.color)}"`);
+    attributes.push(`data-accent-value="${escapeAttribute(option.value)}"`);
+  }
+  if (option.defaultAccent) {
+    attributes.push(`data-default-accent="${escapeAttribute(option.defaultAccent)}"`);
   }
   if (option.icon) {
-    return `${option.icon} ${option.label}`;
+    attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
   }
-  return option.label;
+  if (selectName === "adapterId" && option.iconSvg) {
+    attributes.push('data-dbms-icon-svg="true"');
+  }
+  return `<button ${attributes.join(" ")}>
+              ${renderVisualSelectOptionContent(option)}
+              ${selected ? '<span class="visual-select-check" aria-hidden="true">✓</span>' : ""}
+            </button>`;
 }
 
-function themeIconGlyph(icon: string): string {
-  switch (icon) {
-    case "elephant":
-      return "E";
-    case "dolphin":
-      return "D";
-    case "leaf":
-      return "L";
-    case "cube":
-      return "C";
-    case "rocket":
-      return "R";
-    default:
-      return "DB";
+function renderVisualSelectOptionContent(option?: { label: string; icon?: string; iconSvg?: string; color?: string }): string {
+  if (!option) {
+    return "";
   }
+  if (option.iconSvg) {
+    return `<span class="visual-select-option-content" data-role="visual-select-option-content">
+                <span class="visual-select-dbms-icon" aria-hidden="true" data-dbms-icon-svg="true">${sanitizeInlineSvg(option.iconSvg)}</span>
+                <span>${escapeHtml(option.label)}</span>
+              </span>`;
+  }
+  if (option.color) {
+    return `<span class="visual-select-option-content" data-role="visual-select-option-content">
+                <span class="visual-select-swatch" aria-hidden="true" style="--option-color: ${escapeAttribute(option.color)}"></span>
+                <span>${escapeHtml(option.label)}</span>
+              </span>`;
+  }
+  return `<span class="visual-select-option-content" data-role="visual-select-option-content">
+              <span>${escapeHtml(option.label)}</span>
+            </span>`;
+}
+
+function sanitizeInlineSvg(value: string): string {
+  return value.replace(/<script[\s\S]*?<\/script>/gi, "");
 }

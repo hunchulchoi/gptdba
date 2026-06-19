@@ -19,39 +19,33 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.subtitle).toBe("Save a reusable database connection profile for GPTDBA.");
     expect(model.theme.badgeLabel).toBe("PostgreSQL");
     expect(model.theme.accent).toBe("rose");
-    expect(model.theme.icon).toBe("rocket");
+    expect(model.theme.icon).toBe("elephant");
     expect(model.sections.primaryTitle).toBe("Connection details");
-    expect(model.sections.advancedTitle).toBe("Advanced settings");
+    expect("advancedTitle" in model.sections).toBe(false);
     expect(model.fields.name.label).toBe("Connection name");
     expect(model.fields.adapterId.label).toBe("Database type");
     expect(model.fields.adapterId.value).toBe("postgres");
     expect(model.fields.adapterId.options).toEqual([
-      { value: "postgres", label: "PostgreSQL", disabled: false, icon: "Pg" },
-      { value: "oracle", label: "Oracle", disabled: false, icon: "Ora" },
-      { value: "mysql", label: "MySQL", disabled: true, icon: "My" },
-      { value: "mariadb", label: "MariaDB", disabled: true, icon: "Ma" },
-      { value: "sqlite", label: "SQLite", disabled: true, icon: "Sq" },
+      { value: "postgres", label: "PostgreSQL", disabled: false, icon: "Pg", iconSvg: expect.any(String), defaultAccent: "violet" },
+      { value: "oracle", label: "Oracle", disabled: false, icon: "Ora", iconSvg: expect.any(String), defaultAccent: "rose" },
+      { value: "mysql", label: "MySQL", disabled: true, icon: "My", iconSvg: expect.any(String), defaultAccent: "amber" },
+      { value: "mariadb", label: "MariaDB", disabled: true, icon: "Ma", iconSvg: expect.any(String), defaultAccent: "rose" },
+      { value: "sqlite", label: "SQLite", disabled: true, icon: "Sq", iconSvg: expect.any(String), defaultAccent: "emerald" },
     ]);
     expect(model.fields.adapterId.options[0]?.icon).toBe("Pg");
+    expect(model.fields.adapterId.options[0]?.iconSvg).toContain("<svg");
     expect(model.fields.adapterId.options[1]?.icon).toBe("Ora");
+    expect(model.fields.adapterId.options[1]?.iconSvg).toContain("#f80000");
     expect(model.fields.host.value).toBe("db.internal");
     expect(model.fields.port.value).toBe("5432");
-    expect(model.advanced.title).toBe("Advanced settings");
-    expect(model.advanced.themeAccent.options.map((option) => option.value)).toEqual([
+    expect(model.fields.themeAccent.options.map((option) => option.value)).toEqual([
       "violet",
       "rose",
       "amber",
       "emerald",
     ]);
-    expect(model.advanced.themeAccent.options[1]?.color).toBe("#e46b93");
-    expect(model.advanced.themeIcon.options.map((option) => option.value)).toEqual([
-      "elephant",
-      "rocket",
-      "dolphin",
-      "leaf",
-      "cube",
-    ]);
-    expect(model.advanced.themeIcon.options[1]?.icon).toBe("R");
+    expect(model.fields.themeAccent.options[1]?.color).toBe("#e46b93");
+    expect("advanced" in model).toBe(false);
     expect(model.actions.submit).toBe("Save");
     expect(model.actions.testConnection).toBe("Test Connection");
     expect(model.actions.cancel).toBe("Cancel");
@@ -73,8 +67,7 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.theme.badgeLabel).toBe("PostgreSQL");
     expect(model.theme.accent).toBe("violet");
     expect(model.theme.icon).toBe("elephant");
-    expect(model.advanced.themeAccent.value).toBe("");
-    expect(model.advanced.themeIcon.value).toBe("");
+    expect(model.fields.themeAccent.value).toBe("");
     expect(model.fields.password.inputType).toBe("password");
   });
 
@@ -94,7 +87,7 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.theme.badgeLabel).toBe("PostgreSQL");
     expect(model.theme.accent).toBe("violet");
     expect(model.theme.icon).toBe("elephant");
-    expect(model.advanced.themeAccent.value).toBe("chartreuse");
-    expect(model.advanced.themeIcon.value).toBe("spaceship");
+    expect(model.fields.themeAccent.value).toBe("chartreuse");
+    expect("advanced" in model).toBe(false);
   });
 });
