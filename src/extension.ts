@@ -166,9 +166,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
       await vscodeApi.window.showWarningMessage(result.message);
     }),
-    vscodeApi.commands.registerCommand("gptdba.toggleUnusedTablesFilter", async () => {
-      const hidden = profilesTreeProvider.toggleUnusedTablesFilter();
-      await vscodeApi.window.showInformationMessage(hidden ? "Unused tables hidden." : "Unused tables shown.");
+    vscodeApi.commands.registerCommand("gptdba.hideUnusedTables", async () => {
+      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, true);
+      await vscodeApi.window.showInformationMessage("Unused tables hidden.");
+    }),
+    vscodeApi.commands.registerCommand("gptdba.showUnusedTables", async () => {
+      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, false);
+      await vscodeApi.window.showInformationMessage("Unused tables shown.");
     }),
     vscodeApi.commands.registerCommand("gptdba.copyDatabaseProfileConnection", async (item?: DatabaseProfilesTreeItem) => {
       if (!item || !item.host || !item.username || !item.database || typeof item.port !== "number") {
@@ -326,6 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   void refreshDatabaseStatus(statusBar, profiles, store);
+  void vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", false);
 }
 
 export function resolveMetadataStorageDirectory(
@@ -342,6 +347,15 @@ export async function ensureMetadataIndexed(
 ): Promise<DatabaseIndexResult | undefined> {
   const latestRun = await store.getLatestRun();
   return latestRun ? undefined : indexingService.indexActiveDatabase();
+}
+
+async function setUnusedTablesFilter(
+  vscodeApi: Pick<typeof vscode, "commands">,
+  provider: DatabaseProfilesTreeDataProvider,
+  hidden: boolean,
+): Promise<void> {
+  provider.setUnusedTablesFilter(hidden);
+  await vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", hidden);
 }
 
 export function deactivate(): void {

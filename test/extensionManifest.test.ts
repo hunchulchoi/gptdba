@@ -65,8 +65,13 @@ describe("extension manifest", () => {
           group: "inline@2",
         },
         {
-          command: "gptdba.toggleUnusedTablesFilter",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          command: "gptdba.hideUnusedTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
+          group: "inline@3",
+        },
+        {
+          command: "gptdba.showUnusedTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
           group: "inline@3",
         },
       ]),
@@ -84,9 +89,14 @@ describe("extension manifest", () => {
           icon: "$(type-hierarchy)",
         }),
         expect.objectContaining({
-          command: "gptdba.toggleUnusedTablesFilter",
-          title: "GPTDBA: Toggle Unused Table Filter",
+          command: "gptdba.hideUnusedTables",
+          title: "GPTDBA: Hide Unused Tables",
           icon: "$(filter)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.showUnusedTables",
+          title: "GPTDBA: Show Unused Tables",
+          icon: "$(filter-filled)",
         }),
       ]),
     );

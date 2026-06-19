@@ -134,8 +134,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     this.changeEmitter.fire(undefined);
   }
 
-  toggleUnusedTablesFilter(): boolean {
-    this.hideUnusedTables = !this.hideUnusedTables;
+  setUnusedTablesFilter(hidden: boolean): boolean {
+    this.hideUnusedTables = hidden;
     this.refresh();
     return this.hideUnusedTables;
   }

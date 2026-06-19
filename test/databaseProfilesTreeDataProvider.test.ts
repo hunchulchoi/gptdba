@@ -269,9 +269,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const schemaItems = await provider.getChildren(databaseItems[0]);
     const schemaGroupItems = await provider.getChildren(schemaItems[0]);
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
-    provider.toggleUnusedTablesFilter();
+    provider.setUnusedTablesFilter(true);
     const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
-    provider.toggleUnusedTablesFilter();
+    provider.setUnusedTablesFilter(false);
     const tableSectionItems = await provider.getChildren(tableItems.find((item) => item.label === "orders"));
     const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));

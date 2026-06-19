@@ -17,7 +17,8 @@
     "onCommand:gptdba.listDatabaseProfiles",
     "onCommand:gptdba.refreshDatabaseProfiles",
     "onCommand:gptdba.refreshTables",
-    "onCommand:gptdba.toggleUnusedTablesFilter",
+    "onCommand:gptdba.hideUnusedTables",
+    "onCommand:gptdba.showUnusedTables",
     "onCommand:gptdba.copyDatabaseProfileConnection",
     "onCommand:gptdba.configureIndexExclusions",
     "onCommand:gptdba.editTableMetadata",
@@ -126,8 +127,13 @@
           "group": "inline@2"
         },
         {
-          "command": "gptdba.toggleUnusedTablesFilter",
-          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          "command": "gptdba.hideUnusedTables",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
+          "group": "inline@3"
+        },
+        {
+          "command": "gptdba.showUnusedTables",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
           "group": "inline@3"
         },
         {
@@ -204,9 +210,14 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "gptdba.toggleUnusedTablesFilter",
-        "title": "GPTDBA: Toggle Unused Table Filter",
+        "command": "gptdba.hideUnusedTables",
+        "title": "GPTDBA: Hide Unused Tables",
         "icon": "$(filter)"
+      },
+      {
+        "command": "gptdba.showUnusedTables",
+        "title": "GPTDBA: Show Unused Tables",
+        "icon": "$(filter-filled)"
       },
       {
         "command": "gptdba.searchTablesAndColumns",
