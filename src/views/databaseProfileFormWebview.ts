@@ -625,7 +625,7 @@ function renderSelectField(options: {
   name: string;
   label: string;
   value: string;
-  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string }>;
+  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; color?: string }>;
   requiredMessage?: string;
 }): string {
   const selectAttributes = [`name="${escapeAttribute(options.name)}"`];
@@ -646,15 +646,33 @@ function renderSelectField(options: {
                 attributes.push("disabled");
               }
               if (option.icon) {
-                attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
+                if (options.name === "adapterId") {
+                  attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
+                } else {
+                  attributes.push(`data-profile-icon="${escapeAttribute(option.icon)}"`);
+                }
               }
-              const label = option.icon ? `${option.icon} ${option.label}` : option.label;
+              if (option.color) {
+                attributes.push(`data-accent-color="${escapeAttribute(option.color)}"`);
+                attributes.push(`style="color: ${escapeAttribute(option.color)}"`);
+              }
+              const label = formatOptionPreview(option);
               return `<option ${attributes.join(" ")}>${escapeHtml(label)}</option>`;
             })
             .join("")}
         </select>
         <span class="field-error" data-role="field-error" aria-live="polite"></span>
       </label>`;
+}
+
+function formatOptionPreview(option: { label: string; icon?: string; color?: string }): string {
+  if (option.color) {
+    return `${option.label} ${option.color}`;
+  }
+  if (option.icon) {
+    return `${option.icon} ${option.label}`;
+  }
+  return option.label;
 }
 
 function themeIconGlyph(icon: string): string {

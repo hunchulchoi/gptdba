@@ -19,6 +19,8 @@ export interface ResolvedDatabaseProfileTheme {
 export interface DatabaseProfileThemeOption<T extends string> {
   value: T;
   label: string;
+  color?: string;
+  icon?: string;
 }
 
 export interface DatabaseProfileFormAdapterOption {
@@ -79,18 +81,18 @@ const themeAccents = new Set<DatabaseProfileThemeAccent>(DATABASE_PROFILE_THEME_
 const themeIcons = new Set<DatabaseProfileThemeIcon>(DATABASE_PROFILE_THEME_ICONS);
 
 export const DATABASE_PROFILE_THEME_ACCENT_OPTIONS: DatabaseProfileThemeOption<DatabaseProfileThemeAccent>[] = [
-  { value: "violet", label: "Violet" },
-  { value: "rose", label: "Rose" },
-  { value: "amber", label: "Amber" },
-  { value: "emerald", label: "Emerald" },
+  { value: "violet", label: "Violet", color: "#7c6cff" },
+  { value: "rose", label: "Rose", color: "#e46b93" },
+  { value: "amber", label: "Amber", color: "#d39b29" },
+  { value: "emerald", label: "Emerald", color: "#2ea46f" },
 ];
 
 export const DATABASE_PROFILE_THEME_ICON_OPTIONS: DatabaseProfileThemeOption<DatabaseProfileThemeIcon>[] = [
-  { value: "elephant", label: "Elephant" },
-  { value: "rocket", label: "Rocket" },
-  { value: "dolphin", label: "Dolphin" },
-  { value: "leaf", label: "Leaf" },
-  { value: "cube", label: "Cube" },
+  { value: "elephant", label: "Elephant", icon: "E" },
+  { value: "rocket", label: "Rocket", icon: "R" },
+  { value: "dolphin", label: "Dolphin", icon: "D" },
+  { value: "leaf", label: "Leaf", icon: "L" },
+  { value: "cube", label: "Cube", icon: "C" },
 ];
 
 export const DATABASE_PROFILE_FORM_ADAPTER_OPTIONS: DatabaseProfileFormAdapterOption[] = Object.entries(

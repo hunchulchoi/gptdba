@@ -45,8 +45,12 @@ describe("databaseProfileFormWebview", () => {
     expect(html).not.toContain('data-required-message="Password is required."');
     expect(html).toContain('name="themeAccent"');
     expect(html).toContain('<option value="rose" selected');
+    expect(html).toContain('data-accent-color="#e46b93"');
+    expect(html).toContain('Rose #e46b93');
     expect(html).toContain('name="themeIcon"');
     expect(html).toContain('<option value="rocket" selected');
+    expect(html).toContain('data-profile-icon="R"');
+    expect(html).toContain('R Rocket');
     expect(html).toContain('data-role="advanced-toggle"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('data-role="advanced-panel"');

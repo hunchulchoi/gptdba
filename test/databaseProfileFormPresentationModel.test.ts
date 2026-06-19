@@ -43,6 +43,7 @@ describe("databaseProfileFormPresentationModel", () => {
       "amber",
       "emerald",
     ]);
+    expect(model.advanced.themeAccent.options[1]?.color).toBe("#e46b93");
     expect(model.advanced.themeIcon.options.map((option) => option.value)).toEqual([
       "elephant",
       "rocket",
@@ -50,6 +51,7 @@ describe("databaseProfileFormPresentationModel", () => {
       "leaf",
       "cube",
     ]);
+    expect(model.advanced.themeIcon.options[1]?.icon).toBe("R");
     expect(model.actions.submit).toBe("Save");
     expect(model.actions.testConnection).toBe("Test Connection");
     expect(model.actions.cancel).toBe("Cancel");
