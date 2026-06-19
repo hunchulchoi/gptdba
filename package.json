@@ -255,6 +255,7 @@
     "vitest": "^1.6.0"
   },
   "dependencies": {
+    "oracledb": "^6.7.2",
     "pg": "^8.11.5"
   }
 }

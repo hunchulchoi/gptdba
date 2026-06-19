@@ -192,6 +192,32 @@ describe("databaseProfileFormWebview", () => {
     expect(profile.theme).toBeUndefined();
   });
 
+  it("parses Oracle profiles using database as service name", () => {
+    const profile = parseDatabaseProfileFormSubmission({
+      name: "Local Oracle",
+      adapterId: "oracle",
+      host: "localhost",
+      port: "1521",
+      database: "XEPDB1",
+      username: "app",
+      password: "secret",
+      themeAccent: "",
+      themeIcon: "",
+    });
+
+    expect(profile).toEqual({
+      name: "Local Oracle",
+      adapterId: "oracle",
+      host: "localhost",
+      port: 1521,
+      database: "XEPDB1",
+      username: "app",
+      password: "secret",
+      theme: undefined,
+    });
+  });
+
+
   it("rejects invalid ports", () => {
     expect(() =>
       parseDatabaseProfileFormSubmission({
@@ -259,7 +285,7 @@ describe("databaseProfileFormWebview", () => {
         themeAccent: "",
         themeIcon: "",
       }),
-    ).toThrowError('Unsupported adapter: mysql. Supported adapters: postgres.');
+    ).toThrowError('Unsupported adapter: mysql. Supported adapters: postgres, oracle.');
   });
 
   it("creates a default database profile form model in the core layer", () => {
@@ -300,7 +326,7 @@ describe("databaseProfileFormWebview", () => {
     [
       "unsupported adapter",
       { adapterId: "mysql" as DatabaseProfileInput["adapterId"] },
-      "Unsupported adapter: mysql. Supported adapters: postgres.",
+      "Unsupported adapter: mysql. Supported adapters: postgres, oracle.",
     ],
     [
       "port above range",

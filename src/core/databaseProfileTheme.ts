@@ -32,6 +32,11 @@ export const DATABASE_PROFILE_THEME_DEFAULTS = {
     icon: "elephant",
     badgeLabel: "PostgreSQL",
   },
+  oracle: {
+    accent: "rose",
+    icon: "cube",
+    badgeLabel: "Oracle",
+  },
   mysql: {
     accent: "amber",
     icon: "dolphin",
@@ -51,7 +56,7 @@ export const DATABASE_PROFILE_THEME_DEFAULTS = {
 
 export type DatabaseProfileThemeAdapterId = keyof typeof DATABASE_PROFILE_THEME_DEFAULTS;
 
-export const DATABASE_PROFILE_FORM_SUPPORTED_ADAPTER_IDS = ["postgres"] as const;
+export const DATABASE_PROFILE_FORM_SUPPORTED_ADAPTER_IDS = ["postgres", "oracle"] as const;
 
 export type SupportedDatabaseProfileFormAdapterId =
   (typeof DATABASE_PROFILE_FORM_SUPPORTED_ADAPTER_IDS)[number];

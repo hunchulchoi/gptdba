@@ -17,6 +17,8 @@ import {
   createSemanticRelationPresentationModel,
 } from "./core/commandInputPresentationModel";
 import { TextToSqlService } from "./services/textToSqlService";
+import { DbAdapter } from "./adapters/dbAdapter";
+import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
 import { JsonMetadataStore } from "./store/jsonMetadataStore";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
@@ -53,7 +55,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
   const handlers = createCommandHandlers(store, new MockAiProvider());
   const erdService = new ErdService(store);
-  const indexingService = new DatabaseIndexingService(profiles, new AdapterRegistry([new PostgresAdapter()]), store, overlayStore);
+  const indexingService = new DatabaseIndexingService(
+    profiles,
+    new AdapterRegistry([new PostgresAdapter(), new OracleAdapter()]),
+    store,
+    overlayStore,
+  );
   const profilesTreeProvider = new DatabaseProfilesTreeDataProvider(
     profiles,
     store,
@@ -850,15 +857,15 @@ async function refreshDatabaseStatus(
 }
 
 class AdapterRegistry {
-  private readonly adapters = new Map<string, PostgresAdapter>();
+  private readonly adapters = new Map<string, DbAdapter>();
 
-  constructor(adapters: PostgresAdapter[]) {
+  constructor(adapters: DbAdapter[]) {
     for (const adapter of adapters) {
       this.adapters.set(adapter.id, adapter);
     }
   }
 
-  get(adapterId: string): PostgresAdapter | undefined {
+  get(adapterId: string): DbAdapter | undefined {
     return this.adapters.get(adapterId);
   }
 }

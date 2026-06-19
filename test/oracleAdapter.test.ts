@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
+
+describe("normalizeOracleMetadataRows", () => {
+  it("normalizes Oracle tables, row counts, and columns", () => {
+    const metadata = normalizeOracleMetadataRows(
+      "XEPDB1",
+      [
+        {
+          owner: "APP",
+          table_name: "CUSTOMERS",
+          table_type: "TABLE",
+          column_name: "ID",
+          ordinal_position: 1,
+          data_type: "NUMBER",
+          nullable: "N",
+          row_count: 0,
+        },
+        {
+          owner: "APP",
+          table_name: "CUSTOMERS",
+          table_type: "TABLE",
+          column_name: "EMAIL",
+          ordinal_position: 2,
+          data_type: "VARCHAR2",
+          nullable: "Y",
+          row_count: 0,
+        },
+      ],
+      "Oracle Database 21c Express Edition Release 21.0.0.0.0 - Production",
+    );
+
+    expect(metadata.catalog).toEqual({ id: "catalog:XEPDB1", name: "XEPDB1" });
+    expect(metadata.server).toEqual({
+      adapterId: "oracle",
+      displayName: "Oracle",
+      version: "21c Express Edition Release 21.0.0.0.0",
+    });
+    expect(metadata.schemas).toEqual([{ id: "schema:APP", catalogId: "catalog:XEPDB1", name: "APP" }]);
+    expect(metadata.tables).toEqual([
+      {
+        id: "table:APP.CUSTOMERS",
+        schemaId: "schema:APP",
+        name: "CUSTOMERS",
+        kind: "table",
+        searchText: "APP CUSTOMERS",
+        rowCount: 0,
+      },
+    ]);
+    expect(metadata.columns).toEqual([
+      expect.objectContaining({
+        id: "column:APP.CUSTOMERS.ID",
+        tableId: "table:APP.CUSTOMERS",
+        nullable: false,
+      }),
+      expect.objectContaining({
+        id: "column:APP.CUSTOMERS.EMAIL",
+        tableId: "table:APP.CUSTOMERS",
+        nullable: true,
+      }),
+    ]);
+  });
+
+  it("normalizes Oracle foreign keys into ERD relationships", () => {
+    const metadata = normalizeOracleMetadataRows(
+      "XEPDB1",
+      [
+        {
+          owner: "APP",
+          table_name: "ORDERS",
+          table_type: "TABLE",
+          column_name: "CUSTOMER_ID",
+          ordinal_position: 1,
+          data_type: "NUMBER",
+          nullable: "N",
+          row_count: 12,
+        },
+        {
+          owner: "APP",
+          table_name: "CUSTOMERS",
+          table_type: "TABLE",
+          column_name: "ID",
+          ordinal_position: 1,
+          data_type: "NUMBER",
+          nullable: "N",
+          row_count: 3,
+        },
+      ],
+      undefined,
+      [
+        {
+          owner: "APP",
+          constraint_name: "ORDERS_CUSTOMER_FK",
+          source_owner: "APP",
+          source_table_name: "ORDERS",
+          source_column_name: "CUSTOMER_ID",
+          target_owner: "APP",
+          target_table_name: "CUSTOMERS",
+          target_column_name: "ID",
+          ordinal_position: 1,
+        },
+      ],
+    );
+
+    expect(metadata.foreignKeys).toEqual([
+      {
+        id: "fk:APP.ORDERS_CUSTOMER_FK",
+        name: "ORDERS_CUSTOMER_FK",
+        sourceTableId: "table:APP.ORDERS",
+        sourceColumnIds: ["column:APP.ORDERS.CUSTOMER_ID"],
+        targetTableId: "table:APP.CUSTOMERS",
+        targetColumnIds: ["column:APP.CUSTOMERS.ID"],
+      },
+    ]);
+  });
+});

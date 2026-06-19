@@ -27,6 +27,7 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.fields.adapterId.value).toBe("postgres");
     expect(model.fields.adapterId.options).toEqual([
       { value: "postgres", label: "PostgreSQL", disabled: false },
+      { value: "oracle", label: "Oracle", disabled: false },
       { value: "mysql", label: "MySQL", disabled: true },
       { value: "mariadb", label: "MariaDB", disabled: true },
       { value: "sqlite", label: "SQLite", disabled: true },

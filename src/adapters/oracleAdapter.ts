@@ -1,0 +1,289 @@
+import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
+import { DbAdapter } from "./dbAdapter";
+
+export interface OracleMetadataRow {
+  owner: string;
+  table_name: string;
+  table_type: "TABLE" | "VIEW";
+  column_name: string;
+  ordinal_position: number;
+  data_type: string;
+  nullable: "Y" | "N";
+  row_count?: number | string | null;
+}
+
+export interface OracleForeignKeyRow {
+  owner: string;
+  constraint_name: string;
+  source_owner: string;
+  source_table_name: string;
+  source_column_name: string;
+  target_owner: string;
+  target_table_name: string;
+  target_column_name: string;
+  ordinal_position: number;
+}
+
+interface OracleDriver {
+  getConnection(config: {
+    user: string;
+    password: string;
+    connectString: string;
+  }): Promise<OracleConnection>;
+  OUT_FORMAT_OBJECT?: unknown;
+}
+
+interface OracleConnection {
+  execute<T>(sql: string, binds?: unknown, options?: unknown): Promise<{ rows?: T[] }>;
+  close(): Promise<void>;
+}
+
+interface OracleVersionRow {
+  BANNER_FULL?: string;
+  BANNER?: string;
+}
+
+export class OracleAdapter implements DbAdapter {
+  readonly id = "oracle";
+  readonly displayName = "Oracle";
+
+  async testConnection(profile: ConnectionProfile, password: string): Promise<ConnectionTestResult> {
+    let connection: OracleConnection | undefined;
+
+    try {
+      const driver = loadOracleDriver();
+      connection = await driver.getConnection(createConnectionConfig(profile, password));
+      await connection.execute("select 1 from dual");
+      return { ok: true, message: "Connection successful" };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Connection failed" };
+    } finally {
+      await connection?.close().catch(() => undefined);
+    }
+  }
+
+  async introspect(profile: ConnectionProfile, password: string): Promise<DatabaseMetadata> {
+    const driver = loadOracleDriver();
+    const connection = await driver.getConnection(createConnectionConfig(profile, password));
+
+    try {
+      const options = { outFormat: driver.OUT_FORMAT_OBJECT };
+      const result = await connection.execute<OracleMetadataRow>(
+        `
+        select
+          c.owner,
+          c.table_name,
+          case when v.view_name is not null then 'VIEW' else 'TABLE' end as table_type,
+          c.column_name,
+          c.column_id as ordinal_position,
+          c.data_type,
+          c.nullable,
+          t.num_rows as row_count
+        from all_tab_columns c
+        left join all_tables t
+          on t.owner = c.owner
+         and t.table_name = c.table_name
+        left join all_views v
+          on v.owner = c.owner
+         and v.view_name = c.table_name
+        where c.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+        order by c.owner, c.table_name, c.column_id
+        `,
+        {},
+        options,
+      );
+      const versionResult = await connection.execute<OracleVersionRow>(
+        "select banner_full, banner from v$version where rownum = 1",
+        {},
+        options,
+      );
+      const foreignKeyResult = await connection.execute<OracleForeignKeyRow>(
+        `
+        select
+          fk.owner,
+          fk.constraint_name,
+          fk.owner as source_owner,
+          fk.table_name as source_table_name,
+          source_columns.column_name as source_column_name,
+          pk.owner as target_owner,
+          pk.table_name as target_table_name,
+          target_columns.column_name as target_column_name,
+          source_columns.position as ordinal_position
+        from all_constraints fk
+        join all_cons_columns source_columns
+          on source_columns.owner = fk.owner
+         and source_columns.constraint_name = fk.constraint_name
+        join all_constraints pk
+          on pk.owner = fk.r_owner
+         and pk.constraint_name = fk.r_constraint_name
+        join all_cons_columns target_columns
+          on target_columns.owner = pk.owner
+         and target_columns.constraint_name = pk.constraint_name
+         and target_columns.position = source_columns.position
+        where fk.constraint_type = 'R'
+          and fk.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+        order by fk.owner, fk.constraint_name, source_columns.position
+        `,
+        {},
+        options,
+      );
+
+      return normalizeOracleMetadataRows(
+        profile.database,
+        normalizeOracleRows<OracleMetadataRow>(result.rows ?? []),
+        versionResult.rows?.[0]?.BANNER_FULL ?? versionResult.rows?.[0]?.BANNER,
+        normalizeOracleRows<OracleForeignKeyRow>(foreignKeyResult.rows ?? []),
+      );
+    } finally {
+      await connection.close().catch(() => undefined);
+    }
+  }
+}
+
+export function normalizeOracleMetadataRows(
+  catalogName: string,
+  rows: OracleMetadataRow[],
+  serverVersion?: string,
+  foreignKeyRows: OracleForeignKeyRow[] = [],
+): DatabaseMetadata {
+  const catalog = { id: `catalog:${catalogName}`, name: catalogName };
+  const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
+  const tableMap = new Map<string, DatabaseMetadata["tables"][number]>();
+  const columns: DatabaseMetadata["columns"] = [];
+
+  for (const row of rows) {
+    const schemaId = `schema:${escapeMetadataIdSegment(row.owner)}`;
+    if (!schemaMap.has(schemaId)) {
+      schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.owner });
+    }
+
+    const tableId = tableMetadataId(row.owner, row.table_name);
+    if (!tableMap.has(tableId)) {
+      const rowCount = normalizeRowCount(row.row_count);
+      tableMap.set(tableId, {
+        id: tableId,
+        schemaId,
+        name: row.table_name,
+        kind: row.table_type === "VIEW" ? "view" : "table",
+        searchText: `${row.owner} ${row.table_name}`,
+        ...(rowCount === undefined ? {} : { rowCount }),
+      });
+    }
+
+    columns.push({
+      id: columnMetadataId(row.owner, row.table_name, row.column_name),
+      tableId,
+      name: row.column_name,
+      ordinal: row.ordinal_position,
+      dataType: row.data_type,
+      nullable: row.nullable === "Y",
+      searchText: `${row.owner} ${row.table_name} ${row.column_name} ${row.data_type}`,
+    });
+  }
+
+  return {
+    catalog,
+    server: {
+      adapterId: "oracle",
+      displayName: "Oracle",
+      version: formatOracleServerVersion(serverVersion),
+    },
+    schemas: [...schemaMap.values()],
+    tables: [...tableMap.values()],
+    columns,
+    primaryKeys: [],
+    foreignKeys: normalizeOracleForeignKeys(foreignKeyRows),
+    indexes: [],
+  };
+}
+
+function normalizeOracleForeignKeys(rows: OracleForeignKeyRow[]): DatabaseMetadata["foreignKeys"] {
+  const foreignKeyMap = new Map<string, DatabaseMetadata["foreignKeys"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = foreignKeyMetadataId(row.owner, row.constraint_name);
+    const existing = foreignKeyMap.get(id);
+    const sourceColumnId = columnMetadataId(row.source_owner, row.source_table_name, row.source_column_name);
+    const targetColumnId = columnMetadataId(row.target_owner, row.target_table_name, row.target_column_name);
+
+    if (existing) {
+      existing.sourceColumnIds.push(sourceColumnId);
+      existing.targetColumnIds.push(targetColumnId);
+      continue;
+    }
+
+    foreignKeyMap.set(id, {
+      id,
+      name: row.constraint_name,
+      sourceTableId: tableMetadataId(row.source_owner, row.source_table_name),
+      sourceColumnIds: [sourceColumnId],
+      targetTableId: tableMetadataId(row.target_owner, row.target_table_name),
+      targetColumnIds: [targetColumnId],
+    });
+  }
+
+  return [...foreignKeyMap.values()];
+}
+
+function createConnectionConfig(profile: ConnectionProfile, password: string): {
+  user: string;
+  password: string;
+  connectString: string;
+} {
+  return {
+    user: profile.username,
+    password,
+    connectString: `${profile.host}:${profile.port}/${profile.database}`,
+  };
+}
+
+function loadOracleDriver(): OracleDriver {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return require("oracledb") as OracleDriver;
+}
+
+function normalizeOracleRows<T>(rows: unknown[]): T[] {
+  return rows.map((row) =>
+    Object.fromEntries(Object.entries(row as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value])) as T,
+  );
+}
+
+function normalizeRowCount(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const count = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(count) ? count : undefined;
+}
+
+function foreignKeyMetadataId(owner: string, constraintName: string): string {
+  return `fk:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function formatOracleServerVersion(version?: string): string | undefined {
+  const match = version?.match(/^Oracle Database\s+(.+?)(?:\s+-\s+Production|$)/);
+  return match?.[1]?.trim() ?? version;
+}
+
+function tableMetadataId(owner: string, tableName: string): string {
+  return `table:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(tableName)}`;
+}
+
+function columnMetadataId(owner: string, tableName: string, columnName: string): string {
+  return `column:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(tableName)}.${escapeMetadataIdSegment(columnName)}`;
+}
+
+function escapeMetadataIdSegment(segment: string): string {
+  if (/^[A-Za-z0-9_]+$/.test(segment)) {
+    return segment;
+  }
+
+  const bytes = new TextEncoder().encode(segment);
+  let escaped = "~";
+  for (const byte of bytes) {
+    const char = String.fromCharCode(byte);
+    escaped += /^[A-Za-z0-9_]$/.test(char) ? char : `~${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return escaped;
+}
