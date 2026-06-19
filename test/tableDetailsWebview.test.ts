@@ -88,6 +88,9 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Load statistics");
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");
+    expect(html).toContain('id="save-changes"');
+    expect(html).toContain("disabled");
+    expect(html).toContain("syncSaveButtonState");
     expect(html).toContain("saveTableDetailsMetadata");
     expect(html).toContain("tableDetailsDirtyState");
     expect(html).toContain("beforeunload");

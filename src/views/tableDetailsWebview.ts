@@ -152,6 +152,11 @@ export function renderTableDetailsWebviewHtml(
       cursor: pointer;
     }
 
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -303,7 +308,7 @@ export function renderTableDetailsWebviewHtml(
         <h1>${escapeHtml(model.title)}</h1>
         ${renderTableTitleComment(model)}
       </div>
-      <div class="actions"><button type="submit" form="table-details-form">Save changes</button></div>
+      <div class="actions"><button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button></div>
     </header>
     <form id="table-details-form">
     <section>
@@ -343,6 +348,7 @@ export function renderTableDetailsWebviewHtml(
   <script>
     const vscode = acquireVsCodeApi();
     const detailsForm = document.getElementById("table-details-form");
+    const saveButton = document.getElementById("save-changes");
 
     function currentValue(input) {
       if (input.type === "checkbox") {
@@ -381,7 +387,12 @@ export function renderTableDetailsWebviewHtml(
         .some((input) => currentValue(input) !== input.dataset.original);
     }
 
+    function syncSaveButtonState() {
+      saveButton.disabled = !hasDirtyFields();
+    }
+
     function postDirtyState() {
+      syncSaveButtonState();
       vscode.postMessage({
         type: "tableDetailsDirtyState",
         dirty: hasDirtyFields(),
@@ -408,9 +419,11 @@ export function renderTableDetailsWebviewHtml(
       });
       input.addEventListener("change", () => {
         markDirty(input);
+        syncSaveButtonState();
         postDirtyState();
       });
     });
+    syncSaveButtonState();
 
     detailsForm.addEventListener("submit", (event) => {
       event.preventDefault();
