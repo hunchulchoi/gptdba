@@ -202,7 +202,8 @@
       },
       {
         "command": "gptdba.indexDatabaseMetadata",
-        "title": "GPTDBA: Index Database Metadata"
+        "title": "GPTDBA: Index Database Metadata",
+        "icon": "$(refresh)"
       },
       {
         "command": "gptdba.refreshTables",

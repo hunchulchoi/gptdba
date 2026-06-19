@@ -102,6 +102,29 @@ describe("extension manifest", () => {
     );
   });
 
+  it("shows a refresh action for active database profiles", () => {
+    const manifest = readManifest();
+
+    expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
+      expect.arrayContaining([
+        {
+          command: "gptdba.indexDatabaseMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseProfileActive",
+          group: "inline@1",
+        },
+      ]),
+    );
+    expect(manifest.contributes?.commands ?? []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "gptdba.indexDatabaseMetadata",
+          title: "GPTDBA: Index Database Metadata",
+          icon: "$(refresh)",
+        }),
+      ]),
+    );
+  });
+
   it("contributes table metadata edit commands from tree context menus", () => {
     const manifest = readManifest();
 

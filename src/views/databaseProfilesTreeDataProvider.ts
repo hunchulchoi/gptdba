@@ -41,6 +41,9 @@ const TREE_ICONS = {
   inactiveProfile: "plug",
   activeProfile: "server",
   postgresProfile: "postgres",
+  postgresProfileActive: "postgres-active",
+  oracleProfile: "oracle",
+  oracleProfileActive: "oracle-active",
   database: "database",
   schema: "symbol-namespace",
   tablesGroup: "list-tree",
@@ -86,6 +89,7 @@ export interface DatabaseProfilesTreeItem {
   host?: string;
   port?: number;
   database?: string;
+  adapterId?: string;
 }
 
 class SimpleEventEmitter<T> {
@@ -209,7 +213,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label: profile.label,
       description: serverDescription ? `${serverDescription} · ${profile.description}` : profile.description,
       tooltip: profile.tooltip,
-      iconPath: this.icon(profile.adapterId === "postgres" ? TREE_ICONS.postgresProfile : active ? TREE_ICONS.activeProfile : TREE_ICONS.inactiveProfile),
+      iconPath: this.icon(profileIconId(profile.adapterId, active)),
       collapsibleState: showMetadata ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
       command: {
         command: active ? this.commandIds.indexDatabase : this.commandIds.activateProfile,
@@ -221,6 +225,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       host: profile.host,
       port: profile.port,
       database: profile.database,
+      adapterId: profile.adapterId,
     };
   }
 
@@ -259,9 +264,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         {
           nodeType: "catalog",
           profileId: profile.profileId,
+          adapterId: profile.adapterId,
           label: profile.database ?? "Database",
           tooltip: `Database ${profile.database ?? ""}`.trim(),
-          iconPath: this.icon(TREE_ICONS.database),
+          iconPath: this.icon(databaseIconId(profile.adapterId)),
           collapsibleState: TREE_ITEM_COLLAPSED,
           contextValue: "databaseCatalog",
         },
@@ -560,6 +566,30 @@ function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): Datab
 
 function icon(id: string, color?: string): TreeIcon {
   return color ? { id, color: { id: color } as vscode.ThemeColor } : { id };
+}
+
+function profileIconId(adapterId: string, active: boolean): string {
+  if (adapterId === "postgres") {
+    return active ? TREE_ICONS.postgresProfileActive : TREE_ICONS.postgresProfile;
+  }
+
+  if (adapterId === "oracle") {
+    return active ? TREE_ICONS.oracleProfileActive : TREE_ICONS.oracleProfile;
+  }
+
+  return active ? TREE_ICONS.activeProfile : TREE_ICONS.inactiveProfile;
+}
+
+function databaseIconId(adapterId?: string): string {
+  if (adapterId === "postgres") {
+    return TREE_ICONS.postgresProfile;
+  }
+
+  if (adapterId === "oracle") {
+    return TREE_ICONS.oracleProfile;
+  }
+
+  return TREE_ICONS.database;
 }
 
 function formatProfileServerDescription(

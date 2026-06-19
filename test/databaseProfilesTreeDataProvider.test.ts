@@ -183,6 +183,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(items[1]?.label).toBe("Analytics Postgres");
     expect(items[1]?.description).toContain("Active");
     expect(items[1]?.description).toContain("Indexed");
+    expect(items[1]?.iconPath).toEqual({ id: "postgres-active" });
     expect(items[1]?.command?.command).toBe("gptdba.indexDatabaseMetadata");
     expect(items[1]?.command?.arguments).toEqual([second.id]);
     expect(items[1]?.contextValue).toBe("databaseProfileActive");
@@ -199,6 +200,34 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(items[0]?.label).toBe("No database profiles yet");
     expect(items[0]?.command?.command).toBe("gptdba.addDatabaseProfile");
     expect(items[0]?.contextValue).toBe("databaseProfilesEmptyState");
+  });
+
+  it("uses DBMS icons for Oracle active profiles and database catalog nodes", async () => {
+    const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const profile = await manager.addProfile({
+      name: "Oracle Local",
+      adapterId: "oracle",
+      host: "local",
+      port: 1521,
+      database: "XEPDB1",
+      username: "hio",
+      password: "secret",
+    });
+    await manager.markProfileIndexed(profile.id, "2026-06-19T06:36:43.000Z");
+    const provider = new DatabaseProfilesTreeDataProvider(
+      manager,
+      new MemoryMetadataStore({
+        ...sampleMetadata,
+        server: { adapterId: "oracle", displayName: "Oracle", version: "21c Express Edition Release 21.0.0.0.0" },
+        catalog: { id: "catalog:XEPDB1", name: "XEPDB1" },
+      }),
+    );
+
+    const [profileItem] = await provider.getChildren();
+    const [catalogItem] = await provider.getChildren(profileItem);
+
+    expect(profileItem).toEqual(expect.objectContaining({ iconPath: { id: "oracle-active" } }));
+    expect(catalogItem).toEqual(expect.objectContaining({ label: "XEPDB1", iconPath: { id: "oracle" } }));
   });
 
   it("renders indexed metadata as database, schema, table group, table section, and column tree children", async () => {
@@ -293,13 +322,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         label: "Main Postgres",
         description: "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) · Active · Indexed 2026-06-09 07:19:55",
-        iconPath: { id: "postgres" },
+        iconPath: { id: "postgres-active" },
       }),
     );
     expect(databaseItems).toEqual([
       expect.objectContaining({
         label: "shop",
-        iconPath: { id: "database" },
+        iconPath: { id: "postgres" },
         contextValue: "databaseCatalog",
       }),
     ]);
@@ -392,8 +421,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const [profileItem] = await provider.getChildren();
     const [databaseItem] = await provider.getChildren(profileItem);
 
-    expect(profileItem?.iconPath).toEqual({ id: "runtime-postgres" });
-    expect(databaseItem?.iconPath).toEqual({ id: "runtime-database" });
+    expect(profileItem?.iconPath).toEqual({ id: "runtime-postgres-active" });
+    expect(databaseItem?.iconPath).toEqual({ id: "runtime-postgres" });
   });
 
   it("notifies listeners when refreshed", () => {
