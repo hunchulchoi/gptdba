@@ -29,12 +29,14 @@ interface DatabaseProfilesTreeCommandIds {
   addProfile: string;
   activateProfile: string;
   indexDatabase: string;
+  openTableDetails: string;
 }
 
 const DEFAULT_COMMAND_IDS: DatabaseProfilesTreeCommandIds = {
   addProfile: "gptdba.addDatabaseProfile",
   activateProfile: "gptdba.activateDatabaseProfile",
   indexDatabase: "gptdba.indexDatabaseMetadata",
+  openTableDetails: "gptdba.openTableDetails",
 };
 
 const TREE_ICONS = {
@@ -444,6 +446,19 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata?.usageStatus)),
       collapsibleState: TREE_ITEM_COLLAPSED,
+      command: {
+        command: this.commandIds.openTableDetails,
+        title: "Open Table Details",
+        arguments: [
+          {
+            nodeType: "table",
+            profileId,
+            schemaId: table.schemaId,
+            tableId: table.id,
+            label: table.name,
+          },
+        ],
+      },
       contextValue: "databaseTable",
     };
   }

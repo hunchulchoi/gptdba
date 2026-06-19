@@ -131,9 +131,14 @@ describe("extension manifest", () => {
     expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
       expect.arrayContaining([
         {
-          command: "gptdba.editTableMetadata",
+          command: "gptdba.openTableDetails",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
           group: "inline@1",
+        },
+        {
+          command: "gptdba.editTableMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          group: "inline@2",
         },
         {
           command: "gptdba.editColumnMetadata",
@@ -154,6 +159,7 @@ describe("extension manifest", () => {
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ command: "gptdba.openTableDetails", title: "GPTDBA: Open Table Details" }),
         expect.objectContaining({ command: "gptdba.editTableMetadata", title: "GPTDBA: Edit Table Metadata" }),
         expect.objectContaining({ command: "gptdba.editColumnMetadata", title: "GPTDBA: Edit Column Metadata" }),
         expect.objectContaining({ command: "gptdba.openMetadataJsonl", title: "GPTDBA: Open Metadata JSONL" }),

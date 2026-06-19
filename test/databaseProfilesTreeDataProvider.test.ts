@@ -359,6 +359,16 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         description: "주문 헤더 · 1,280",
         tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280",
         iconPath: { id: "table-temporary" },
+        command: {
+          command: "gptdba.openTableDetails",
+          title: "Open Table Details",
+          arguments: [
+            expect.objectContaining({
+              tableId: "table:orders",
+              profileId: profile.id,
+            }),
+          ],
+        },
         contextValue: "databaseTable",
       }),
     );

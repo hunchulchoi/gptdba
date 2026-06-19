@@ -32,6 +32,7 @@ import {
 } from "./profiles/databaseProfiles";
 import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
+import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
 import {
   DatabaseProfilesTreeDataProvider,
   DatabaseProfilesTreeItem,
@@ -39,6 +40,7 @@ import {
 } from "./views/databaseProfilesTreeDataProvider";
 import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebview";
 import { renderErdWebviewHtml } from "./views/erdWebview";
+import { renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
 import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
 
 export interface CommandHandlers {
@@ -213,6 +215,22 @@ export function activate(context: vscode.ExtensionContext): void {
         profilesTreeProvider.refresh();
         await vscodeApi.window.showInformationMessage(`Updated index exclusions for ${profile.name}.`);
       } catch (error) {
+        await vscodeApi.window.showErrorMessage(messageFromError(error));
+      }
+    }),
+    vscodeApi.commands.registerCommand("gptdba.openTableDetails", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item?.profileId || !item.tableId) {
+        return;
+      }
+
+      try {
+        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, item.profileId, item.tableId);
+      } catch (error) {
+        if (isMissingMetadataError(error)) {
+          await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
+          return;
+        }
+
         await vscodeApi.window.showErrorMessage(messageFromError(error));
       }
     }),
@@ -694,6 +712,141 @@ async function showTablesByTag(
   }
 
   await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, table.tableId);
+}
+
+async function openTableDetailsWebview(
+  vscodeApi: typeof vscode,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  profilesTreeProvider: DatabaseProfilesTreeDataProvider,
+  profileId: string,
+  tableId: string,
+): Promise<void> {
+  const table = await store.getTable(tableId);
+  if (!table) {
+    await vscodeApi.window.showWarningMessage(`Table metadata not found for ${tableId}.`);
+    return;
+  }
+
+  const panel = vscodeApi.window.createWebviewPanel(
+    "gptdba.tableDetails",
+    `GPTDBA Table: ${table.name}`,
+    vscodeApi.ViewColumn.One,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+    },
+  );
+
+  const render = async () => {
+    panel.webview.html = renderTableDetailsWebviewHtml(
+      await createTableDetailsModel(store, overlayStore, profileId, tableId),
+      panel.webview.cspSource,
+    );
+  };
+
+  await render();
+  panel.webview.onDidReceiveMessage(async (message: TableDetailsWebviewMessage) => {
+    if (message.type === "saveTableMetadata") {
+      await overlayStore.saveTableMetadata(profileId, tableId, {
+        usageStatus: normalizeUsageStatus(message.usageStatus),
+        comment: typeof message.comment === "string" ? message.comment : "",
+        note: typeof message.note === "string" ? message.note : "",
+        tags: typeof message.tagsText === "string" ? parseTags(message.tagsText) : [],
+      });
+      profilesTreeProvider.refresh();
+      await render();
+      await vscodeApi.window.showInformationMessage(`Updated metadata for ${table.name}.`);
+      return;
+    }
+
+    if (message.type === "saveColumnMetadata" && typeof message.columnId === "string") {
+      await overlayStore.saveColumnMetadata(profileId, message.columnId, {
+        comment: typeof message.comment === "string" ? message.comment : "",
+        note: typeof message.note === "string" ? message.note : "",
+        personalInfo: message.personalInfo === true,
+        encrypted: message.encrypted === true,
+      });
+      profilesTreeProvider.refresh();
+      await render();
+      await vscodeApi.window.showInformationMessage(`Updated metadata for ${message.columnId}.`);
+      return;
+    }
+
+    if (message.type === "loadStatistics") {
+      await vscodeApi.window.showInformationMessage("Table statistics are not available yet. This will be adapter-backed in a later checkpoint.");
+    }
+  });
+}
+
+async function createTableDetailsModel(
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  profileId: string,
+  tableId: string,
+) {
+  const table = await store.getTable(tableId);
+  if (!table) {
+    throw new Error(`Table metadata not found for ${tableId}.`);
+  }
+
+  const [
+    schemas,
+    tables,
+    columnsByTableId,
+    primaryKeysByTableId,
+    foreignKeysByTableId,
+    indexesByTableId,
+    overlay,
+  ] = await Promise.all([
+    store.listSchemas(),
+    store.listTables(),
+    store.getColumnsForTables([tableId]),
+    store.getPrimaryKeysForTables([tableId]),
+    store.getForeignKeysForTables([tableId]),
+    store.getIndexesForTables([tableId]),
+    overlayStore.getOverlay(profileId),
+  ]);
+  const relatedTableIds = new Set<string>([tableId]);
+  for (const foreignKey of foreignKeysByTableId[tableId] ?? []) {
+    relatedTableIds.add(foreignKey.sourceTableId);
+    relatedTableIds.add(foreignKey.targetTableId);
+  }
+  const relatedColumnsByTableId = await store.getColumnsForTables([...relatedTableIds]);
+  const columns = columnsByTableId[tableId] ?? [];
+  const allColumns = [
+    ...columns,
+    ...Object.entries(relatedColumnsByTableId)
+      .filter(([relatedTableId]) => relatedTableId !== tableId)
+      .flatMap(([, relatedColumns]) => relatedColumns),
+  ];
+
+  return createTableDetailsPresentationModel({
+    table,
+    schema: schemas.find((schema) => schema.id === table.schemaId),
+    columns,
+    primaryKeys: primaryKeysByTableId[tableId] ?? [],
+    foreignKeys: foreignKeysByTableId[tableId] ?? [],
+    indexes: indexesByTableId[tableId] ?? [],
+    tablesById: new Map(tables.map((candidate) => [candidate.id, candidate])),
+    columnsById: new Map(allColumns.map((column) => [column.id, column])),
+    overlay,
+  });
+}
+
+type TableDetailsWebviewMessage = {
+  type?: string;
+  usageStatus?: unknown;
+  comment?: unknown;
+  note?: unknown;
+  tagsText?: unknown;
+  columnId?: unknown;
+  personalInfo?: unknown;
+  encrypted?: unknown;
+};
+
+function normalizeUsageStatus(value: unknown): TableMetadataInput["usageStatus"] {
+  return value === "active" || value === "inactive" || value === "temporary" ? value : undefined;
 }
 
 async function openErdWebview(

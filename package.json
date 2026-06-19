@@ -21,6 +21,7 @@
     "onCommand:gptdba.showUnusedTables",
     "onCommand:gptdba.copyDatabaseProfileConnection",
     "onCommand:gptdba.configureIndexExclusions",
+    "onCommand:gptdba.openTableDetails",
     "onCommand:gptdba.editTableMetadata",
     "onCommand:gptdba.editColumnMetadata",
     "onCommand:gptdba.openMetadataJsonl",
@@ -137,9 +138,14 @@
           "group": "inline@3"
         },
         {
-          "command": "gptdba.editTableMetadata",
+          "command": "gptdba.openTableDetails",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTable",
           "group": "inline@1"
+        },
+        {
+          "command": "gptdba.editTableMetadata",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          "group": "inline@2"
         },
         {
           "command": "gptdba.editColumnMetadata",
@@ -183,6 +189,11 @@
       {
         "command": "gptdba.configureIndexExclusions",
         "title": "GPTDBA: Configure Index Exclusions"
+      },
+      {
+        "command": "gptdba.openTableDetails",
+        "title": "GPTDBA: Open Table Details",
+        "icon": "$(open-preview)"
       },
       {
         "command": "gptdba.editTableMetadata",
