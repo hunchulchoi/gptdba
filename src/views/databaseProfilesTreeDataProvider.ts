@@ -308,14 +308,9 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const tables = (await this.metadataStore.listTables())
       .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
       .sort((a, b) => a.name.localeCompare(b.name));
-    const [columnsByTableId, overlay] = await Promise.all([
-      this.metadataStore.getColumnsForTables(tables.map((table) => table.id)),
-      this.overlayStore?.getOverlay(group.profileId),
-    ]);
+    const overlay = await this.overlayStore?.getOverlay(group.profileId);
     const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
-    return tables.map((table) =>
-      this.toTableTreeItem(group.profileId ?? "", table, columnsByTableId[table.id] ?? [], metadataByTableId.get(table.id)),
-    );
+    return tables.map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -397,7 +392,6 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private toTableTreeItem(
     profileId: string,
     table: TableMetadata,
-    columns: ColumnMetadata[],
     metadata?: TableMetadataOverlay,
   ): DatabaseProfilesTreeItem {
     return {
@@ -406,8 +400,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       schemaId: table.schemaId,
       tableId: table.id,
       label: table.name,
-      description: formatTableDescription(columns.length, metadata),
-      tooltip: formatTableTooltip(table, columns.length, metadata),
+      description: formatTableDescription(table.rowCount, metadata),
+      tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata?.usageStatus)),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: "databaseTable",
@@ -522,23 +516,27 @@ function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
 }
 
-function formatTableDescription(columnCount: number, metadata?: TableMetadataOverlay): string {
+function formatTableDescription(rowCount: number | undefined, metadata?: TableMetadataOverlay): string {
   const parts = [
     metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
     metadata?.comment,
-    `${columnCount} ${pluralize("column", columnCount)}`,
+    formatRowCount(rowCount),
   ];
   return parts.filter(Boolean).join(" · ");
 }
 
-function formatTableTooltip(table: TableMetadata, columnCount: number, metadata?: TableMetadataOverlay): string {
+function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const details = [
     `${table.kind} ${table.name}`,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     metadata?.comment ? `Comment: ${metadata.comment}` : undefined,
-    `${columnCount} ${pluralize("column", columnCount)}`,
+    formatRowCount(table.rowCount),
   ];
   return details.filter(Boolean).join("\n");
+}
+
+function formatRowCount(rowCount: number | undefined): string {
+  return rowCount === undefined ? "rows unknown" : `${rowCount.toLocaleString("en-US")} ${pluralize("row", rowCount)}`;
 }
 
 function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {

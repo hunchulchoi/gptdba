@@ -195,6 +195,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         displayName: "PostgreSQL",
         version: "15.17 (Debian 15.17-1.pgdg12+1)",
       },
+      tables: sampleMetadata.tables.map((table) =>
+        table.id === "table:orders" ? { ...table, rowCount: 1280 } : table,
+      ),
       indexes: [
         {
           id: "idx:orders.customer_id",
@@ -265,8 +268,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
-        description: "임시 · 주문 헤더 · 3 columns",
-        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n3 columns",
+        description: "임시 · 주문 헤더 · 1,280 rows",
+        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280 rows",
         iconPath: { id: "table-temporary" },
         contextValue: "databaseTable",
       }),
