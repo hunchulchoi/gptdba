@@ -67,8 +67,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Order header");
     expect(html).toContain("Used by checkout");
     expect(html).toContain('option value="active" selected');
-    expect(html).toContain('class="usage-current"');
-    expect(html).toContain("현재: 사용");
+    expect(html).toContain('class="usage-control"');
+    expect(html).toContain(".usage-control select");
+    expect(html).not.toContain('class="usage-current"');
+    expect(html).not.toContain("현재:");
     expect(html).toContain('data-column-id="column:orders.customer_id"');
     expect(html).toContain('class="column-db-comment"');
     expect(html).toContain("Customer reference");

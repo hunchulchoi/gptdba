@@ -108,14 +108,14 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .usage-control {
-      display: grid;
-      gap: 4px;
+      display: inline-flex;
+      width: auto;
     }
 
-    .usage-current {
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.35;
+    .usage-control select {
+      width: 88px;
+      min-height: 28px;
+      padding: 3px 6px;
     }
 
     input, textarea, select {
@@ -465,12 +465,12 @@ function renderIdentityItem(item: { label: string; value: string }): string {
 }
 
 function renderUsageControl(value: string): string {
-  return `<span class="usage-control">${renderUsageSelect(value)}<span class="usage-current">현재: ${escapeHtml(usageStatusLabel(value))}</span></span>`;
+  return `<span class="usage-control">${renderUsageSelect(value)}</span>`;
 }
 
 function renderUsageSelect(value: string): string {
   const options = [
-    ["", ""],
+    ["", "미지정"],
     ["active", "사용"],
     ["inactive", "미사용"],
     ["temporary", "임시"],
@@ -478,19 +478,6 @@ function renderUsageSelect(value: string): string {
   return `<select name="table-usage" data-original="${escapeHtml(value)}">${options.map(([optionValue, label]) =>
     `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("")}</select>`;
-}
-
-function usageStatusLabel(value: string): string {
-  if (value === "active") {
-    return "사용";
-  }
-  if (value === "inactive") {
-    return "미사용";
-  }
-  if (value === "temporary") {
-    return "임시";
-  }
-  return "미지정";
 }
 
 function renderTableTitleComment(model: TableDetailsPresentationModel): string {
