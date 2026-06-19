@@ -247,6 +247,12 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             comment: "주문 헤더",
             updatedAt: "2026-06-09T07:20:00.000Z",
           },
+          {
+            tableId: "table:products",
+            usageStatus: "inactive",
+            comment: "미사용 상품",
+            updatedAt: "2026-06-09T07:22:00.000Z",
+          },
         ],
         columnMetadata: [
           {
@@ -263,6 +269,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const schemaItems = await provider.getChildren(databaseItems[0]);
     const schemaGroupItems = await provider.getChildren(schemaItems[0]);
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    provider.toggleUnusedTablesFilter();
+    const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    provider.toggleUnusedTablesFilter();
     const tableSectionItems = await provider.getChildren(tableItems.find((item) => item.label === "orders"));
     const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
@@ -293,12 +302,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(schemaGroupItems).toEqual([
       expect.objectContaining({
         label: "Tables",
-        description: "(4)",
+        description: "(3/4)",
         iconPath: { id: "list-tree" },
         contextValue: "databaseTablesGroup",
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
+    expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
         description: "0",

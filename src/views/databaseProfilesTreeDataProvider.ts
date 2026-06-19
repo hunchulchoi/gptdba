@@ -111,6 +111,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private readonly changeEmitter = new SimpleEventEmitter<DatabaseProfilesTreeItem | undefined>();
   private readonly metadataStore?: MetadataStore;
   private readonly commandIds: DatabaseProfilesTreeCommandIds;
+  private hideUnusedTables = false;
 
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
@@ -131,6 +132,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   refresh(): void {
     this.changeEmitter.fire(undefined);
+  }
+
+  toggleUnusedTablesFilter(): boolean {
+    this.hideUnusedTables = !this.hideUnusedTables;
+    this.refresh();
+    return this.hideUnusedTables;
   }
 
   getTreeItem(element: DatabaseProfilesTreeItem): DatabaseProfilesTreeItem {
@@ -286,13 +293,18 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       return [];
     }
 
-    const tables = (await this.metadataStore.listTables()).filter((table) => table.schemaId === schema.schemaId);
-    const tableCount = tables.filter((table) => table.kind === "table").length;
+    const [allTables, overlay] = await Promise.all([
+      this.metadataStore.listTables(),
+      this.overlayStore?.getOverlay(schema.profileId),
+    ]);
+    const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
+    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const tableCounts = countTablesByUsage(tables.filter((table) => table.kind === "table"), metadataByTableId);
     const viewCount = tables.filter((table) => table.kind === "view").length;
     const groups: DatabaseProfilesTreeItem[] = [];
 
-    if (tableCount > 0) {
-      groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "table", "Tables", tableCount));
+    if (tableCounts.total > 0) {
+      groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "table", "Tables", tableCounts));
     }
 
     if (viewCount > 0) {
@@ -312,7 +324,9 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       .sort((a, b) => a.name.localeCompare(b.name));
     const overlay = await this.overlayStore?.getOverlay(group.profileId);
     const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
-    return tables.map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
+    return tables
+      .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
+      .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -393,7 +407,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     schemaId: string,
     objectKind: "table" | "view",
     label: string,
-    count: number,
+    count: number | { used: number; total: number },
   ): DatabaseProfilesTreeItem {
     return {
       nodeType: "objectGroup",
@@ -401,8 +415,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       schemaId,
       objectKind,
       label,
-      description: `(${count})`,
-      tooltip: `${label} (${count})`,
+      description: formatObjectGroupDescription(count),
+      tooltip: formatObjectGroupTooltip(label, count, this.hideUnusedTables),
       iconPath: this.icon(objectKind === "table" ? TREE_ICONS.tablesGroup : TREE_ICONS.viewsGroup),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: objectKind === "table" ? "databaseTablesGroup" : "databaseViewsGroup",
@@ -493,6 +507,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private icon(id: string, color?: string): TreeIcon {
     return this.iconFactory(id, color);
   }
+
+  private shouldHideTable(table: TableMetadata, metadata?: TableMetadataOverlay): boolean {
+    return this.hideUnusedTables && table.kind === "table" && isUnusedTable(metadata);
+  }
 }
 
 export { formatDatabaseProfileConnection };
@@ -516,6 +534,16 @@ function countObjectsBySchemaId(tables: TableMetadata[]): Map<string, number> {
     countBySchemaId.set(table.schemaId, (countBySchemaId.get(table.schemaId) ?? 0) + 1);
   }
   return countBySchemaId;
+}
+
+function countTablesByUsage(
+  tables: TableMetadata[],
+  metadataByTableId: Map<string, TableMetadataOverlay>,
+): { used: number; total: number } {
+  return {
+    total: tables.length,
+    used: tables.filter((table) => !isUnusedTable(metadataByTableId.get(table.id))).length,
+  };
 }
 
 function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {
@@ -545,6 +573,22 @@ function formatProfileServerDescription(
   return [server.displayName, server.version].filter(Boolean).join(" ");
 }
 
+function formatObjectGroupDescription(count: number | { used: number; total: number }): string {
+  return typeof count === "number" ? `(${count})` : `(${count.used}/${count.total})`;
+}
+
+function formatObjectGroupTooltip(
+  label: string,
+  count: number | { used: number; total: number },
+  hideUnusedTables: boolean,
+): string {
+  if (typeof count === "number") {
+    return `${label} (${count})`;
+  }
+
+  return `${label} (${count.used}/${count.total})${hideUnusedTables ? "\nUnused table filter: on" : ""}`;
+}
+
 function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
 }
@@ -556,6 +600,10 @@ function formatTableDescription(rowCount: number | undefined, metadata?: TableMe
     formatRowCount(rowCount),
   ];
   return parts.filter(Boolean).join(" · ");
+}
+
+function isUnusedTable(metadata?: TableMetadataOverlay): boolean {
+  return metadata?.usageStatus === "inactive";
 }
 
 function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverlay): string {

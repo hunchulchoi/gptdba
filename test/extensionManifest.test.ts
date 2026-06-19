@@ -49,7 +49,7 @@ describe("extension manifest", () => {
     );
   });
 
-  it("shows refresh and ERD inline actions on the Tables group", () => {
+  it("shows refresh, ERD, and unused-filter inline actions on the Tables group", () => {
     const manifest = readManifest();
 
     expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
@@ -64,6 +64,11 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
           group: "inline@2",
         },
+        {
+          command: "gptdba.toggleUnusedTablesFilter",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+          group: "inline@3",
+        },
       ]),
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
@@ -77,6 +82,11 @@ describe("extension manifest", () => {
           command: "gptdba.openErdFromTablesGroup",
           title: "GPTDBA: Open ERD from Tables",
           icon: "$(type-hierarchy)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.toggleUnusedTablesFilter",
+          title: "GPTDBA: Toggle Unused Table Filter",
+          icon: "$(filter)",
         }),
       ]),
     );

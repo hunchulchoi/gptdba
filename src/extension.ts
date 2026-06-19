@@ -166,6 +166,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
       await vscodeApi.window.showWarningMessage(result.message);
     }),
+    vscodeApi.commands.registerCommand("gptdba.toggleUnusedTablesFilter", async () => {
+      const hidden = profilesTreeProvider.toggleUnusedTablesFilter();
+      await vscodeApi.window.showInformationMessage(hidden ? "Unused tables hidden." : "Unused tables shown.");
+    }),
     vscodeApi.commands.registerCommand("gptdba.copyDatabaseProfileConnection", async (item?: DatabaseProfilesTreeItem) => {
       if (!item || !item.host || !item.username || !item.database || typeof item.port !== "number") {
         return;
