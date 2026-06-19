@@ -34,6 +34,16 @@ export interface PostgresPrimaryKeyRow {
   ordinal_position: number;
 }
 
+export interface PostgresIndexRow {
+  index_schema: string;
+  index_name: string;
+  table_schema: string;
+  table_name: string;
+  column_name: string;
+  unique: boolean;
+  ordinal_position: number;
+}
+
 interface PostgresVersionRow {
   version: string;
 }
@@ -148,6 +158,32 @@ export class PostgresAdapter implements DbAdapter {
           and table_ns.nspname not in ('pg_catalog', 'information_schema')
         order by constraint_ns.nspname, constraint_record.conname, key_columns.ordinality
       `);
+      const indexResult = await client.query<PostgresIndexRow>(`
+        select
+          index_ns.nspname as index_schema,
+          index_record.relname as index_name,
+          table_ns.nspname as table_schema,
+          table_record.relname as table_name,
+          attribute_record.attname as column_name,
+          index_info.indisunique as unique,
+          key_columns.ordinality::int as ordinal_position
+        from pg_index index_info
+        join pg_class index_record
+          on index_record.oid = index_info.indexrelid
+        join pg_namespace index_ns
+          on index_ns.oid = index_record.relnamespace
+        join pg_class table_record
+          on table_record.oid = index_info.indrelid
+        join pg_namespace table_ns
+          on table_ns.oid = table_record.relnamespace
+        join unnest(index_info.indkey) with ordinality as key_columns(attnum, ordinality)
+          on key_columns.attnum > 0
+        join pg_attribute attribute_record
+          on attribute_record.attrelid = table_record.oid
+         and attribute_record.attnum = key_columns.attnum
+        where table_ns.nspname not in ('pg_catalog', 'information_schema')
+        order by index_ns.nspname, index_record.relname, key_columns.ordinality
+      `);
 
       return normalizePostgresMetadataRows(
         profile.database,
@@ -155,6 +191,7 @@ export class PostgresAdapter implements DbAdapter {
         versionResult.rows[0]?.version,
         foreignKeyResult.rows,
         primaryKeyResult.rows,
+        indexResult.rows,
       );
     } finally {
       await client.end().catch(() => undefined);
@@ -168,6 +205,7 @@ export function normalizePostgresMetadataRows(
   serverVersion?: string,
   foreignKeyRows: PostgresForeignKeyRow[] = [],
   primaryKeyRows: PostgresPrimaryKeyRow[] = [],
+  indexRows: PostgresIndexRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -216,7 +254,7 @@ export function normalizePostgresMetadataRows(
     columns,
     primaryKeys: normalizePostgresPrimaryKeys(primaryKeyRows),
     foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),
-    indexes: [],
+    indexes: normalizePostgresIndexes(indexRows),
   };
 }
 
@@ -242,6 +280,31 @@ function normalizePostgresPrimaryKeys(rows: PostgresPrimaryKeyRow[]): DatabaseMe
   }
 
   return [...primaryKeyMap.values()];
+}
+
+function normalizePostgresIndexes(rows: PostgresIndexRow[]): DatabaseMetadata["indexes"] {
+  const indexMap = new Map<string, DatabaseMetadata["indexes"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = indexMetadataId(row.index_schema, row.index_name);
+    const existing = indexMap.get(id);
+    const columnId = columnMetadataId(row.table_schema, row.table_name, row.column_name);
+
+    if (existing) {
+      existing.columnIds.push(columnId);
+      continue;
+    }
+
+    indexMap.set(id, {
+      id,
+      tableId: tableMetadataId(row.table_schema, row.table_name),
+      name: row.index_name,
+      unique: row.unique,
+      columnIds: [columnId],
+    });
+  }
+
+  return [...indexMap.values()];
 }
 
 function normalizeRowCount(value: number | string | null | undefined): number | undefined {
@@ -289,6 +352,10 @@ function foreignKeyMetadataId(schemaName: string, constraintName: string): strin
 
 function primaryKeyMetadataId(schemaName: string, constraintName: string): string {
   return `pk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function indexMetadataId(schemaName: string, indexName: string): string {
+  return `idx:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(indexName)}`;
 }
 
 function formatPostgresServerVersion(version?: string): string | undefined {

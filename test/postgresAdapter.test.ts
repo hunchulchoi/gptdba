@@ -183,6 +183,17 @@ describe("normalizePostgresMetadataRows", () => {
           ordinal_position: 1,
         },
       ],
+      [
+        {
+          index_schema: "public",
+          index_name: "Account_userId_idx",
+          table_schema: "public",
+          table_name: "Account",
+          column_name: "userId",
+          unique: false,
+          ordinal_position: 1,
+        },
+      ],
     );
 
     expect(metadata.primaryKeys).toEqual([
@@ -201,6 +212,15 @@ describe("normalizePostgresMetadataRows", () => {
         sourceColumnIds: ["column:Account.userId"],
         targetTableId: "table:User",
         targetColumnIds: ["column:User.id"],
+      },
+    ]);
+    expect(metadata.indexes).toEqual([
+      {
+        id: "idx:public.Account_userId_idx",
+        tableId: "table:Account",
+        name: "Account_userId_idx",
+        unique: false,
+        columnIds: ["column:Account.userId"],
       },
     ]);
   });

@@ -346,9 +346,13 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const tableId = section.tableId;
 
     if (section.sectionKind === "indexes") {
-      const indexesByTableId = await this.metadataStore.getIndexesForTables([tableId]);
+      const [indexesByTableId, columnsByTableId] = await Promise.all([
+        this.metadataStore.getIndexesForTables([tableId]),
+        this.metadataStore.getColumnsForTables([tableId]),
+      ]);
+      const columnNamesById = new Map((columnsByTableId[tableId] ?? []).map((column) => [column.id, column.name]));
       return (indexesByTableId[tableId] ?? []).map((index) =>
-        this.toIndexTreeItem(section.profileId ?? "", tableId, index),
+        this.toIndexTreeItem(section.profileId ?? "", tableId, index, columnNamesById),
       );
     }
 
@@ -467,14 +471,19 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private toIndexTreeItem(profileId: string, tableId: string, index: IndexMetadata): DatabaseProfilesTreeItem {
+  private toIndexTreeItem(
+    profileId: string,
+    tableId: string,
+    index: IndexMetadata,
+    columnNamesById: Map<string, string> = new Map(),
+  ): DatabaseProfilesTreeItem {
     return {
       nodeType: "index",
       profileId,
       tableId,
       label: index.name,
-      description: index.unique ? "unique" : undefined,
-      tooltip: index.unique ? `${index.name}: unique index` : `${index.name}: index`,
+      description: formatIndexDescription(index, columnNamesById),
+      tooltip: formatIndexTooltip(index, columnNamesById),
       iconPath: this.icon(TREE_ICONS.index),
       collapsibleState: TREE_ITEM_NONE,
       contextValue: "databaseIndex",
@@ -632,6 +641,24 @@ function formatColumnKeyRole(role: ColumnKeyRole): string | undefined {
   }
 
   return undefined;
+}
+
+function formatIndexDescription(index: IndexMetadata, columnNamesById: Map<string, string>): string | undefined {
+  const columnNames = formatIndexColumnNames(index, columnNamesById);
+  return [index.unique ? "unique" : undefined, columnNames].filter(Boolean).join(" · ") || undefined;
+}
+
+function formatIndexTooltip(index: IndexMetadata, columnNamesById: Map<string, string>): string {
+  const columnNames = formatIndexColumnNames(index, columnNamesById);
+  return [
+    `${index.name}: ${index.unique ? "unique index" : "index"}`,
+    columnNames ? `Columns: ${columnNames}` : undefined,
+  ].filter(Boolean).join("\n");
+}
+
+function formatIndexColumnNames(index: IndexMetadata, columnNamesById: Map<string, string>): string | undefined {
+  const columnNames = index.columnIds.map((columnId) => columnNamesById.get(columnId) ?? columnId);
+  return columnNames.length > 0 ? columnNames.join(", ") : undefined;
 }
 
 function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {

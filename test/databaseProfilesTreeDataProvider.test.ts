@@ -337,7 +337,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ]);
     expect(indexItems).toEqual([
-      expect.objectContaining({ label: "orders_customer_id_idx", iconPath: { id: "key" }, contextValue: "databaseIndex" }),
+      expect.objectContaining({
+        label: "orders_customer_id_idx",
+        description: "customer_id",
+        tooltip: "orders_customer_id_idx: index\nColumns: customer_id",
+        iconPath: { id: "key" },
+        contextValue: "databaseIndex",
+      }),
     ]);
   });
 

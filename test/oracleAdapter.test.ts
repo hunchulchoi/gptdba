@@ -110,6 +110,17 @@ describe("normalizeOracleMetadataRows", () => {
           ordinal_position: 1,
         },
       ],
+      [
+        {
+          owner: "APP",
+          index_name: "ORDERS_CUSTOMER_IDX",
+          table_owner: "APP",
+          table_name: "ORDERS",
+          column_name: "CUSTOMER_ID",
+          uniqueness: "NONUNIQUE",
+          ordinal_position: 1,
+        },
+      ],
     );
 
     expect(metadata.primaryKeys).toEqual([
@@ -128,6 +139,15 @@ describe("normalizeOracleMetadataRows", () => {
         sourceColumnIds: ["column:APP.ORDERS.CUSTOMER_ID"],
         targetTableId: "table:APP.CUSTOMERS",
         targetColumnIds: ["column:APP.CUSTOMERS.ID"],
+      },
+    ]);
+    expect(metadata.indexes).toEqual([
+      {
+        id: "idx:APP.ORDERS_CUSTOMER_IDX",
+        tableId: "table:APP.ORDERS",
+        name: "ORDERS_CUSTOMER_IDX",
+        unique: false,
+        columnIds: ["column:APP.ORDERS.CUSTOMER_ID"],
       },
     ]);
   });
