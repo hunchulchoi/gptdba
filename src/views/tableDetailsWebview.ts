@@ -96,6 +96,13 @@ export function renderTableDetailsWebviewHtml(
       gap: 8px 14px;
     }
 
+    .user-metadata-grid {
+      display: grid;
+      grid-template-columns: minmax(96px, max-content) minmax(220px, 1fr);
+      gap: 8px 14px;
+      align-items: end;
+    }
+
     .kv {
       display: grid;
       gap: 3px;
@@ -330,7 +337,7 @@ export function renderTableDetailsWebviewHtml(
     </section>
     <section>
       <h2>User Metadata</h2>
-      <div class="identity">
+      <div class="user-metadata-grid">
         <label class="kv"><span class="label">Usage</span>${renderUsageControl(model.tableMetadata.usageStatus)}</label>
         <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}"></label>
       </div>

@@ -67,6 +67,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Order header");
     expect(html).toContain("Used by checkout");
     expect(html).toContain('option value="active" selected');
+    expect(html).toContain('class="user-metadata-grid"');
+    expect(html).toContain("grid-template-columns: minmax(96px, max-content) minmax(220px, 1fr)");
     expect(html).toContain('class="usage-control"');
     expect(html).toContain(".usage-control select");
     expect(html).not.toContain('class="usage-current"');
