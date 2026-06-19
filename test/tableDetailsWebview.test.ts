@@ -49,6 +49,13 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Used by checkout");
     expect(html).toContain('option value="active" selected');
     expect(html).toContain('data-column-id="column:orders.customer_id"');
+    expect(html).toContain('class="column-flags"');
+    expect(html).toContain('class="flag-icon personal-info-icon"');
+    expect(html).toContain('class="flag-icon encrypted-icon"');
+    expect(html).toContain('aria-label="Personal info"');
+    expect(html).toContain('aria-label="Encrypted"');
+    expect(html).not.toContain("> Personal info</label>");
+    expect(html).not.toContain("> Encrypted</label>");
     expect(html).toContain("orders_customer_id_idx");
     expect(html).toContain("orders.customer_id -&gt; customers.id");
     expect(html).toContain("Load statistics");

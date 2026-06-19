@@ -140,6 +140,91 @@ export function renderTableDetailsWebviewHtml(
     .muted {
       color: var(--muted);
     }
+
+    .column-flags {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .column-flags label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border: 1px solid var(--border);
+      background: var(--field);
+      cursor: pointer;
+    }
+
+    .column-flags input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .column-flags label:has(input:checked) {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--button), var(--field) 55%);
+    }
+
+    .flag-icon {
+      position: relative;
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+    }
+
+    .personal-info-icon::before,
+    .personal-info-icon::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--text);
+    }
+
+    .personal-info-icon::before {
+      top: 2px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    .personal-info-icon::after {
+      bottom: 2px;
+      width: 12px;
+      height: 7px;
+      border-radius: 7px 7px 3px 3px;
+    }
+
+    .encrypted-icon::before,
+    .encrypted-icon::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    .encrypted-icon::before {
+      top: 1px;
+      width: 9px;
+      height: 8px;
+      border: 2px solid var(--text);
+      border-bottom: 0;
+      border-radius: 7px 7px 0 0;
+    }
+
+    .encrypted-icon::after {
+      bottom: 1px;
+      width: 14px;
+      height: 10px;
+      background: var(--text);
+      border-radius: 2px;
+    }
   </style>
 </head>
 <body>
@@ -303,8 +388,10 @@ function renderColumns(model: TableDetailsPresentationModel): string {
         <td>${escapeHtml(column.comment)}</td>
         <td data-column-id="${escapeHtml(column.id)}">
           <textarea name="column-memo" data-original="${escapeHtml(formatMemo(column.userComment, column.userNote))}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(formatMemo(column.userComment, column.userNote))}</textarea>
-          <label><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}"${column.personalInfo ? " checked" : ""}> Personal info</label>
-          <label><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}"${column.encrypted ? " checked" : ""}> Encrypted</label>
+          <div class="column-flags">
+            <label title="Personal info"><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}" aria-label="Personal info"${column.personalInfo ? " checked" : ""}><span class="flag-icon personal-info-icon" aria-hidden="true"></span></label>
+            <label title="Encrypted"><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}" aria-label="Encrypted"${column.encrypted ? " checked" : ""}><span class="flag-icon encrypted-icon" aria-hidden="true"></span></label>
+          </div>
         </td>
       </tr>`).join("\n")}
     </tbody>
