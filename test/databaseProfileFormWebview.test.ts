@@ -61,6 +61,9 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('themeAccent: String(data.get("themeAccent") ?? "")');
     expect(html).toContain('themeIcon: String(data.get("themeIcon") ?? "")');
     expect(html).toContain('adapterId: String(data.get("adapterId") ?? "")');
+    expect(html).toContain("Test Connection");
+    expect(html).toContain('id="test-connection-button"');
+    expect(html).toContain("data-dbms-icon");
     expect(html).toContain('type="submit"');
   });
 
@@ -123,6 +126,54 @@ describe("databaseProfileFormWebview", () => {
     runtime.clickCancel();
 
     expect(runtime.messages).toEqual([{ type: "cancel" }]);
+  });
+
+  it("posts a test connection message without submitting the form", () => {
+    const runtime = mountWebviewRuntime({
+      name: "Warehouse",
+      adapterId: "oracle",
+      host: "db.internal",
+      port: "1521",
+      database: "XEPDB1",
+      username: "reader",
+      password: "secret",
+    });
+
+    runtime.clickTestConnection();
+
+    expect(runtime.messages).toEqual([
+      {
+        type: "testConnection",
+        profile: {
+          name: "Warehouse",
+          adapterId: "oracle",
+          host: "db.internal",
+          port: "1521",
+          database: "XEPDB1",
+          username: "reader",
+          password: "secret",
+          themeAccent: "",
+          themeIcon: "",
+        },
+      },
+    ]);
+  });
+
+  it("blocks test connection when required fields are invalid", () => {
+    const runtime = mountWebviewRuntime({
+      name: "Warehouse",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "0",
+      database: "analytics",
+      username: "reader",
+      password: "",
+    });
+
+    runtime.clickTestConnection();
+
+    expect(runtime.messages).toEqual([]);
+    expect(runtime.fieldContainers.port.getAttribute("data-invalid")).toBe("true");
   });
 
   it("blocks invalid submit, shows inline errors, and focuses the first invalid field", () => {
@@ -425,6 +476,7 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
   const elements = new TestElements(fields);
   const form = new TestForm(fieldContainers, elements);
   const cancelButton = new TestElement();
+  const testConnectionButton = new TestElement();
   const advancedToggle = new TestElement();
   advancedToggle.setAttribute("aria-expanded", "false");
   const advancedPanel = new TestElement();
@@ -437,6 +489,9 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
       }
       if (id === "cancel-button") {
         return cancelButton;
+      }
+      if (id === "test-connection-button") {
+        return testConnectionButton;
       }
       return null;
     },
@@ -488,6 +543,9 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
     },
     clickCancel() {
       cancelButton.dispatch("click");
+    },
+    clickTestConnection() {
+      testConnectionButton.dispatch("click");
     },
     clickAdvancedToggle() {
       advancedToggle.dispatch("click");

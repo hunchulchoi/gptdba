@@ -13,6 +13,7 @@ export interface ResolvedDatabaseProfileTheme {
   accent: DatabaseProfileThemeAccent;
   icon: DatabaseProfileThemeIcon;
   badgeLabel: string;
+  dbmsIcon: string;
 }
 
 export interface DatabaseProfileThemeOption<T extends string> {
@@ -24,6 +25,7 @@ export interface DatabaseProfileFormAdapterOption {
   value: string;
   label: string;
   disabled: boolean;
+  icon: string;
 }
 
 export const DATABASE_PROFILE_THEME_DEFAULTS = {
@@ -31,26 +33,31 @@ export const DATABASE_PROFILE_THEME_DEFAULTS = {
     accent: "violet",
     icon: "elephant",
     badgeLabel: "PostgreSQL",
+    dbmsIcon: "Pg",
   },
   oracle: {
     accent: "rose",
     icon: "cube",
     badgeLabel: "Oracle",
+    dbmsIcon: "Ora",
   },
   mysql: {
     accent: "amber",
     icon: "dolphin",
     badgeLabel: "MySQL",
+    dbmsIcon: "My",
   },
   mariadb: {
     accent: "rose",
     icon: "leaf",
     badgeLabel: "MariaDB",
+    dbmsIcon: "Ma",
   },
   sqlite: {
     accent: "emerald",
     icon: "cube",
     badgeLabel: "SQLite",
+    dbmsIcon: "Sq",
   },
 } satisfies Record<string, ResolvedDatabaseProfileTheme>;
 
@@ -65,6 +72,7 @@ const fallbackTheme: ResolvedDatabaseProfileTheme = {
   accent: "violet",
   icon: "rocket",
   badgeLabel: "Database",
+  dbmsIcon: "DB",
 };
 
 const themeAccents = new Set<DatabaseProfileThemeAccent>(DATABASE_PROFILE_THEME_ACCENTS);
@@ -91,6 +99,7 @@ export const DATABASE_PROFILE_FORM_ADAPTER_OPTIONS: DatabaseProfileFormAdapterOp
   value,
   label: theme.badgeLabel,
   disabled: !(DATABASE_PROFILE_FORM_SUPPORTED_ADAPTER_IDS as readonly string[]).includes(value),
+  icon: theme.dbmsIcon,
 }));
 
 export function isDatabaseProfileThemeAccent(value: string): value is DatabaseProfileThemeAccent {
@@ -120,5 +129,6 @@ export function resolveDatabaseProfileTheme(
     accent: override?.accent ?? base.accent,
     icon: override?.icon ?? base.icon,
     badgeLabel: base.badgeLabel,
+    dbmsIcon: base.dbmsIcon,
   };
 }

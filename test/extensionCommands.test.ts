@@ -3,11 +3,64 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MockAiProvider } from "../src/ai/mockAiProvider";
-import { createCommandHandlers, ensureMetadataIndexed, resolveMetadataStorageDirectory } from "../src/extension";
+import {
+  createCommandHandlers,
+  ensureMetadataIndexed,
+  resolveMetadataStorageDirectory,
+  testDatabaseProfileConnection,
+} from "../src/extension";
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 
 describe("createCommandHandlers", () => {
+  it("tests a submitted database profile without saving it", async () => {
+    const calls: unknown[] = [];
+    const result = await testDatabaseProfileConnection(
+      {
+        name: "Local Oracle",
+        adapterId: "oracle",
+        host: "localhost",
+        port: 1521,
+        database: "XEPDB1",
+        username: "app",
+        password: "secret",
+      },
+      {
+        get(adapterId: string) {
+          return adapterId === "oracle"
+            ? {
+                id: "oracle",
+                displayName: "Oracle",
+                async testConnection(profile: unknown, password: string) {
+                  calls.push({ profile, password });
+                  return { ok: true, message: "Connection successful" };
+                },
+                async introspect() {
+                  throw new Error("not used");
+                },
+              }
+            : undefined;
+        },
+      },
+    );
+
+    expect(result).toEqual({ ok: true, message: "Connection successful" });
+    expect(calls).toEqual([
+      {
+        profile: {
+          id: "test:Local Oracle",
+          name: "Local Oracle",
+          adapterId: "oracle",
+          host: "localhost",
+          port: 1521,
+          database: "XEPDB1",
+          username: "app",
+        },
+        password: "secret",
+      },
+    ]);
+  });
+
   it("auto-indexes when workspace metadata has not been created yet", async () => {
     let indexed = false;
 

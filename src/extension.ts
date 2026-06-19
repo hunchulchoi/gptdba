@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { AiProvider } from "./ai/aiProvider";
 import { MockAiProvider } from "./ai/mockAiProvider";
 import { ErdService } from "./services/erdService";
-import { DatabaseIndexingService, DatabaseIndexResult } from "./services/databaseIndexingService";
+import { DatabaseIndexingService, DatabaseIndexResult, DbAdapterRegistry } from "./services/databaseIndexingService";
 import { ImpactAnalysisService } from "./services/impactAnalysisService";
 import { SearchService } from "./services/searchService";
 import { createDatabaseStatusPresentationModel } from "./core/databaseStatusPresentationModel";
@@ -20,6 +20,7 @@ import { TextToSqlService } from "./services/textToSqlService";
 import { DbAdapter } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
+import { ConnectionProfile, ConnectionTestResult } from "./domain/types";
 import { JsonMetadataStore } from "./store/jsonMetadataStore";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
 import { MetadataStore } from "./store/metadataStore";
@@ -55,9 +56,10 @@ export function activate(context: vscode.ExtensionContext): void {
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
   const handlers = createCommandHandlers(store, new MockAiProvider());
   const erdService = new ErdService(store);
+  const adapterRegistry = new AdapterRegistry([new PostgresAdapter(), new OracleAdapter()]);
   const indexingService = new DatabaseIndexingService(
     profiles,
-    new AdapterRegistry([new PostgresAdapter(), new OracleAdapter()]),
+    adapterRegistry,
     store,
     overlayStore,
   );
@@ -77,7 +79,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(statusBar);
   context.subscriptions.push(
     vscodeApi.commands.registerCommand("gptdba.addDatabaseProfile", async () => {
-      const profile = await promptForDatabaseProfile(vscodeApi);
+      const profile = await promptForDatabaseProfile(vscodeApi, adapterRegistry);
       if (!profile) {
         return;
       }
@@ -380,7 +382,10 @@ function isMissingMetadataError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
-async function promptForDatabaseProfile(vscodeApi: typeof vscode): Promise<DatabaseProfileInput | undefined> {
+async function promptForDatabaseProfile(
+  vscodeApi: typeof vscode,
+  adapters: DbAdapterRegistry,
+): Promise<DatabaseProfileInput | undefined> {
   return await new Promise<DatabaseProfileInput | undefined>((resolve) => {
     const panel = vscodeApi.window.createWebviewPanel(
       "gptdba.databaseProfileForm",
@@ -409,12 +414,25 @@ async function promptForDatabaseProfile(vscodeApi: typeof vscode): Promise<Datab
         return;
       }
 
-      if (message.type !== "submit" || !message.profile || typeof message.profile !== "object") {
+      if (!message.profile || typeof message.profile !== "object") {
         return;
       }
 
       try {
-        finish(parseDatabaseProfileFormSubmission(message.profile as Parameters<typeof parseDatabaseProfileFormSubmission>[0]));
+        const profile = parseDatabaseProfileFormSubmission(message.profile as Parameters<typeof parseDatabaseProfileFormSubmission>[0]);
+        if (message.type === "testConnection") {
+          void testDatabaseProfileConnection(profile, adapters).then((result) => {
+            if (result.ok) {
+              return vscodeApi.window.showInformationMessage(result.message);
+            }
+            return vscodeApi.window.showWarningMessage(result.message);
+          });
+          return;
+        }
+
+        if (message.type === "submit") {
+          finish(profile);
+        }
       } catch (error) {
         void vscodeApi.window.showErrorMessage(messageFromError(error));
       }
@@ -423,6 +441,31 @@ async function promptForDatabaseProfile(vscodeApi: typeof vscode): Promise<Datab
       finish(undefined);
     });
   });
+}
+
+export async function testDatabaseProfileConnection(
+  input: DatabaseProfileInput,
+  adapters: DbAdapterRegistry,
+): Promise<ConnectionTestResult> {
+  const adapter = adapters.get(input.adapterId);
+  if (!adapter) {
+    return {
+      ok: false,
+      message: `No adapter is registered for ${input.adapterId}.`,
+    };
+  }
+
+  const profile: ConnectionProfile = {
+    id: `test:${input.name}`,
+    name: input.name,
+    adapterId: input.adapterId,
+    host: input.host,
+    port: input.port,
+    database: input.database,
+    username: input.username,
+  };
+
+  return await adapter.testConnection(profile, input.password);
 }
 
 async function promptForTableMetadata(

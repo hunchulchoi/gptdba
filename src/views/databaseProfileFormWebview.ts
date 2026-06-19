@@ -357,6 +357,7 @@ export function renderDatabaseProfileFormHtml(
             </div>
           </section>
           <div class="actions">
+            <button type="button" class="secondary" id="test-connection-button">${escapeHtml(viewModel.actions.testConnection)}</button>
             <button type="button" class="secondary" id="cancel-button">${escapeHtml(viewModel.actions.cancel)}</button>
             <button type="submit">${escapeHtml(viewModel.actions.submit)}</button>
           </div>
@@ -367,6 +368,7 @@ export function renderDatabaseProfileFormHtml(
       const vscode = acquireVsCodeApi();
       const form = document.getElementById("profile-form");
       const cancelButton = document.getElementById("cancel-button");
+      const testConnectionButton = document.getElementById("test-connection-button");
       const advancedToggle = document.querySelector('[data-role="advanced-toggle"]');
       const advancedPanel = document.querySelector('[data-role="advanced-panel"]');
       const requiredFieldNames = ["name", "adapterId", "host", "port", "database", "username"];
@@ -480,6 +482,21 @@ export function renderDatabaseProfileFormHtml(
         return !hasError;
       }
 
+      function readProfilePayload() {
+        const data = new FormData(form);
+        return {
+          name: String(data.get("name") ?? ""),
+          adapterId: String(data.get("adapterId") ?? ""),
+          host: String(data.get("host") ?? ""),
+          port: String(data.get("port") ?? ""),
+          database: String(data.get("database") ?? ""),
+          username: String(data.get("username") ?? ""),
+          password: String(data.get("password") ?? ""),
+          themeAccent: String(data.get("themeAccent") ?? ""),
+          themeIcon: String(data.get("themeIcon") ?? ""),
+        };
+      }
+
       for (const name of requiredFieldNames) {
         const field = form.elements.namedItem(name);
         if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
@@ -509,20 +526,20 @@ export function renderDatabaseProfileFormHtml(
           return;
         }
 
-        const data = new FormData(form);
         vscode.postMessage({
           type: "submit",
-          profile: {
-            name: String(data.get("name") ?? ""),
-            adapterId: String(data.get("adapterId") ?? ""),
-            host: String(data.get("host") ?? ""),
-            port: String(data.get("port") ?? ""),
-            database: String(data.get("database") ?? ""),
-            username: String(data.get("username") ?? ""),
-            password: String(data.get("password") ?? ""),
-            themeAccent: String(data.get("themeAccent") ?? ""),
-            themeIcon: String(data.get("themeIcon") ?? ""),
-          },
+          profile: readProfilePayload(),
+        });
+      });
+
+      testConnectionButton.addEventListener("click", () => {
+        if (!validateForm()) {
+          return;
+        }
+
+        vscode.postMessage({
+          type: "testConnection",
+          profile: readProfilePayload(),
         });
       });
 
@@ -608,7 +625,7 @@ function renderSelectField(options: {
   name: string;
   label: string;
   value: string;
-  options: Array<{ value: string; label: string; disabled?: boolean }>;
+  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string }>;
   requiredMessage?: string;
 }): string {
   const selectAttributes = [`name="${escapeAttribute(options.name)}"`];
@@ -628,7 +645,11 @@ function renderSelectField(options: {
               if (option.disabled) {
                 attributes.push("disabled");
               }
-              return `<option ${attributes.join(" ")}>${escapeHtml(option.label)}</option>`;
+              if (option.icon) {
+                attributes.push(`data-dbms-icon="${escapeAttribute(option.icon)}"`);
+              }
+              const label = option.icon ? `${option.icon} ${option.label}` : option.label;
+              return `<option ${attributes.join(" ")}>${escapeHtml(label)}</option>`;
             })
             .join("")}
         </select>

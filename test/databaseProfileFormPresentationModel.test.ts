@@ -26,12 +26,14 @@ describe("databaseProfileFormPresentationModel", () => {
     expect(model.fields.adapterId.label).toBe("Database type");
     expect(model.fields.adapterId.value).toBe("postgres");
     expect(model.fields.adapterId.options).toEqual([
-      { value: "postgres", label: "PostgreSQL", disabled: false },
-      { value: "oracle", label: "Oracle", disabled: false },
-      { value: "mysql", label: "MySQL", disabled: true },
-      { value: "mariadb", label: "MariaDB", disabled: true },
-      { value: "sqlite", label: "SQLite", disabled: true },
+      { value: "postgres", label: "PostgreSQL", disabled: false, icon: "Pg" },
+      { value: "oracle", label: "Oracle", disabled: false, icon: "Ora" },
+      { value: "mysql", label: "MySQL", disabled: true, icon: "My" },
+      { value: "mariadb", label: "MariaDB", disabled: true, icon: "Ma" },
+      { value: "sqlite", label: "SQLite", disabled: true, icon: "Sq" },
     ]);
+    expect(model.fields.adapterId.options[0]?.icon).toBe("Pg");
+    expect(model.fields.adapterId.options[1]?.icon).toBe("Ora");
     expect(model.fields.host.value).toBe("db.internal");
     expect(model.fields.port.value).toBe("5432");
     expect(model.advanced.title).toBe("Advanced settings");
@@ -49,6 +51,7 @@ describe("databaseProfileFormPresentationModel", () => {
       "cube",
     ]);
     expect(model.actions.submit).toBe("Save");
+    expect(model.actions.testConnection).toBe("Test Connection");
     expect(model.actions.cancel).toBe("Cancel");
   });
 

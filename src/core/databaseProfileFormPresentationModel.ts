@@ -24,6 +24,7 @@ export interface DatabaseProfileFormSelectOption {
   value: string;
   label: string;
   disabled: boolean;
+  icon?: string;
 }
 
 export interface DatabaseProfileFormSelectFieldModel {
@@ -65,6 +66,7 @@ export interface DatabaseProfileFormPresentationModel {
   };
   actions: {
     submit: string;
+    testConnection: string;
     cancel: string;
   };
 }
@@ -142,6 +144,7 @@ export function createDatabaseProfileFormPresentationModel(
     },
     actions: {
       submit: "Save",
+      testConnection: "Test Connection",
       cancel: "Cancel",
     },
   };
