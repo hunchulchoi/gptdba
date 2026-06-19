@@ -44,14 +44,20 @@ describe("renderTableDetailsWebviewHtml", () => {
 
     expect(html).toContain("<title>GPTDBA Table: orders</title>");
     expect(html).toContain("Order &lt;header&gt;");
-    expect(html).toContain('name="table-comment"');
+    expect(html).toContain('name="table-memo"');
     expect(html).toContain("Order header");
+    expect(html).toContain("Used by checkout");
+    expect(html).toContain('option value="active" selected');
     expect(html).toContain('data-column-id="column:orders.customer_id"');
     expect(html).toContain("orders_customer_id_idx");
     expect(html).toContain("orders.customer_id -&gt; customers.id");
     expect(html).toContain("Load statistics");
     expect(html).toContain("statisticsUnavailable");
-    expect(html).toContain("saveTableMetadata");
-    expect(html).toContain("saveColumnMetadata");
+    expect(html).toContain("Save changes");
+    expect(html).toContain("saveTableDetailsMetadata");
+    expect(html).toContain("markDirty");
+    expect(html).toContain(".dirty");
+    expect(html).not.toContain("saveTableMetadata");
+    expect(html).not.toContain("saveColumnMetadata");
   });
 });

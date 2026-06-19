@@ -747,29 +747,31 @@ async function openTableDetailsWebview(
 
   await render();
   panel.webview.onDidReceiveMessage(async (message: TableDetailsWebviewMessage) => {
-    if (message.type === "saveTableMetadata") {
+    if (message.type === "saveTableDetailsMetadata") {
+      const tableMetadata = isRecord(message.table) ? message.table : {};
       await overlayStore.saveTableMetadata(profileId, tableId, {
-        usageStatus: normalizeUsageStatus(message.usageStatus),
-        comment: typeof message.comment === "string" ? message.comment : "",
-        note: typeof message.note === "string" ? message.note : "",
-        tags: typeof message.tagsText === "string" ? parseTags(message.tagsText) : [],
+        usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
+        comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
+        note: "",
+        tags: typeof tableMetadata.tagsText === "string" ? parseTags(tableMetadata.tagsText) : [],
       });
+
+      const columnMetadata = Array.isArray(message.columns) ? message.columns : [];
+      await Promise.all(columnMetadata.map(async (column) => {
+        if (!isRecord(column) || typeof column.columnId !== "string") {
+          return;
+        }
+
+        await overlayStore.saveColumnMetadata(profileId, column.columnId, {
+          comment: typeof column.memo === "string" ? column.memo : "",
+          note: "",
+          personalInfo: column.personalInfo === true,
+          encrypted: column.encrypted === true,
+        });
+      }));
       profilesTreeProvider.refresh();
       await render();
       await vscodeApi.window.showInformationMessage(`Updated metadata for ${table.name}.`);
-      return;
-    }
-
-    if (message.type === "saveColumnMetadata" && typeof message.columnId === "string") {
-      await overlayStore.saveColumnMetadata(profileId, message.columnId, {
-        comment: typeof message.comment === "string" ? message.comment : "",
-        note: typeof message.note === "string" ? message.note : "",
-        personalInfo: message.personalInfo === true,
-        encrypted: message.encrypted === true,
-      });
-      profilesTreeProvider.refresh();
-      await render();
-      await vscodeApi.window.showInformationMessage(`Updated metadata for ${message.columnId}.`);
       return;
     }
 
@@ -836,17 +838,16 @@ async function createTableDetailsModel(
 
 type TableDetailsWebviewMessage = {
   type?: string;
-  usageStatus?: unknown;
-  comment?: unknown;
-  note?: unknown;
-  tagsText?: unknown;
-  columnId?: unknown;
-  personalInfo?: unknown;
-  encrypted?: unknown;
+  table?: unknown;
+  columns?: unknown;
 };
 
 function normalizeUsageStatus(value: unknown): TableMetadataInput["usageStatus"] {
   return value === "active" || value === "inactive" || value === "temporary" ? value : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 async function openErdWebview(

@@ -92,6 +92,11 @@ export function renderTableDetailsWebviewHtml(
       padding: 6px 8px;
     }
 
+    input.dirty, textarea.dirty, select.dirty {
+      border-color: var(--vscode-inputValidation-errorBorder);
+      background: color-mix(in srgb, var(--field), var(--vscode-inputValidation-errorBackground) 35%);
+    }
+
     textarea {
       min-height: 72px;
       resize: vertical;
@@ -141,7 +146,9 @@ export function renderTableDetailsWebviewHtml(
   <main class="page">
     <header>
       <h1>${escapeHtml(model.title)}</h1>
+      <div class="actions"><button type="submit" form="table-details-form">Save changes</button></div>
     </header>
+    <form id="table-details-form">
     <section>
       <h2>Identity</h2>
       <div class="identity">
@@ -150,15 +157,11 @@ export function renderTableDetailsWebviewHtml(
     </section>
     <section>
       <h2>User Metadata</h2>
-      <form id="table-metadata-form">
-        <div class="identity">
-          <label class="kv"><span class="label">Usage</span>${renderUsageSelect(model.tableMetadata.usageStatus)}</label>
-          <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}"></label>
-        </div>
-        <label class="kv"><span class="label">Comment</span><input name="table-comment" value="${escapeHtml(model.tableMetadata.comment)}"></label>
-        <label class="kv"><span class="label">Note</span><textarea name="table-note">${escapeHtml(model.tableMetadata.note)}</textarea></label>
-        <div class="actions"><button type="submit">Save table metadata</button></div>
-      </form>
+      <div class="identity">
+        <label class="kv"><span class="label">Usage</span>${renderUsageSelect(model.tableMetadata.usageStatus)}</label>
+        <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}"></label>
+      </div>
+      <label class="kv"><span class="label">Memo</span><textarea name="table-memo" data-original="${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}">${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}</textarea></label>
     </section>
     <section>
       <h2>Columns</h2>
@@ -173,6 +176,8 @@ export function renderTableDetailsWebviewHtml(
       <h2>Indexes</h2>
       ${renderIndexes(model)}
     </section>
+    <div class="actions"><button type="submit">Save changes</button></div>
+    </form>
     <section>
       <h2>Statistics</h2>
       <p class="muted" id="statisticsUnavailable">${escapeHtml(model.statistics.message)}</p>
@@ -181,30 +186,44 @@ export function renderTableDetailsWebviewHtml(
   </main>
   <script>
     const vscode = acquireVsCodeApi();
-    document.getElementById("table-metadata-form").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      vscode.postMessage({
-        type: "saveTableMetadata",
-        usageStatus: form.get("table-usage") || undefined,
-        comment: form.get("table-comment") || "",
-        note: form.get("table-note") || "",
-        tagsText: form.get("table-tags") || ""
-      });
+    const detailsForm = document.getElementById("table-details-form");
+
+    function currentValue(input) {
+      if (input.type === "checkbox") {
+        return String(input.checked);
+      }
+      return input.value;
+    }
+
+    function markDirty(input) {
+      input.classList.toggle("dirty", currentValue(input) !== input.dataset.original);
+    }
+
+    detailsForm.querySelectorAll("input, textarea, select").forEach((input) => {
+      if (input.dataset.original === undefined) {
+        input.dataset.original = currentValue(input);
+      }
+      markDirty(input);
+      input.addEventListener("input", () => markDirty(input));
+      input.addEventListener("change", () => markDirty(input));
     });
 
-    document.querySelectorAll("[data-column-id]").forEach((form) => {
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        vscode.postMessage({
-          type: "saveColumnMetadata",
-          columnId: event.currentTarget.getAttribute("data-column-id"),
-          comment: data.get("column-comment") || "",
-          note: data.get("column-note") || "",
-          personalInfo: data.get("column-personal-info") === "on",
-          encrypted: data.get("column-encrypted") === "on"
-        });
+    detailsForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = new FormData(detailsForm);
+      vscode.postMessage({
+        type: "saveTableDetailsMetadata",
+        table: {
+          usageStatus: form.get("table-usage") || undefined,
+          memo: form.get("table-memo") || "",
+          tagsText: form.get("table-tags") || ""
+        },
+        columns: Array.from(detailsForm.querySelectorAll("[data-column-id]")).map((row) => ({
+          columnId: row.getAttribute("data-column-id"),
+          memo: row.querySelector('[name="column-memo"]').value || "",
+          personalInfo: row.querySelector('[name="column-personal-info"]').checked,
+          encrypted: row.querySelector('[name="column-encrypted"]').checked
+        }))
       });
     });
 
@@ -227,7 +246,7 @@ function renderUsageSelect(value: string): string {
     ["inactive", "미사용"],
     ["temporary", "임시"],
   ];
-  return `<select name="table-usage">${options.map(([optionValue, label]) =>
+  return `<select name="table-usage" data-original="${escapeHtml(value)}">${options.map(([optionValue, label]) =>
     `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("")}</select>`;
 }
@@ -249,14 +268,10 @@ function renderColumns(model: TableDetailsPresentationModel): string {
         <td>${escapeHtml(column.nullableText)}</td>
         <td>${escapeHtml(column.keyRole)}</td>
         <td>${escapeHtml(column.comment)}</td>
-        <td>
-          <form data-column-id="${escapeHtml(column.id)}">
-            <input name="column-comment" value="${escapeHtml(column.userComment)}" aria-label="${escapeHtml(column.name)} comment">
-            <textarea name="column-note" aria-label="${escapeHtml(column.name)} note">${escapeHtml(column.userNote)}</textarea>
-            <label><input type="checkbox" name="column-personal-info"${column.personalInfo ? " checked" : ""}> Personal info</label>
-            <label><input type="checkbox" name="column-encrypted"${column.encrypted ? " checked" : ""}> Encrypted</label>
-            <button type="submit">Save</button>
-          </form>
+        <td data-column-id="${escapeHtml(column.id)}">
+          <textarea name="column-memo" data-original="${escapeHtml(formatMemo(column.userComment, column.userNote))}" aria-label="${escapeHtml(column.name)} memo">${escapeHtml(formatMemo(column.userComment, column.userNote))}</textarea>
+          <label><input type="checkbox" name="column-personal-info" data-original="${column.personalInfo ? "true" : "false"}"${column.personalInfo ? " checked" : ""}> Personal info</label>
+          <label><input type="checkbox" name="column-encrypted" data-original="${column.encrypted ? "true" : "false"}"${column.encrypted ? " checked" : ""}> Encrypted</label>
         </td>
       </tr>`).join("\n")}
     </tbody>
@@ -295,4 +310,8 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function formatMemo(comment: string, note: string): string {
+  return [comment, note].filter(Boolean).join("\n");
 }
