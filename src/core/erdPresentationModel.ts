@@ -1,5 +1,5 @@
 import { ColumnMetadata, ErdGraph, ForeignKeyMetadata, TableMetadata } from "../domain/types";
-import { SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote } from "../domain/semanticOverlay";
+import { ColumnMetadataOverlay, SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote } from "../domain/semanticOverlay";
 
 interface Point {
   x: number;
@@ -12,6 +12,7 @@ export interface ErdPresentationNode {
   y: number;
   center: boolean;
   columns: ColumnMetadata[];
+  columnMetadata: ColumnMetadataOverlay[];
   note?: TableNote;
   metadata?: TableMetadataOverlay;
 }
@@ -68,7 +69,8 @@ export function createErdPresentationModel(
   const centerTableId = centerTable?.id ?? graph.centerTableId;
   const notesByTableId = new Map((options.overlay?.tableNotes ?? []).map((note) => [note.tableId, note]));
   const metadataByTableId = new Map((options.overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
-  const layout = layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId);
+  const columnMetadataById = new Map((options.overlay?.columnMetadata ?? []).map((metadata) => [metadata.columnId, metadata]));
+  const layout = layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId, columnMetadataById);
   const positioned = layout.tables;
   const byId = new Map(positioned.map((item) => [item.table.id, item]));
 
@@ -86,6 +88,7 @@ export function createErdPresentationModel(
       y: item.point.y,
       center: item.center,
       columns: item.columns,
+      columnMetadata: item.columnMetadata,
       note: item.note,
       metadata: item.metadata,
     })),
@@ -143,6 +146,7 @@ interface PositionedTable {
   point: Point;
   center: boolean;
   columns: ColumnMetadata[];
+  columnMetadata: ColumnMetadataOverlay[];
   note?: TableNote;
   metadata?: TableMetadataOverlay;
 }
@@ -158,6 +162,7 @@ function layoutTables(
   columnsByTableId: Record<string, ColumnMetadata[]>,
   notesByTableId: Map<string, TableNote>,
   metadataByTableId: Map<string, TableMetadataOverlay>,
+  columnMetadataById: Map<string, ColumnMetadataOverlay>,
 ): ErdLayout {
   const centerTable = graph.nodes.find((table) => table.id === graph.centerTableId) ?? graph.nodes[0];
   if (!centerTable) {
@@ -191,6 +196,10 @@ function layoutTables(
           y: startY + row * (NODE_HEIGHT + GRID_GAP_Y),
         },
         columns: columnsByTableId[table.id] ?? [],
+        columnMetadata: (columnsByTableId[table.id] ?? []).flatMap((column) => {
+          const metadata = columnMetadataById.get(column.id);
+          return metadata ? [metadata] : [];
+        }),
         note: notesByTableId.get(table.id) ?? tableMetadataToNote(metadataByTableId.get(table.id)),
         metadata: metadataByTableId.get(table.id),
       };

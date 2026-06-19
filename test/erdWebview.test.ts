@@ -66,7 +66,15 @@ describe("renderErdWebviewHtml", () => {
             updatedAt: "2026-06-19T00:00:00.000Z",
           },
         ],
-        columnMetadata: [],
+        columnMetadata: [
+          {
+            columnId: "column:orders.total_amount",
+            comment: "Sensitive billing amount",
+            personalInfo: true,
+            encrypted: true,
+            updatedAt: "2026-06-19T00:00:00.000Z",
+          },
+        ],
         virtualForeignKeys: [],
       },
       columnsByTableId: {
@@ -109,6 +117,8 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("integer");
     expect(html).toContain("total_amount");
     expect(html).toContain("numeric");
+    expect(html).toContain("PII");
+    expect(html).toContain("encrypted");
     expect(html).toContain("Order header used by finance ...");
     expect(html).toContain("미사용");
     expect(html).toContain("Legacy order table");

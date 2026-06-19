@@ -32,6 +32,8 @@ export interface TableMetadataInput {
 export interface ColumnMetadataInput {
   comment?: string;
   note?: string;
+  personalInfo?: boolean;
+  encrypted?: boolean;
 }
 
 export interface TableMetadataOverlay extends TableMetadataInput {

@@ -71,6 +71,8 @@ describe("JsonSemanticOverlayStore", () => {
     await store.saveColumnMetadata("profile-1", "column:orders.total_amount", {
       comment: "Gross order amount",
       note: "Includes tax",
+      personalInfo: true,
+      encrypted: false,
     });
 
     const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
@@ -90,6 +92,8 @@ describe("JsonSemanticOverlayStore", () => {
         columnId: "column:orders.total_amount",
         comment: "Gross order amount",
         note: "Includes tax",
+        personalInfo: true,
+        encrypted: false,
       }),
     ]);
 
@@ -106,6 +110,8 @@ describe("JsonSemanticOverlayStore", () => {
       expect.objectContaining({
         columnId: "column:orders.total_amount",
         comment: "Gross order amount",
+        personalInfo: true,
+        encrypted: false,
       }),
     ]);
   });

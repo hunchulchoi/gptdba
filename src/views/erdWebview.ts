@@ -1,5 +1,12 @@
 import { ColumnMetadata, ErdGraph, TableMetadata } from "../domain/types";
-import { SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote, TableUsageStatus } from "../domain/semanticOverlay";
+import {
+  ColumnMetadataOverlay,
+  SemanticOverlay,
+  SemanticRelation,
+  TableMetadataOverlay,
+  TableNote,
+  TableUsageStatus,
+} from "../domain/semanticOverlay";
 import {
   createErdPresentationModel,
   ErdPresentationModel,
@@ -16,6 +23,7 @@ interface PositionedTable {
   point: Point;
   center: boolean;
   columns: ColumnMetadata[];
+  columnMetadata: ColumnMetadataOverlay[];
   note?: TableNote;
   metadata?: TableMetadataOverlay;
 }
@@ -201,6 +209,11 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       fill: var(--muted);
     }
 
+    .column-badge {
+      fill: var(--accent);
+      font-size: 10px;
+    }
+
     .node.center .column-type {
       fill: var(--node-active-text);
       opacity: 0.78;
@@ -344,25 +357,28 @@ function renderNode(positioned: ErdPresentationNode): string {
     <rect width="${NODE_WIDTH}" height="${NODE_HEIGHT}" />
     <text x="14" y="28" font-weight="600">${escapeHtml(table.name)}</text>
     <text class="node-kind" x="14" y="52">${escapeHtml(formatKindAndUsage(table.kind, positioned.metadata?.usageStatus))}</text>
-    ${renderColumns(columns)}
+    ${renderColumns(columns, positioned.columnMetadata)}
     ${renderTags(positioned.metadata)}
     ${renderMetadata(positioned.metadata)}
     ${renderNote(positioned.note)}
   </g>`;
 }
 
-function renderColumns(columns: ColumnMetadata[]): string {
+function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadataOverlay[]): string {
   if (columns.length === 0) {
     return `<text class="columns column-type" x="14" y="78">No indexed columns</text>`;
   }
 
+  const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const visibleColumns = columns.slice(0, MAX_COLUMNS_PER_NODE);
   const rows = visibleColumns
     .map((column, index) => {
       const y = 76 + index * 15;
+      const badges = formatColumnBadges(metadataByColumnId.get(column.id));
       return `<text class="columns" x="14" y="${y}">
         <tspan>${escapeHtml(column.name)}</tspan>
         <tspan class="column-type"> ${escapeHtml(column.dataType)}${column.nullable ? "" : " not null"}</tspan>
+        ${badges ? `<tspan class="column-badge"> ${escapeHtml(badges)}</tspan>` : ""}
       </text>`;
     })
     .join("\n");
@@ -373,6 +389,17 @@ function renderColumns(columns: ColumnMetadata[]): string {
 
   return `${rows}
     <text class="columns column-type" x="14" y="${76 + MAX_COLUMNS_PER_NODE * 15}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+}
+
+function formatColumnBadges(metadata?: ColumnMetadataOverlay): string {
+  if (!metadata) {
+    return "";
+  }
+
+  return [
+    metadata.personalInfo ? "PII" : undefined,
+    metadata.encrypted ? "encrypted" : undefined,
+  ].filter(Boolean).join(" ");
 }
 
 function renderNote(note?: TableNote): string {

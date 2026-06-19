@@ -472,7 +472,34 @@ async function promptForColumnMetadata(
     return undefined;
   }
 
-  return { comment, note };
+  const personalInfo = await vscodeApi.window.showQuickPick(
+    [
+      { label: "개인정보 아님", value: false },
+      { label: "개인정보", value: true },
+    ],
+    { placeHolder: `Is ${label} personal information?` },
+  );
+  if (!personalInfo) {
+    return undefined;
+  }
+
+  const encrypted = await vscodeApi.window.showQuickPick(
+    [
+      { label: "암호화 안됨", value: false },
+      { label: "암호화됨", value: true },
+    ],
+    { placeHolder: `Is ${label} encrypted?` },
+  );
+  if (!encrypted) {
+    return undefined;
+  }
+
+  return {
+    comment,
+    note,
+    personalInfo: personalInfo.value,
+    encrypted: encrypted.value,
+  };
 }
 
 async function chooseDatabaseProfile(
