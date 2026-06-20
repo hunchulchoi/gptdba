@@ -103,7 +103,7 @@ export class DatabaseIndexingService {
 }
 
 function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
-  const tableKinds = ["table", "view", "routine", "package", "sequence"] as const;
+  const tableKinds = ["table", "view", "procedure", "function", "package", "sequence"] as const;
   const objectParts = tableKinds
     .map((kind) => {
       const count = metadata.tables.filter((table) => table.kind === kind).length;

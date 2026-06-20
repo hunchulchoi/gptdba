@@ -268,11 +268,18 @@ describe("DatabaseProfilesTreeDataProvider", () => {
           searchText: "public order summary",
         },
         {
-          id: "routine:public.refresh_orders",
+          id: "procedure:public.refresh_orders",
           schemaId: "schema:public",
           name: "refresh_orders",
-          kind: "routine",
+          kind: "procedure",
           searchText: "public refresh orders",
+        },
+        {
+          id: "function:public.order_total",
+          schemaId: "schema:public",
+          name: "order_total",
+          kind: "function",
+          searchText: "public order total",
         },
         {
           id: "package:public.order_pkg",
@@ -395,11 +402,18 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         contextValue: "databaseViewsGroup",
       }),
       expect.objectContaining({
-        id: `objectGroup:${profile.id}:schema:public:routine`,
-        label: "Routines",
+        id: `objectGroup:${profile.id}:schema:public:procedure`,
+        label: "Procedures",
         description: "(1)",
         iconPath: { id: "symbol-method" },
-        contextValue: "databaseRoutinesGroup",
+        contextValue: "databaseProceduresGroup",
+      }),
+      expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:function`,
+        label: "Functions",
+        description: "(1)",
+        iconPath: { id: "symbol-function" },
+        contextValue: "databaseFunctionsGroup",
       }),
       expect.objectContaining({
         id: `objectGroup:${profile.id}:schema:public:package`,

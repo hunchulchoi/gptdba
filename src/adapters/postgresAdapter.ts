@@ -304,7 +304,8 @@ export function normalizePostgresMetadataRows(
       schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.schema_name });
     }
 
-    const kind = row.object_type === "SEQUENCE" ? "sequence" : "routine";
+    const kind =
+      row.object_type === "SEQUENCE" ? "sequence" : row.object_type === "PROCEDURE" ? "procedure" : "function";
     const id = schemaObjectMetadataId(kind, row.schema_name, row.object_name);
     if (!tableMap.has(id)) {
       tableMap.set(id, {
@@ -493,7 +494,11 @@ function tableMetadataId(schemaName: string, tableName: string): string {
     : `table:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(tableName)}`;
 }
 
-function schemaObjectMetadataId(kind: "routine" | "sequence", schemaName: string, objectName: string): string {
+function schemaObjectMetadataId(
+  kind: "procedure" | "function" | "sequence",
+  schemaName: string,
+  objectName: string,
+): string {
   return `${kind}:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(objectName)}`;
 }
 

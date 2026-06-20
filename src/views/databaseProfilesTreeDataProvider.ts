@@ -43,7 +43,8 @@ const DEFAULT_COMMAND_IDS: DatabaseProfilesTreeCommandIds = {
 const SCHEMA_OBJECT_GROUPS: Array<{ kind: SchemaObjectKind; label: string }> = [
   { kind: "table", label: "Tables" },
   { kind: "view", label: "Views" },
-  { kind: "routine", label: "Routines" },
+  { kind: "procedure", label: "Procedures" },
+  { kind: "function", label: "Functions" },
   { kind: "package", label: "Packages" },
   { kind: "sequence", label: "Sequences" },
 ];
@@ -59,7 +60,8 @@ const TREE_ICONS = {
   schema: "symbol-namespace",
   tablesGroup: "list-tree",
   viewsGroup: "eye",
-  routinesGroup: "symbol-method",
+  proceduresGroup: "symbol-method",
+  functionsGroup: "symbol-function",
   packagesGroup: "package",
   sequencesGroup: "symbol-number",
   table: "table",
@@ -657,8 +659,10 @@ function schemaObjectGroupIconId(kind: SchemaObjectKind): string {
       return TREE_ICONS.tablesGroup;
     case "view":
       return TREE_ICONS.viewsGroup;
-    case "routine":
-      return TREE_ICONS.routinesGroup;
+    case "procedure":
+      return TREE_ICONS.proceduresGroup;
+    case "function":
+      return TREE_ICONS.functionsGroup;
     case "package":
       return TREE_ICONS.packagesGroup;
     case "sequence":
@@ -672,8 +676,10 @@ function schemaObjectGroupContextValue(kind: SchemaObjectKind): string {
       return "databaseTablesGroup";
     case "view":
       return "databaseViewsGroup";
-    case "routine":
-      return "databaseRoutinesGroup";
+    case "procedure":
+      return "databaseProceduresGroup";
+    case "function":
+      return "databaseFunctionsGroup";
     case "package":
       return "databasePackagesGroup";
     case "sequence":

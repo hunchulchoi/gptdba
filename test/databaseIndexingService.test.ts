@@ -146,7 +146,7 @@ describe("DatabaseIndexingService", () => {
       const result = await service.indexActiveDatabase();
 
       expect(result.ok).toBe(true);
-      expect(result.message).toContain("Indexed 1 table, 1 view, 1 routine, 1 package, 1 sequence and 1 column from Primary.");
+      expect(result.message).toContain("Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 sequence and 1 column from Primary.");
       expect(await metadataStore.getTable("table:orders")).toMatchObject({ name: "orders" });
       expect((await profiles.getActiveProfile())?.lastIndexedAt).toBeDefined();
       expect(active.active).toBe(true);
@@ -480,11 +480,18 @@ const sampleMetadata: DatabaseMetadata = {
       searchText: "public order summary",
     },
     {
-      id: "routine:public.refresh_orders",
+      id: "procedure:public.refresh_orders",
       schemaId: "schema:public",
       name: "refresh_orders",
-      kind: "routine",
+      kind: "procedure",
       searchText: "public refresh orders",
+    },
+    {
+      id: "function:public.order_total",
+      schemaId: "schema:public",
+      name: "order_total",
+      kind: "function",
+      searchText: "public order total",
     },
     {
       id: "package:public.order_pkg",

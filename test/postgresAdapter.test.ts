@@ -114,7 +114,8 @@ describe("normalizePostgresMetadataRows", () => {
       [],
       [],
       [
-        { schema_name: "public", object_name: "refresh_orders", object_type: "FUNCTION" },
+        { schema_name: "public", object_name: "refresh_orders", object_type: "PROCEDURE" },
+        { schema_name: "public", object_name: "order_total", object_type: "FUNCTION" },
         { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
       ],
     );
@@ -122,11 +123,18 @@ describe("normalizePostgresMetadataRows", () => {
     expect(metadataWithObjects.tables).toEqual([
       ...metadata.tables,
       {
-        id: "routine:public.refresh_orders",
+        id: "procedure:public.refresh_orders",
         schemaId: "schema:public",
         name: "refresh_orders",
-        kind: "routine",
+        kind: "procedure",
         searchText: "public refresh_orders",
+      },
+      {
+        id: "function:public.order_total",
+        schemaId: "schema:public",
+        name: "order_total",
+        kind: "function",
+        searchText: "public order_total",
       },
       {
         id: "sequence:public.order_seq",

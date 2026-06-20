@@ -62,10 +62,10 @@ describe("normalizeOracleMetadataRows", () => {
         comment: "Customer master",
       },
       {
-        id: "routine:APP.REFRESH_ORDERS",
+        id: "procedure:APP.REFRESH_ORDERS",
         schemaId: "schema:APP",
         name: "REFRESH_ORDERS",
-        kind: "routine",
+        kind: "procedure",
         searchText: "APP REFRESH_ORDERS",
       },
       {

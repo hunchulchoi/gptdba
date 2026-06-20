@@ -45,7 +45,7 @@ export interface TableMetadata {
   id: string;
   schemaId: string;
   name: string;
-  kind: "table" | "view" | "routine" | "package" | "sequence";
+  kind: "table" | "view" | "procedure" | "function" | "package" | "sequence";
   searchText: string;
   rowCount?: number;
   comment?: string;

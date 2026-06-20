@@ -353,14 +353,19 @@ export function normalizeOracleMetadataRows(
   };
 }
 
-function oracleSchemaObjectKind(objectType: OracleSchemaObjectRow["object_type"]): "routine" | "package" | "sequence" {
+function oracleSchemaObjectKind(
+  objectType: OracleSchemaObjectRow["object_type"],
+): "procedure" | "function" | "package" | "sequence" {
+  if (objectType === "PROCEDURE") {
+    return "procedure";
+  }
+  if (objectType === "FUNCTION") {
+    return "function";
+  }
   if (objectType === "PACKAGE") {
     return "package";
   }
-  if (objectType === "SEQUENCE") {
-    return "sequence";
-  }
-  return "routine";
+  return "sequence";
 }
 
 function normalizeOraclePrimaryKeys(rows: OraclePrimaryKeyRow[]): DatabaseMetadata["primaryKeys"] {
@@ -538,7 +543,11 @@ function tableMetadataId(owner: string, tableName: string): string {
   return `table:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(tableName)}`;
 }
 
-function schemaObjectMetadataId(kind: "routine" | "package" | "sequence", owner: string, objectName: string): string {
+function schemaObjectMetadataId(
+  kind: "procedure" | "function" | "package" | "sequence",
+  owner: string,
+  objectName: string,
+): string {
   return `${kind}:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(objectName)}`;
 }
 
