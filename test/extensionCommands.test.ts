@@ -6,6 +6,8 @@ import { MockAiProvider } from "../src/ai/mockAiProvider";
 import {
   createCommandHandlers,
   ensureMetadataIndexed,
+  loadTreeFilterState,
+  persistTreeFilterState,
   resolveMetadataStorageDirectory,
   showTableSearchQuickPick,
   testDatabaseProfileConnection,
@@ -15,6 +17,32 @@ import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 import { SemanticOverlay } from "../src/domain/semanticOverlay";
 
 describe("createCommandHandlers", () => {
+  it("loads and persists database tree filter state including favorites", async () => {
+    const values = new Map<string, unknown>([
+      ["gptdba.databaseProfiles.treeFilters", { hideUnusedTables: true, showFavoriteTablesOnly: true }],
+    ]);
+    const state = {
+      get<T>(key: string): T | undefined {
+        return values.get(key) as T | undefined;
+      },
+      update<T>(key: string, value: T): void {
+        values.set(key, value);
+      },
+    };
+
+    await expect(loadTreeFilterState(state)).resolves.toEqual({
+      hideUnusedTables: true,
+      showFavoriteTablesOnly: true,
+    });
+
+    await persistTreeFilterState(state, { hideUnusedTables: false, showFavoriteTablesOnly: true });
+
+    expect(values.get("gptdba.databaseProfiles.treeFilters")).toEqual({
+      hideUnusedTables: false,
+      showFavoriteTablesOnly: true,
+    });
+  });
+
   it("tests a submitted database profile without saving it", async () => {
     const calls: unknown[] = [];
     const result = await testDatabaseProfileConnection(

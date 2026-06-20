@@ -30,6 +30,7 @@ import {
   DatabaseProfileSummary,
   IndexExclusionRules,
   DatabaseProfileInput,
+  KeyValueStore,
 } from "./profiles/databaseProfiles";
 import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
@@ -61,6 +62,12 @@ const TREE_ICON_FILES: Record<string, string> = {
   "table-inactive": "media/table-inactive.svg",
   "table-temporary": "media/table-temporary.svg",
 };
+const TREE_FILTER_STATE_KEY = "gptdba.databaseProfiles.treeFilters";
+
+export interface TreeFilterState {
+  hideUnusedTables: boolean;
+  showFavoriteTablesOnly: boolean;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
@@ -173,19 +180,19 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscodeApi.window.showWarningMessage(result.message);
     }),
     vscodeApi.commands.registerCommand("gptdba.hideUnusedTables", async () => {
-      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, true);
+      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, true, context.globalState);
       await vscodeApi.window.showInformationMessage("Unused tables hidden.");
     }),
     vscodeApi.commands.registerCommand("gptdba.showUnusedTables", async () => {
-      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, false);
+      await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, false, context.globalState);
       await vscodeApi.window.showInformationMessage("Unused tables shown.");
     }),
     vscodeApi.commands.registerCommand("gptdba.showFavoriteTables", async () => {
-      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, true);
+      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, true, context.globalState);
       await vscodeApi.window.showInformationMessage("Showing favorite tables only.");
     }),
     vscodeApi.commands.registerCommand("gptdba.showAllTables", async () => {
-      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, false);
+      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, false, context.globalState);
       await vscodeApi.window.showInformationMessage("Showing all tables.");
     }),
     vscodeApi.commands.registerCommand("gptdba.copyDatabaseProfileConnection", async (item?: DatabaseProfilesTreeItem) => {
@@ -402,8 +409,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   void refreshDatabaseStatus(statusBar, profiles, store);
-  void vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", false);
-  void vscodeApi.commands.executeCommand("setContext", "gptdba.favoriteTableFilterActive", false);
+  void restoreTreeFilterState(vscodeApi, context.globalState, profilesTreeProvider);
 }
 
 export function resolveMetadataStorageDirectory(
@@ -426,18 +432,59 @@ async function setUnusedTablesFilter(
   vscodeApi: Pick<typeof vscode, "commands">,
   provider: DatabaseProfilesTreeDataProvider,
   hidden: boolean,
+  state?: KeyValueStore,
 ): Promise<void> {
   provider.setUnusedTablesFilter(hidden);
   await vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", hidden);
+  if (state) {
+    await persistTreeFilterState(state, {
+      hideUnusedTables: hidden,
+      showFavoriteTablesOnly: provider.isFavoriteTablesFilterActive(),
+    });
+  }
 }
 
 async function setFavoriteTablesFilter(
   vscodeApi: Pick<typeof vscode, "commands">,
   provider: DatabaseProfilesTreeDataProvider,
   visible: boolean,
+  state?: KeyValueStore,
 ): Promise<void> {
   provider.setFavoriteTablesFilter(visible);
   await vscodeApi.commands.executeCommand("setContext", "gptdba.favoriteTableFilterActive", visible);
+  if (state) {
+    await persistTreeFilterState(state, {
+      hideUnusedTables: provider.isUnusedTablesFilterActive(),
+      showFavoriteTablesOnly: visible,
+    });
+  }
+}
+
+export async function loadTreeFilterState(state: Pick<KeyValueStore, "get">): Promise<TreeFilterState> {
+  const stored = await state.get<Partial<TreeFilterState>>(TREE_FILTER_STATE_KEY);
+  return {
+    hideUnusedTables: stored?.hideUnusedTables === true,
+    showFavoriteTablesOnly: stored?.showFavoriteTablesOnly === true,
+  };
+}
+
+export async function persistTreeFilterState(
+  state: Pick<KeyValueStore, "update">,
+  filters: TreeFilterState,
+): Promise<void> {
+  await state.update(TREE_FILTER_STATE_KEY, filters);
+}
+
+async function restoreTreeFilterState(
+  vscodeApi: Pick<typeof vscode, "commands">,
+  state: KeyValueStore,
+  provider: DatabaseProfilesTreeDataProvider,
+): Promise<void> {
+  const filters = await loadTreeFilterState(state);
+  provider.setUnusedTablesFilter(filters.hideUnusedTables);
+  provider.setFavoriteTablesFilter(filters.showFavoriteTablesOnly);
+  await vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", filters.hideUnusedTables);
+  await vscodeApi.commands.executeCommand("setContext", "gptdba.favoriteTableFilterActive", filters.showFavoriteTablesOnly);
 }
 
 async function setTableFavorite(

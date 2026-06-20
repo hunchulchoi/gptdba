@@ -328,6 +328,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(profileItem?.collapsibleState).toBe(1);
     expect(profileItem).toEqual(
       expect.objectContaining({
+        id: `profile:${profile.id}`,
         label: "Main Postgres",
         description: "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) · Active · Indexed 2026-06-09 07:19:55",
         iconPath: { id: "postgres-active" },
@@ -335,6 +336,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     );
     expect(databaseItems).toEqual([
       expect.objectContaining({
+        id: `catalog:${profile.id}:catalog:shop`,
         label: "shop",
         iconPath: { id: "postgres" },
         contextValue: "databaseCatalog",
@@ -342,6 +344,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     ]);
     expect(schemaItems).toEqual([
       expect.objectContaining({
+        id: `schema:${profile.id}:schema:public`,
         label: "public",
         iconPath: { id: "symbol-namespace" },
         contextValue: "databaseSchema",
@@ -349,6 +352,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     ]);
     expect(schemaGroupItems).toEqual([
       expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:table`,
         label: "Tables",
         description: "(3/4)",
         iconPath: { id: "list-tree" },
@@ -365,6 +369,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     );
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
+        id: `table:${profile.id}:table:orders`,
         description: "주문 헤더 · 1,280",
         tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280",
         iconPath: { id: "star-full", color: "charts.yellow" },
@@ -385,6 +390,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableSectionItemsWithoutIndex.map((item) => item.label)).toEqual(["Columns"]);
     expect(columnItems).toEqual([
       expect.objectContaining({
+        id: `column:${profile.id}:column:orders.id`,
         label: "id",
         columnId: "column:orders.id",
         description: "PK · integer · not null",
@@ -392,6 +398,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({
+        id: `column:${profile.id}:column:orders.customer_id`,
         label: "customer_id",
         columnId: "column:orders.customer_id",
         description: "주문 고객 · FK · integer · not null",
@@ -400,6 +407,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         contextValue: "databaseColumn",
       }),
       expect.objectContaining({
+        id: `column:${profile.id}:column:orders.total_amount`,
         label: "total_amount",
         columnId: "column:orders.total_amount",
         description: "총 주문 금액 · numeric · not null",
@@ -409,6 +417,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     ]);
     expect(indexItems).toEqual([
       expect.objectContaining({
+        id: `index:${profile.id}:idx:orders.customer_id`,
         label: "orders_customer_id_idx",
         description: "customer_id",
         tooltip: "orders_customer_id_idx: index\nColumns: customer_id",

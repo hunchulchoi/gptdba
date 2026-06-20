@@ -65,6 +65,7 @@ const TREE_ICONS = {
 } as const;
 
 export interface DatabaseProfilesTreeItem {
+  id?: string;
   nodeType?:
     | "profile"
     | "catalog"
@@ -200,6 +201,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     if (model.isEmpty) {
       return [
         {
+          id: "databaseProfilesEmptyState",
           label: "No database profiles yet",
           description: "Run GPTDBA: Add Database Profile",
           tooltip: "Create your first global database profile",
@@ -226,6 +228,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const showMetadata = this.shouldShowIndexedMetadata(profile);
     const serverDescription = formatProfileServerDescription(profile, server);
     return {
+      id: `profile:${profile.profileId}`,
       nodeType: "profile",
       profileId: profile.profileId,
       label: profile.label,
@@ -280,6 +283,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
       return [
         {
+          id: `catalog:${profile.profileId}:catalog:${profile.database ?? "Database"}`,
           nodeType: "catalog",
           profileId: profile.profileId,
           adapterId: profile.adapterId,
@@ -415,6 +419,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   private toSchemaTreeItem(profileId: string, schema: SchemaMetadata): DatabaseProfilesTreeItem {
     return {
+      id: `schema:${profileId}:${schema.id}`,
       nodeType: "schema",
       profileId,
       schemaId: schema.id,
@@ -434,6 +439,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     count: number | { used: number; total: number },
   ): DatabaseProfilesTreeItem {
     return {
+      id: `objectGroup:${profileId}:${schemaId}:${objectKind}`,
       nodeType: "objectGroup",
       profileId,
       schemaId,
@@ -453,6 +459,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     metadata?: TableMetadataOverlay,
   ): DatabaseProfilesTreeItem {
     return {
+      id: `table:${profileId}:${table.id}`,
       nodeType: "table",
       profileId,
       schemaId: table.schemaId,
@@ -487,6 +494,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     count: number,
   ): DatabaseProfilesTreeItem {
     return {
+      id: `tableSection:${profileId}:${tableId}:${sectionKind}`,
       nodeType: "tableSection",
       profileId,
       tableId,
@@ -509,6 +517,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   ): DatabaseProfilesTreeItem {
     const keyRole = getColumnKeyRole(column.id, keys);
     return {
+      id: `column:${profileId}:${column.id}`,
       nodeType: "column",
       profileId,
       tableId,
@@ -529,6 +538,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     columnNamesById: Map<string, string> = new Map(),
   ): DatabaseProfilesTreeItem {
     return {
+      id: `index:${profileId}:${index.id}`,
       nodeType: "index",
       profileId,
       tableId,
