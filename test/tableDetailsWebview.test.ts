@@ -52,6 +52,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "id",
           ordinal: 1,
           dataType: "integer",
+          defaultValue: "nextval('orders_id_seq'::regclass)",
           nullableText: "not null",
           keyRole: "PK",
           comment: "Order id",
@@ -65,6 +66,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "customer_id",
           ordinal: 2,
           dataType: "integer",
+          defaultValue: "",
           nullableText: "not null",
           keyRole: "FK",
           comment: "Customer reference",
@@ -78,6 +80,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "total_amount",
           ordinal: 3,
           dataType: "numeric",
+          defaultValue: "0",
           nullableText: "not null",
           keyRole: "",
           comment: "",
@@ -91,6 +94,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "created_at",
           ordinal: 4,
           dataType: "DATE",
+          defaultValue: "sysdate",
           nullableText: "",
           keyRole: "",
           comment: "",
@@ -104,6 +108,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "status",
           ordinal: 5,
           dataType: "CHAR(1)",
+          defaultValue: "'N'",
           nullableText: "",
           keyRole: "",
           comment: "",
@@ -117,6 +122,7 @@ describe("renderTableDetailsWebviewHtml", () => {
           name: "description",
           ordinal: 6,
           dataType: "VARCHAR2(200)",
+          defaultValue: "'<draft>'",
           nullableText: "",
           keyRole: "",
           comment: "",
@@ -181,6 +187,9 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Customer reference");
     expect(html).not.toContain("<th>DB Comment</th>");
     expect(html).toContain("<th>NN</th>");
+    expect(html).toContain("<th>Default</th>");
+    expect(html).toContain("nextval(&#39;orders_id_seq&#39;::regclass)");
+    expect(html).toContain("&lt;draft&gt;");
     expect(html).not.toContain("<th>Null</th>");
     expect(html).toContain('class="not-null-row"');
     expect(html).toContain('class="column-key-icons"');

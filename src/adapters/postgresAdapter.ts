@@ -10,6 +10,7 @@ export interface PostgresMetadataRow {
   ordinal_position: number;
   data_type: string;
   character_maximum_length?: number | string | null;
+  column_default?: string | null;
   is_nullable: "YES" | "NO";
   row_count?: number | string | null;
   table_comment?: string | null;
@@ -89,6 +90,7 @@ export class PostgresAdapter implements DbAdapter {
           c.ordinal_position,
           c.data_type,
           c.character_maximum_length,
+          c.column_default,
           c.is_nullable,
           obj_description(table_class.oid) as table_comment,
           col_description(table_class.oid, c.ordinal_position::int) as column_comment,
@@ -286,12 +288,14 @@ export function normalizePostgresMetadataRows(
 
     const dataType = formatPostgresDataType(row);
     const columnComment = normalizeComment(row.column_comment);
+    const defaultValue = normalizeDefaultValue(row.column_default);
     columns.push({
       id: columnMetadataId(row.table_schema, row.table_name, row.column_name),
       tableId,
       name: row.column_name,
       ordinal: row.ordinal_position,
       dataType,
+      ...(defaultValue === undefined ? {} : { defaultValue }),
       nullable: row.is_nullable === "YES",
       searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
       ...(columnComment === undefined ? {} : { comment: columnComment }),
@@ -395,6 +399,11 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 function normalizeComment(value: string | null | undefined): string | undefined {
   const comment = value?.trim();
   return comment ? comment : undefined;
+}
+
+function normalizeDefaultValue(value: string | null | undefined): string | undefined {
+  const defaultValue = value?.trim();
+  return defaultValue ? defaultValue : undefined;
 }
 
 function normalizeOptionalInteger(value: number | string | null | undefined): number | undefined {

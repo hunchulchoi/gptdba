@@ -13,6 +13,7 @@ describe("normalizeOracleMetadataRows", () => {
           column_name: "ID",
           ordinal_position: 1,
           data_type: "NUMBER",
+          data_default: "APP.ORDER_SEQ.NEXTVAL",
           nullable: "N",
           row_count: 0,
           table_comment: "Customer master",
@@ -27,6 +28,7 @@ describe("normalizeOracleMetadataRows", () => {
           data_type: "VARCHAR2",
           data_length: 320,
           char_length: 320,
+          data_default: "'N/A'",
           nullable: "Y",
           row_count: 0,
           table_comment: "Customer master",
@@ -89,6 +91,7 @@ describe("normalizeOracleMetadataRows", () => {
         tableId: "table:APP.CUSTOMERS",
         dataType: "NUMBER",
         nullable: false,
+        defaultValue: "APP.ORDER_SEQ.NEXTVAL",
         comment: "Customer id",
       }),
       expect.objectContaining({
@@ -96,6 +99,7 @@ describe("normalizeOracleMetadataRows", () => {
         tableId: "table:APP.CUSTOMERS",
         dataType: "VARCHAR2(320)",
         nullable: true,
+        defaultValue: "'N/A'",
         comment: "Email address",
       }),
     ]);

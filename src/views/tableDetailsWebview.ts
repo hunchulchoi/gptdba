@@ -849,13 +849,14 @@ function renderColumns(model: TableDetailsPresentationModel): string {
 
   return `<table class="metadata-table">
     <thead>
-      <tr><th>#</th><th>Name</th><th>Type</th><th>NN</th><th>Key</th><th>User Metadata</th></tr>
+      <tr><th>#</th><th>Name</th><th>Type</th><th>Default</th><th>NN</th><th>Key</th><th>User Metadata</th></tr>
     </thead>
     <tbody>
       ${model.columns.map((column) => `<tr${isNotNullColumn(column) ? ` class="not-null-row"` : ""}>
         <td>${column.ordinal}</td>
         <td class="column-name-cell"><span class="column-name-wrap">${renderColumnKeyIcons(column)}<span>${escapeHtml(column.name)}</span></span>${renderColumnDbComment(column.comment)}</td>
         ${renderColumnTypeCell(column.dataType)}
+        <td>${escapeHtml(column.defaultValue)}</td>
         <td>${escapeHtml(column.nullableText)}</td>
         <td>${escapeHtml(column.keyRole)}</td>
         <td data-column-id="${escapeHtml(column.id)}">

@@ -15,6 +15,7 @@ describe("createTableDetailsPresentationModel", () => {
         ordinal: 4,
         dataType: "text",
         nullable: true,
+        defaultValue: "'new'::text",
         searchText: "optional note",
       },
     ];
@@ -100,11 +101,11 @@ describe("createTableDetailsPresentationModel", () => {
     expect(model.tableMetadata.tagChips.map((chip) => chip.label)).toEqual(["기능:sales", "상태:core"]);
     expect(model.tableMetadata.tagChips[0].hue).not.toBe(model.tableMetadata.tagChips[1].hue);
     expect(model.tableMetadata.tagChips[0].backgroundColor).not.toBe(model.tableMetadata.tagChips[1].backgroundColor);
-    expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
-      ["id", "NN", "PK", "", ""],
-      ["customer_id", "NN", "FK", "", "Buyer"],
-      ["total_amount", "NN", "FK", "", ""],
-      ["optional_note", "", "", "", ""],
+    expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.defaultValue, column.comment, column.userComment])).toEqual([
+      ["id", "NN", "PK", "", "", ""],
+      ["customer_id", "NN", "FK", "", "", "Buyer"],
+      ["total_amount", "NN", "FK", "", "", ""],
+      ["optional_note", "", "", "'new'::text", "", ""],
     ]);
     expect(model.relationships).toEqual([
       { name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" },

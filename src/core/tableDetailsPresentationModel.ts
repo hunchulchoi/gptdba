@@ -44,6 +44,7 @@ export interface TableDetailsPresentationModel {
     name: string;
     ordinal: number;
     dataType: string;
+    defaultValue: string;
     nullableText: string;
     keyRole: string;
     comment: string;
@@ -105,6 +106,7 @@ export function createTableDetailsPresentationModel(
           name: column.name,
           ordinal: column.ordinal,
           dataType: column.dataType,
+          defaultValue: column.defaultValue ?? "",
           nullableText: column.nullable ? "" : "NN",
           keyRole: formatColumnKeyRole(column.id, primaryColumnIds, foreignColumnIds),
           comment: column.comment ?? "",

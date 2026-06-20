@@ -11,6 +11,7 @@ export interface OracleMetadataRow {
   data_length?: number | string | null;
   char_length?: number | string | null;
   char_used?: "B" | "C" | null;
+  data_default?: string | null;
   nullable: "Y" | "N";
   row_count?: number | string | null;
   table_comment?: string | null;
@@ -114,6 +115,7 @@ export class OracleAdapter implements DbAdapter {
           c.data_length,
           c.char_length,
           c.char_used,
+          c.data_default,
           c.nullable,
           t.num_rows as row_count,
           table_comments.comments as table_comment,
@@ -306,12 +308,14 @@ export function normalizeOracleMetadataRows(
 
     const dataType = formatOracleDataType(row);
     const columnComment = normalizeComment(row.column_comment);
+    const defaultValue = normalizeDefaultValue(row.data_default);
     columns.push({
       id: columnMetadataId(row.owner, row.table_name, row.column_name),
       tableId,
       name: row.column_name,
       ordinal: row.ordinal_position,
       dataType,
+      ...(defaultValue === undefined ? {} : { defaultValue }),
       nullable: row.nullable === "Y",
       searchText: `${row.owner} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
       ...(columnComment === undefined ? {} : { comment: columnComment }),
@@ -480,6 +484,11 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 function normalizeComment(value: string | null | undefined): string | undefined {
   const comment = value?.trim();
   return comment ? comment : undefined;
+}
+
+function normalizeDefaultValue(value: string | null | undefined): string | undefined {
+  const defaultValue = value?.trim();
+  return defaultValue ? defaultValue : undefined;
 }
 
 function normalizeOptionalInteger(value: number | string | null | undefined): number | undefined {

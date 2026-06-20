@@ -78,6 +78,7 @@ export interface ColumnMetadata {
   name: string;
   ordinal: number;
   dataType: string;
+  defaultValue?: string;
   nullable: boolean;
   searchText: string;
   comment?: string;
