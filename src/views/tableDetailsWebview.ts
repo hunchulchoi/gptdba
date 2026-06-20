@@ -116,7 +116,7 @@ export function renderTableDetailsWebviewHtml(
       display: grid;
       grid-template-columns: minmax(96px, max-content) minmax(220px, 1fr);
       gap: 8px 14px;
-      align-items: end;
+      align-items: start;
     }
 
     .kv {
