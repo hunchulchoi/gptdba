@@ -460,7 +460,7 @@ export async function showTableSearchQuickPick(
   let settled = false;
   let inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
 
-  quickPick.title = "Search Tables";
+  quickPick.title = formatTableSearchTitle(0, includeInactive);
   quickPick.placeholder = "Type table name, comment, or note";
   quickPick.buttons = [inactiveToggleButton];
 
@@ -483,6 +483,10 @@ export async function showTableSearchQuickPick(
       quickPick.buttons = [inactiveToggleButton];
     };
 
+    const syncResultCount = (count: number): void => {
+      quickPick.title = formatTableSearchTitle(count, includeInactive);
+    };
+
     const update = (value: string): void => {
       latestValue = value;
       if (debounce) {
@@ -492,6 +496,7 @@ export async function showTableSearchQuickPick(
         const query = value.trim();
         if (!query) {
           quickPick.items = [];
+          syncResultCount(0);
           quickPick.busy = false;
           return;
         }
@@ -499,6 +504,7 @@ export async function showTableSearchQuickPick(
         quickPick.busy = true;
         try {
           const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeInactive });
+          syncResultCount(results.length);
           quickPick.items = results.map((result) => ({
             label: result.label,
             description: result.description,
@@ -533,6 +539,10 @@ export async function showTableSearchQuickPick(
     );
     quickPick.show();
   });
+}
+
+function formatTableSearchTitle(count: number, includeInactive: boolean): string {
+  return `Search Tables · ${count} ${count === 1 ? "result" : "results"} · ${includeInactive ? "미사용 포함" : "미사용 제외"}`;
 }
 
 function createInactiveToggleButton(

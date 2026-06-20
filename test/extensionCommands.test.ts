@@ -239,6 +239,7 @@ describe("createCommandHandlers", () => {
       await expect(selectionPromise).resolves.toBe("table:customers");
       expect(quickPick.items.map((item) => item.label)).toEqual(["customers"]);
       expect(quickPick.items[0]).toMatchObject({ alwaysShow: true });
+      expect(quickPick.title).toBe("Search Tables · 1 result · 미사용 제외");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -316,11 +317,13 @@ describe("createCommandHandlers", () => {
       changeValue?.("order");
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:order_items"]);
+      expect(quickPick.title).toBe("Search Tables · 1 result · 미사용 제외");
 
       quickPick.value = "order";
       triggerButton?.(quickPick.buttons[0]);
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:orders", "table:order_items"]);
+      expect(quickPick.title).toBe("Search Tables · 2 results · 미사용 포함");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
