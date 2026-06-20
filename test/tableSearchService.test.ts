@@ -131,6 +131,29 @@ describe("searchTableMetadata", () => {
     expect(includedResults.map((result) => result.tableId)).toEqual(["table:orders"]);
   });
 
+  it("can limit results to one schema subtree", async () => {
+    const results = await searchTableMetadata(
+      {
+        async listTables() {
+          return [
+            ...metadata.tables,
+            { id: "table:audit_orders", schemaId: "schema:audit", name: "audit_orders", kind: "table", searchText: "audit_orders", comment: "Order audit" },
+          ];
+        },
+      },
+      {
+        async getOverlay() {
+          return overlay;
+        },
+      },
+      "profile-1",
+      "order",
+      { includeInactive: true, schemaId: "schema:audit" },
+    );
+
+    expect(results.map((result) => result.tableId)).toEqual(["table:audit_orders"]);
+  });
+
   it("can include column name, comment, and note matches", async () => {
     const overlayWithColumnNote: SemanticOverlay = {
       ...overlay,

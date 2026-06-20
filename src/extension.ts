@@ -309,7 +309,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const document = await vscodeApi.workspace.openTextDocument(await overlayStore.getJsonlPath());
       await vscodeApi.window.showTextDocument(document);
     }),
-    vscodeApi.commands.registerCommand("gptdba.searchTables", async () => {
+    vscodeApi.commands.registerCommand("gptdba.searchTables", async (item?: DatabaseProfilesTreeItem) => {
       const activeProfile = await profiles.getActiveProfile();
       if (!activeProfile) {
         await vscodeApi.window.showInformationMessage("No active database profile.");
@@ -319,6 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         const tableId = await showTableSearchQuickPick(vscodeApi, store, overlayStore, activeProfile.id, {
           hideUnusedTables: profilesTreeProvider.isUnusedTablesFilterActive(),
+          schemaId: item?.contextValue === "databaseSchema" ? item.schemaId : undefined,
           onUnusedTablesFilterChange: (hidden) => setUnusedTablesFilter(vscodeApi, profilesTreeProvider, hidden, context.globalState),
         });
         if (!tableId) {
@@ -636,7 +637,7 @@ export async function showTableSearchQuickPick(
 
         quickPick.busy = true;
         try {
-          const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeColumns, includeInactive });
+          const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeColumns, includeInactive, schemaId: options.schemaId });
           syncResultCount(results.length);
           quickPick.items = results.map((result) => ({
             label: result.label,
@@ -687,6 +688,7 @@ export interface TableSearchQuickPickOptions {
   debounceMs?: number;
   hideUnusedTables?: boolean;
   includeColumns?: boolean;
+  schemaId?: string;
   onUnusedTablesFilterChange?(hidden: boolean): void | Promise<void>;
 }
 

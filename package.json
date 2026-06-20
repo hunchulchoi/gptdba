@@ -120,13 +120,13 @@
         },
         {
           "command": "gptdba.searchTables",
-          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
-          "group": "inline@1"
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseSchema",
+          "group": "inline@4"
         },
         {
           "command": "gptdba.refreshTables",
-          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
-          "group": "inline@2"
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseSchema",
+          "group": "inline@5"
         },
         {
           "command": "gptdba.openErdFromTablesGroup",

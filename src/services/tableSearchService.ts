@@ -20,6 +20,7 @@ export interface TableSearchOptions {
   includeColumns?: boolean;
   includeInactive?: boolean;
   limit?: number;
+  schemaId?: string;
 }
 
 export async function searchTableMetadata(
@@ -41,6 +42,7 @@ export async function searchTableMetadata(
   const metadataByTableId = new Map(overlay.tableMetadata.map((metadata) => [metadata.tableId, metadata]));
   const columnMetadataByColumnId = new Map(overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const searchableTables = tables.filter((table) => table.kind === "table")
+    .filter((table) => !options.schemaId || table.schemaId === options.schemaId)
     .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive");
   const tableResults = searchableTables
     .map((table) => scoreTable(table, metadataByTableId.get(table.id), terms))
