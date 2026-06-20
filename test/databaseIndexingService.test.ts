@@ -137,16 +137,25 @@ describe("DatabaseIndexingService", () => {
         username: "app",
         password: "secret",
       });
+      const timestamps = [
+        new Date("2026-06-20T00:00:00.000Z").getTime(),
+        new Date("2026-06-20T00:00:10.000Z").getTime(),
+      ];
       const service = new DatabaseIndexingService(
         profiles,
         { get: (adapterId) => (adapterId === "postgres" ? new FakeAdapter(sampleMetadata) : undefined) },
         metadataStore,
+        undefined,
+        { now: () => timestamps.shift() ?? new Date("2026-06-20T00:00:10.000Z").getTime() },
       );
 
       const result = await service.indexActiveDatabase();
 
       expect(result.ok).toBe(true);
-      expect(result.message).toContain("Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 sequence and 1 column from Primary.");
+      expect(result.message).toContain(
+        "Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 sequence and 1 column from Primary in 10s.",
+      );
+      expect(result.durationMs).toBe(10000);
       expect(await metadataStore.getTable("table:orders")).toMatchObject({ name: "orders" });
       expect((await profiles.getActiveProfile())?.lastIndexedAt).toBeDefined();
       expect(active.active).toBe(true);

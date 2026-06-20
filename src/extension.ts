@@ -169,7 +169,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await refreshDatabaseStatus(statusBar, profiles, store);
     }),
     vscodeApi.commands.registerCommand("gptdba.refreshTables", async () => {
-      const result = await indexingService.indexActiveDatabase();
+      const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
       if (result.ok) {
         await vscodeApi.window.showInformationMessage(result.message);
         await refreshDatabaseStatus(statusBar, profiles, store);
@@ -396,7 +396,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscodeApi.window.showInformationMessage(await handlers.analyzeTableImpact(tableId));
     }),
     vscodeApi.commands.registerCommand("gptdba.indexDatabaseMetadata", async () => {
-      const result = await indexingService.indexActiveDatabase();
+      const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
       if (result.ok) {
         await vscodeApi.window.showInformationMessage(result.message);
         await refreshDatabaseStatus(statusBar, profiles, store);
@@ -418,6 +418,35 @@ export function resolveMetadataStorageDirectory(
 ): string {
   const workspaceFolder = vscodeApi.workspace.workspaceFolders?.[0];
   return workspaceFolder ? join(workspaceFolder.uri.fsPath, ".gptdba") : context.globalStorageUri.fsPath;
+}
+
+interface DatabaseIndexProgressVscodeApi {
+  ProgressLocation: {
+    Notification: vscode.ProgressLocation;
+  };
+  window: {
+    withProgress<T>(
+      options: { location: vscode.ProgressLocation; title: string },
+      task: () => Promise<T> | Thenable<T>,
+    ): Thenable<T>;
+  };
+}
+
+interface DatabaseIndexRunner {
+  indexActiveDatabase(): Promise<DatabaseIndexResult>;
+}
+
+export async function indexActiveDatabaseWithProgress(
+  vscodeApi: DatabaseIndexProgressVscodeApi,
+  indexingService: DatabaseIndexRunner,
+): Promise<DatabaseIndexResult> {
+  return vscodeApi.window.withProgress(
+    {
+      location: vscodeApi.ProgressLocation.Notification,
+      title: "Indexing database metadata...",
+    },
+    () => indexingService.indexActiveDatabase(),
+  );
 }
 
 export async function ensureMetadataIndexed(

@@ -18,11 +18,16 @@ export interface DbAdapterRegistry {
 export interface DatabaseIndexResult {
   ok: boolean;
   message: string;
+  durationMs?: number;
 }
 
 export interface TableMetadataOverlayWriter {
   saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<unknown>;
   getOverlay?(profileId: string): Promise<SemanticOverlay>;
+}
+
+interface DatabaseIndexingClock {
+  now(): number;
 }
 
 export class DatabaseIndexingService {
@@ -31,9 +36,11 @@ export class DatabaseIndexingService {
     private readonly adapters: DbAdapterRegistry,
     private readonly store: MetadataStore,
     private readonly overlayStore?: TableMetadataOverlayWriter,
+    private readonly clock: DatabaseIndexingClock = Date,
   ) {}
 
   async indexActiveDatabase(): Promise<DatabaseIndexResult> {
+    const startedAt = this.clock.now();
     const activeProfile = await this.profiles.getActiveProfile();
     if (!activeProfile) {
       return {
@@ -73,10 +80,12 @@ export class DatabaseIndexingService {
     await this.store.saveMetadata(run, filtered.metadata);
     await this.normalizeCollectedTableUsage(activeProfile.id, filtered.metadata);
     await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
+    const durationMs = this.clock.now() - startedAt;
 
     return {
       ok: true,
-      message: `Indexed ${formatIndexedMetadataCounts(filtered.metadata)} from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
+      message: `Indexed ${formatIndexedMetadataCounts(filtered.metadata)} from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)} in ${formatDuration(durationMs)}.`,
+      durationMs,
     };
   }
 
@@ -116,6 +125,15 @@ function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
 
 function formatExcludedTableCount(count: number): string {
   return count > 0 ? `; excluded ${count} table${count === 1 ? "" : "s"}` : "";
+}
+
+function formatDuration(durationMs: number): string {
+  const seconds = durationMs / 1000;
+  if (seconds < 10 && !Number.isInteger(seconds)) {
+    return `${seconds.toFixed(1)}s`;
+  }
+
+  return `${Math.round(seconds)}s`;
 }
 
 function createIngestionRun(activeProfile: DatabaseProfileSummary): IngestionRun {

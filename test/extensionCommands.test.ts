@@ -6,6 +6,7 @@ import { MockAiProvider } from "../src/ai/mockAiProvider";
 import {
   createCommandHandlers,
   ensureMetadataIndexed,
+  indexActiveDatabaseWithProgress,
   loadTableDataPreview,
   loadTreeFilterState,
   persistTreeFilterState,
@@ -47,6 +48,34 @@ class MemorySecretStore {
 }
 
 describe("createCommandHandlers", () => {
+  it("wraps explicit metadata indexing in a notification progress spinner", async () => {
+    const progressOptions: unknown[] = [];
+    const result = await indexActiveDatabaseWithProgress(
+      {
+        ProgressLocation: { Notification: 15 },
+        window: {
+          withProgress(options: unknown, task: () => Promise<unknown>) {
+            progressOptions.push(options);
+            return task();
+          },
+        },
+      },
+      {
+        async indexActiveDatabase() {
+          return { ok: true, message: "Indexed 1 table from Primary in 10s.", durationMs: 10000 };
+        },
+      },
+    );
+
+    expect(result).toEqual({ ok: true, message: "Indexed 1 table from Primary in 10s.", durationMs: 10000 });
+    expect(progressOptions).toEqual([
+      {
+        location: 15,
+        title: "Indexing database metadata...",
+      },
+    ]);
+  });
+
   it("loads and persists database tree filter state including favorites", async () => {
     const values = new Map<string, unknown>([
       ["gptdba.databaseProfiles.treeFilters", { hideUnusedTables: true, showFavoriteTablesOnly: true }],
