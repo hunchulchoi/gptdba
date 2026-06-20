@@ -747,7 +747,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   private shouldHideTable(table: TableMetadata, metadata?: TableMetadataOverlay): boolean {
     return (
-      (this.hideUnusedTables && table.kind === "table" && isUnusedTable(metadata)) ||
+      (this.hideUnusedTables && isUnusedTable(metadata)) ||
       (this.showFavoriteTablesOnly && metadata?.favorite !== true)
     );
   }

@@ -356,7 +356,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             tableId: "sequence:public.order_seq",
             objectId: "sequence:public.order_seq",
             objectKind: "sequence",
-            usageStatus: "temporary",
+            usageStatus: "inactive",
             favorite: true,
             updatedAt: "2026-06-09T07:25:00.000Z",
           },
@@ -389,15 +389,16 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     provider.setTablesByTagView(false);
     provider.setUnusedTablesFilter(true);
     const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    const unusedFilteredSchemaGroupItems = await provider.getChildren(schemaItems[0]);
+    expect(provider.isUnusedTablesFilterActive()).toBe(true);
+    provider.setUnusedTablesFilter(false);
+    expect(provider.isUnusedTablesFilterActive()).toBe(false);
     provider.setFavoriteTablesFilter(true);
     const favoriteTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     const favoriteSchemaGroupItems = await provider.getChildren(schemaItems[0]);
     const favoriteViewItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Views"));
     const favoriteProcedureItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Procedures"));
     const favoriteSequenceItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Sequences"));
-    expect(provider.isUnusedTablesFilterActive()).toBe(true);
-    provider.setUnusedTablesFilter(false);
-    expect(provider.isUnusedTablesFilterActive()).toBe(false);
     expect(provider.isFavoriteTablesFilterActive()).toBe(true);
     provider.setFavoriteTablesFilter(false);
     expect(provider.isFavoriteTablesFilterActive()).toBe(false);
@@ -485,13 +486,14 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(uncategorizedTagItems.map((item) => item.label)).toEqual(["미태그"]);
     expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers", "order_pkg", "order_seq", "order_total", "refresh_orders"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
+    expect(unusedFilteredSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
     expect(favoriteSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Sequences"]);
     expect(favoriteViewItems.map((item) => item.label)).toEqual(["order_summary"]);
     expect(favoriteProcedureItems.map((item) => item.label)).toEqual(["refresh_orders"]);
     expect(favoriteSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
-      description: "임시 · 0",
+      description: "미사용 · 0",
       iconPath: { id: "star-full", color: "charts.yellow" },
       contextValue: "databaseTable databaseTableFavorite",
     }));
