@@ -274,32 +274,13 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
-      const query = await vscodeApi.window.showInputBox({ prompt: "Search tables by name, comment, or note" });
-      if (!query) {
-        return;
-      }
-
       try {
-        const results = await searchTableMetadata(store, overlayStore, activeProfile.id, query);
-        if (results.length === 0) {
-          await vscodeApi.window.showInformationMessage(`No tables found for "${query}".`);
+        const tableId = await showTableSearchQuickPick(vscodeApi, store, overlayStore, activeProfile.id);
+        if (!tableId) {
           return;
         }
 
-        const selection = await vscodeApi.window.showQuickPick(
-          results.map((result) => ({
-            label: result.label,
-            description: result.description,
-            detail: result.detail,
-            tableId: result.tableId,
-          })),
-          { placeHolder: "Select a table" },
-        );
-        if (!selection) {
-          return;
-        }
-
-        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, activeProfile.id, selection.tableId);
+        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, activeProfile.id, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -461,6 +442,77 @@ export function createCommandHandlers(store: MetadataStore, aiProvider: AiProvid
 }
 
 const FIRST_RUN_MESSAGE = "No database metadata found. Run GPTDBA: Index Database Metadata before using this command.";
+
+export async function showTableSearchQuickPick(
+  vscodeApi: Pick<typeof vscode, "window">,
+  store: Pick<MetadataStore, "listTables">,
+  overlayStore: Parameters<typeof searchTableMetadata>[1],
+  profileId: string,
+  debounceMs = 180,
+): Promise<string | undefined> {
+  const quickPick = vscodeApi.window.createQuickPick<{ label: string; description: string; detail: string; tableId: string }>();
+  const disposables: vscode.Disposable[] = [];
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+
+  quickPick.title = "Search Tables";
+  quickPick.placeholder = "Type table name, comment, or note";
+
+  return new Promise((resolve, reject) => {
+    const finish = (tableId?: string): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (debounce) {
+        clearTimeout(debounce);
+      }
+      disposables.forEach((disposable) => disposable.dispose());
+      quickPick.dispose();
+      resolve(tableId);
+    };
+
+    const update = (value: string): void => {
+      if (debounce) {
+        clearTimeout(debounce);
+      }
+      debounce = setTimeout(async () => {
+        const query = value.trim();
+        if (!query) {
+          quickPick.items = [];
+          quickPick.busy = false;
+          return;
+        }
+
+        quickPick.busy = true;
+        try {
+          const results = await searchTableMetadata(store, overlayStore, profileId, query);
+          quickPick.items = results.map((result) => ({
+            label: result.label,
+            description: result.description,
+            detail: result.detail,
+            tableId: result.tableId,
+          }));
+        } catch (error) {
+          reject(error);
+        } finally {
+          quickPick.busy = false;
+        }
+      }, debounceMs);
+    };
+
+    disposables.push(
+      quickPick.onDidChangeValue(update),
+      quickPick.onDidAccept(() => {
+        const selected = quickPick.selectedItems[0];
+        quickPick.hide();
+        finish(selected?.tableId);
+      }),
+      quickPick.onDidHide(() => finish()),
+    );
+    quickPick.show();
+  });
+}
 
 async function runWithFirstRunMessage(operation: () => Promise<string>): Promise<string> {
   try {

@@ -7,10 +7,12 @@ import {
   createCommandHandlers,
   ensureMetadataIndexed,
   resolveMetadataStorageDirectory,
+  showTableSearchQuickPick,
   testDatabaseProfileConnection,
 } from "../src/extension";
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
+import { SemanticOverlay } from "../src/domain/semanticOverlay";
 
 describe("createCommandHandlers", () => {
   it("tests a submitted database profile without saving it", async () => {
@@ -157,6 +159,78 @@ describe("createCommandHandlers", () => {
       await expect(handlers.openErdAroundTable("table:orders")).resolves.toContain("Index Database Metadata");
       await expect(handlers.generateSqlDraft("orders by customer")).resolves.toContain("Index Database Metadata");
       await expect(handlers.analyzeTableImpact("table:orders")).resolves.toContain("Index Database Metadata");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("updates table search quick pick results while the user types", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-table-search-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+      const overlay: SemanticOverlay = {
+        profileId: "profile-1",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: [
+          {
+            tableId: "table:customers",
+            note: "Finance reconciliation owner",
+            updatedAt: "2026-06-20T00:00:00.000Z",
+          },
+        ],
+        columnMetadata: [],
+        virtualForeignKeys: [],
+      };
+      let changeValue: ((value: string) => void) | undefined;
+      let accepted: (() => void) | undefined;
+      const quickPick = {
+        busy: false,
+        items: [] as Array<{ label: string; tableId: string }>,
+        selectedItems: [] as Array<{ label: string; tableId: string }>,
+        placeholder: "",
+        title: "",
+        onDidChangeValue(callback: (value: string) => void) {
+          changeValue = callback;
+          return { dispose() {} };
+        },
+        onDidAccept(callback: () => void) {
+          accepted = callback;
+          return { dispose() {} };
+        },
+        onDidHide() {
+          return { dispose() {} };
+        },
+        show() {},
+        hide() {},
+        dispose() {},
+      };
+
+      const selectionPromise = showTableSearchQuickPick(
+        {
+          window: {
+            createQuickPick: () => quickPick,
+          },
+        },
+        store,
+        {
+          async getOverlay() {
+            return overlay;
+          },
+        },
+        "profile-1",
+        0,
+      );
+
+      changeValue?.("reconciliation");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      quickPick.selectedItems = [quickPick.items[0]];
+      accepted?.();
+
+      await expect(selectionPromise).resolves.toBe("table:customers");
+      expect(quickPick.items.map((item) => item.label)).toEqual(["customers"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
