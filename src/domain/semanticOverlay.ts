@@ -30,6 +30,7 @@ export interface TableMetadataInput {
   note?: string;
   tags?: string[];
   favorite?: boolean;
+  columns?: SchemaObjectColumnReference[];
 }
 
 export interface ColumnMetadataInput {
@@ -49,6 +50,14 @@ export interface TableMetadataOverlay extends TableMetadataInput {
 export interface ColumnMetadataOverlay extends ColumnMetadataInput {
   columnId: string;
   updatedAt: string;
+}
+
+export interface SchemaObjectColumnReference {
+  tableId?: string;
+  columnId: string;
+  tableName?: string;
+  columnName?: string;
+  note?: string;
 }
 
 export interface SemanticRelation {

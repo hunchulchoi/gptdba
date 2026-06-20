@@ -176,6 +176,54 @@ describe("JsonSemanticOverlayStore", () => {
     ]);
   });
 
+  it("saves sequence column usage references on object JSONL records", async () => {
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await store.saveSchemaObjectMetadata("profile-1", "sequence:APP.ORDER_SEQ", "sequence", {
+      comment: "Order number sequence",
+      columns: [
+        {
+          tableId: "table:APP.ORDERS",
+          columnId: "column:APP.ORDERS.ORDER_ID",
+          tableName: "ORDERS",
+          columnName: "ORDER_ID",
+          note: "Default value uses ORDER_SEQ.NEXTVAL",
+        },
+      ],
+    });
+
+    const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
+    expect(JSON.parse(jsonl.trim())).toEqual(expect.objectContaining({
+      kind: "object",
+      objectId: "sequence:APP.ORDER_SEQ",
+      objectKind: "sequence",
+      columns: [
+        {
+          tableId: "table:APP.ORDERS",
+          columnId: "column:APP.ORDERS.ORDER_ID",
+          tableName: "ORDERS",
+          columnName: "ORDER_ID",
+          note: "Default value uses ORDER_SEQ.NEXTVAL",
+        },
+      ],
+    }));
+
+    const overlay = await store.getOverlay("profile-1");
+    expect(overlay.tableMetadata).toEqual([
+      expect.objectContaining({
+        tableId: "sequence:APP.ORDER_SEQ",
+        objectKind: "sequence",
+        columns: [
+          expect.objectContaining({
+            columnId: "column:APP.ORDERS.ORDER_ID",
+            tableName: "ORDERS",
+            columnName: "ORDER_ID",
+          }),
+        ],
+      }),
+    ]);
+  });
+
   it("loads legacy semantic overlays when JSONL has not been created yet", async () => {
     await writeFile(
       `${dir}/semantic-overlays.json`,

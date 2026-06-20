@@ -1,6 +1,12 @@
 import type * as vscode from "vscode";
 import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, TableMetadata } from "../domain/types";
-import { ColumnMetadataOverlay, SemanticOverlay, TableMetadataOverlay, TableUsageStatus } from "../domain/semanticOverlay";
+import {
+  ColumnMetadataOverlay,
+  SchemaObjectColumnReference,
+  SemanticOverlay,
+  TableMetadataOverlay,
+  TableUsageStatus,
+} from "../domain/semanticOverlay";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
 import { KeyColumnsForTable, MetadataStore } from "../store/metadataStore";
 import {
@@ -95,6 +101,7 @@ export interface DatabaseProfilesTreeItem {
     | "table"
     | "tableSection"
     | "column"
+    | "sequenceColumn"
     | "index"
     | "emptyMetadata";
   profileId?: string;
@@ -104,7 +111,7 @@ export interface DatabaseProfilesTreeItem {
   objectKind?: SchemaObjectKind;
   category?: string;
   tag?: string;
-  sectionKind?: "columns" | "indexes";
+  sectionKind?: "columns" | "indexes" | "sequenceColumns";
   label: string;
   description?: string;
   tooltip?: string;
@@ -508,7 +515,20 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !table.profileId || !table.tableId || !isColumnBearingObjectKind(table.objectKind)) {
+    if (!this.metadataStore || !table.profileId || !table.tableId) {
+      return [];
+    }
+
+    if (table.objectKind === "sequence") {
+      const overlay = await this.overlayStore?.getOverlay(table.profileId);
+      const metadata = metadataByObjectId(overlay?.tableMetadata ?? []).get(table.tableId);
+      const columns = metadata?.columns ?? [];
+      return columns.length > 0
+        ? [this.toTableSectionTreeItem(table.profileId, table.tableId, "sequenceColumns", "Columns", columns.length)]
+        : [];
+    }
+
+    if (!isColumnBearingObjectKind(table.objectKind)) {
       return [];
     }
 
@@ -536,6 +556,14 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       return [];
     }
     const tableId = section.tableId;
+
+    if (section.sectionKind === "sequenceColumns") {
+      const overlay = await this.overlayStore?.getOverlay(section.profileId);
+      const metadata = metadataByObjectId(overlay?.tableMetadata ?? []).get(tableId);
+      return (metadata?.columns ?? []).map((reference) =>
+        this.toSequenceColumnReferenceTreeItem(section.profileId ?? "", tableId, reference),
+      );
+    }
 
     if (section.sectionKind === "indexes") {
       const [indexesByTableId, columnsByTableId] = await Promise.all([
@@ -620,7 +648,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata), metadata?.favorite ? "charts.yellow" : undefined),
-      collapsibleState: isColumnBearingObjectKind(table.kind) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
+      collapsibleState: isExpandableSchemaObject(table.kind, metadata) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
       command: isColumnBearingObjectKind(table.kind) ? {
         command: this.commandIds.openTableDetails,
         title: "Open Table Details",
@@ -699,7 +727,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private toTableSectionTreeItem(
     profileId: string,
     tableId: string,
-    sectionKind: "columns" | "indexes",
+    sectionKind: "columns" | "indexes" | "sequenceColumns",
     label: string,
     count: number,
   ): DatabaseProfilesTreeItem {
@@ -712,9 +740,29 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label,
       description: `(${count})`,
       tooltip: `${label} (${count})`,
-      iconPath: this.icon(sectionKind === "columns" ? TREE_ICONS.columnsGroup : TREE_ICONS.indexesGroup),
+      iconPath: this.icon(sectionKind === "indexes" ? TREE_ICONS.indexesGroup : TREE_ICONS.columnsGroup),
       collapsibleState: TREE_ITEM_COLLAPSED,
-      contextValue: sectionKind === "columns" ? "databaseColumnsGroup" : "databaseIndexesGroup",
+      contextValue: sectionKind === "indexes" ? "databaseIndexesGroup" : "databaseColumnsGroup",
+    };
+  }
+
+  private toSequenceColumnReferenceTreeItem(
+    profileId: string,
+    sequenceId: string,
+    reference: SchemaObjectColumnReference,
+  ): DatabaseProfilesTreeItem {
+    return {
+      id: `sequenceColumn:${profileId}:${sequenceId}:${reference.columnId}`,
+      nodeType: "sequenceColumn",
+      profileId,
+      tableId: sequenceId,
+      columnId: reference.columnId,
+      label: formatSequenceColumnReferenceLabel(reference),
+      description: reference.note,
+      tooltip: formatSequenceColumnReferenceTooltip(reference),
+      iconPath: this.icon(TREE_ICONS.column),
+      collapsibleState: TREE_ITEM_NONE,
+      contextValue: "databaseSequenceColumn",
     };
   }
 
@@ -916,6 +964,10 @@ function isColumnBearingObjectKind(kind?: SchemaObjectKind): boolean {
   return kind === "table" || kind === "view";
 }
 
+function isExpandableSchemaObject(kind: SchemaObjectKind, metadata?: TableMetadataOverlay): boolean {
+  return isColumnBearingObjectKind(kind) || (kind === "sequence" && (metadata?.columns?.length ?? 0) > 0);
+}
+
 function formatProfileServerDescription(
   profile: DatabaseProfilesPresentationItem,
   server?: DatabaseServerMetadata,
@@ -1061,6 +1113,32 @@ function formatColumnTooltip(column: ColumnMetadata, metadata?: ColumnMetadataOv
 
 function formatCommentTooltipLine(comment?: string): string | undefined {
   return comment ? `Comment: ${comment}` : undefined;
+}
+
+function formatSequenceColumnReferenceLabel(reference: SchemaObjectColumnReference): string {
+  if (reference.tableName && reference.columnName) {
+    return `${reference.tableName}.${reference.columnName}`;
+  }
+
+  if (reference.columnName) {
+    return reference.columnName;
+  }
+
+  return metadataColumnIdLabel(reference.columnId);
+}
+
+function formatSequenceColumnReferenceTooltip(reference: SchemaObjectColumnReference): string {
+  return [
+    `Column: ${formatSequenceColumnReferenceLabel(reference)}`,
+    reference.tableId ? `Table ID: ${reference.tableId}` : undefined,
+    `Column ID: ${reference.columnId}`,
+    reference.note ? `Note: ${reference.note}` : undefined,
+  ].filter(Boolean).join("\n");
+}
+
+function metadataColumnIdLabel(columnId: string): string {
+  const withoutPrefix = columnId.startsWith("column:") ? columnId.slice("column:".length) : columnId;
+  return withoutPrefix || columnId;
 }
 
 function formatColumnKeyRole(role: ColumnKeyRole): string | undefined {

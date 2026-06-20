@@ -81,6 +81,7 @@ export class JsonSemanticOverlayStore {
       note: input.note ?? existing?.note,
       tags: input.tags ?? existing?.tags,
       favorite: input.favorite ?? existing?.favorite,
+      columns: input.columns ?? existing?.columns,
       updatedAt,
     };
 
@@ -237,6 +238,7 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
         note: record.note,
         tags: record.tags,
         favorite: record.favorite,
+        columns: record.columns,
         updatedAt: record.updatedAt,
       };
       overlay.tableMetadata.push(metadata);

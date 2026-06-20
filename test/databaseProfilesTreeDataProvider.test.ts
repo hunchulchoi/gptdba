@@ -358,6 +358,15 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             objectKind: "sequence",
             usageStatus: "inactive",
             favorite: true,
+            columns: [
+              {
+                tableId: "table:orders",
+                columnId: "column:orders.id",
+                tableName: "orders",
+                columnName: "id",
+                note: "Default value uses order_seq",
+              },
+            ],
             updatedAt: "2026-06-09T07:25:00.000Z",
           },
         ],
@@ -411,6 +420,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
     const indexItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Index"));
     const sequenceItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Sequences"));
+    const sequenceSectionItems = await provider.getChildren(sequenceItems.find((item) => item.label === "order_seq"));
+    const sequenceColumnItems = await provider.getChildren(sequenceSectionItems.find((item) => item.label === "Columns"));
 
     expect(profileItem?.collapsibleState).toBe(1);
     expect(profileItem).toEqual(
@@ -503,8 +514,29 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
       description: "미사용 · 0",
       iconPath: { id: "star-full", color: "charts.yellow" },
+      collapsibleState: 1,
       contextValue: "databaseTable databaseTableFavorite",
     }));
+    expect(sequenceSectionItems).toEqual([
+      expect.objectContaining({
+        id: `tableSection:${profile.id}:sequence:public.order_seq:sequenceColumns`,
+        label: "Columns",
+        description: "(1)",
+        iconPath: { id: "symbol-structure" },
+        contextValue: "databaseColumnsGroup",
+      }),
+    ]);
+    expect(sequenceColumnItems).toEqual([
+      expect.objectContaining({
+        id: `sequenceColumn:${profile.id}:sequence:public.order_seq:column:orders.id`,
+        label: "orders.id",
+        columnId: "column:orders.id",
+        description: "Default value uses order_seq",
+        tooltip: "Column: orders.id\nTable ID: table:orders\nColumn ID: column:orders.id\nNote: Default value uses order_seq",
+        iconPath: { id: "symbol-field" },
+        contextValue: "databaseSequenceColumn",
+      }),
+    ]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
         description: "고객 · 0",
