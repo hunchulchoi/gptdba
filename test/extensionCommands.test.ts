@@ -557,12 +557,12 @@ describe("createCommandHandlers", () => {
       );
 
       changeValue?.("reconciliation");
-      await waitForLiveSearch();
+      await waitForLiveSearch(() => quickPick.busy === false);
       expect(quickPick.items).toEqual([]);
 
       quickPick.value = "reconciliation";
       triggerButton?.(quickPick.buttons[1]);
-      await waitForLiveSearch();
+      await waitForLiveSearch(() => quickPick.items.length > 0);
       expect(quickPick.buttons[1]).toMatchObject({ iconPath: { id: "symbol-field" }, tooltip: "컬럼 검색 포함 중" });
       expect(quickPick.items).toEqual([
         expect.objectContaining({
@@ -577,6 +577,16 @@ describe("createCommandHandlers", () => {
   });
 });
 
-function waitForLiveSearch(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 25));
+async function waitForLiveSearch(predicate?: () => boolean): Promise<void> {
+  if (!predicate) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return;
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (predicate()) {
+      return;
+    }
+  }
 }

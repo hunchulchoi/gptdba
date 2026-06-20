@@ -162,4 +162,28 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).not.toContain("<script>alert(1)</script>");
   });
+
+  it("uses an explicit display title for tag and schema ERDs", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:APP_USER.WEB_BOARD",
+      nodes: [
+        {
+          id: "table:APP_USER.WEB_BOARD",
+          schemaId: "schema:APP_USER",
+          name: "WEB_BOARD",
+          kind: "table",
+          searchText: "WEB_BOARD",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 2,
+      displayTitle: "기능:앱",
+    });
+
+    expect(html).toContain("<h1>기능:앱</h1>");
+    expect(html).not.toContain("<h1>ERD Around WEB_BOARD</h1>");
+  });
 });

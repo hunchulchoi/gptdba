@@ -31,6 +31,7 @@ interface PositionedTable {
 
 export interface ErdWebviewOptions {
   depth: 1 | 2;
+  displayTitle?: string;
   columnsByTableId?: Record<string, ColumnMetadata[]>;
   overlay?: SemanticOverlay;
 }
@@ -42,6 +43,7 @@ const MAX_COLUMNS_PER_NODE = 26;
 
 export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions = { depth: 1 }): string {
   const model = createErdPresentationModel(graph, options);
+  const displayTitle = options.displayTitle ?? `ERD Around ${model.centerTableName}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -299,7 +301,7 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
 <body>
   <main class="page">
     <header class="toolbar">
-      <h1>ERD Around ${escapeHtml(model.centerTableName)}</h1>
+      <h1>${escapeHtml(displayTitle)}</h1>
       <div>
         <div class="meta">
           <span>${escapeHtml(model.tableCountText)}</span>

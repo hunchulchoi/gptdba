@@ -1287,7 +1287,7 @@ async function openSchemaErdWebview(
   const depth: 1 | 2 = 2;
   const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.schema(schemaId);
-  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`);
+  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`, schemaId);
 }
 
 async function openTagErdWebview(
@@ -1320,7 +1320,7 @@ async function openTagErdWebview(
     return;
   }
 
-  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`);
+  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`);
 }
 
 function objectHasTag(metadata: { tags?: string[] } | undefined, category: string, tag: string): boolean {
@@ -1352,6 +1352,7 @@ async function openErdPanel(
   graph: Awaited<ReturnType<ErdService["aroundTable"]>>,
   initialDepth: 1 | 2,
   title: string,
+  displayTitle?: string,
 ): Promise<void> {
   let depth = initialDepth;
   const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
@@ -1366,7 +1367,7 @@ async function openErdPanel(
       retainContextWhenHidden: true,
     },
   );
-  panel.webview.html = renderErdWebviewHtml(graph, { depth, columnsByTableId, overlay });
+  panel.webview.html = renderErdWebviewHtml(graph, { depth, displayTitle, columnsByTableId, overlay });
   panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
     if (!message.tableId) {
       return;
