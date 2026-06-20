@@ -341,7 +341,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             tableId: "table:order_summary",
             objectId: "table:order_summary",
             objectKind: "view",
-            tags: ["기능:portal"],
+            tags: ["기능:MIS"],
             favorite: true,
             updatedAt: "2026-06-09T07:24:00.000Z",
           },
@@ -378,12 +378,16 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     expect(provider.isTablesByTagViewActive()).toBe(false);
     provider.setTablesByTagView(true);
-    const tagCategoryItems = await provider.getChildren(schemaItems[0]);
-    const featureTagItems = await provider.getChildren(tagCategoryItems.find((item) => item.label === "기능"));
-    const misTaggedTableItems = await provider.getChildren(featureTagItems.find((item) => item.label === "MIS"));
-    const portalTaggedTableItems = await provider.getChildren(featureTagItems.find((item) => item.label === "portal"));
-    const statusTagItems = await provider.getChildren(tagCategoryItems.find((item) => item.label === "상태"));
-    const uncategorizedTagItems = await provider.getChildren(tagCategoryItems.find((item) => item.label === "미분류"));
+    const taggedSchemaGroupItems = await provider.getChildren(schemaItems[0]);
+    const tableTagCategoryItems = await provider.getChildren(taggedSchemaGroupItems.find((item) => item.label === "Tables"));
+    const tableFeatureTagItems = await provider.getChildren(tableTagCategoryItems.find((item) => item.label === "기능"));
+    const misTaggedTableItems = await provider.getChildren(tableFeatureTagItems.find((item) => item.label === "MIS"));
+    const portalTaggedTableItems = await provider.getChildren(tableFeatureTagItems.find((item) => item.label === "portal"));
+    const viewTagCategoryItems = await provider.getChildren(taggedSchemaGroupItems.find((item) => item.label === "Views"));
+    const viewFeatureTagItems = await provider.getChildren(viewTagCategoryItems.find((item) => item.label === "기능"));
+    const misTaggedViewItems = await provider.getChildren(viewFeatureTagItems.find((item) => item.label === "MIS"));
+    const statusTagItems = await provider.getChildren(tableTagCategoryItems.find((item) => item.label === "상태"));
+    const uncategorizedTagItems = await provider.getChildren(tableTagCategoryItems.find((item) => item.label === "미분류"));
     const untaggedTableItems = await provider.getChildren(uncategorizedTagItems.find((item) => item.label === "미태그"));
     expect(provider.isTablesByTagViewActive()).toBe(true);
     provider.setTablesByTagView(false);
@@ -478,13 +482,17 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
-    expect(tagCategoryItems.map((item) => item.label)).toEqual(["기능", "상태", "미분류"]);
-    expect(featureTagItems.map((item) => item.label)).toEqual(["MIS", "portal"]);
+    expect(taggedSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages", "Sequences"]);
+    expect(tableTagCategoryItems.map((item) => item.label)).toEqual(["기능", "상태", "미분류"]);
+    expect(tableFeatureTagItems.map((item) => item.label)).toEqual(["MIS", "portal"]);
     expect(misTaggedTableItems.map((item) => item.label)).toEqual(["order_items"]);
-    expect(portalTaggedTableItems.map((item) => item.label)).toEqual(["order_summary", "orders"]);
+    expect(portalTaggedTableItems.map((item) => item.label)).toEqual(["orders"]);
+    expect(viewTagCategoryItems.map((item) => item.label)).toEqual(["기능"]);
+    expect(viewFeatureTagItems.map((item) => item.label)).toEqual(["MIS"]);
+    expect(misTaggedViewItems.map((item) => item.label)).toEqual(["order_summary"]);
     expect(statusTagItems.map((item) => item.label)).toEqual(["미사용", "임시"]);
     expect(uncategorizedTagItems.map((item) => item.label)).toEqual(["미태그"]);
-    expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers", "order_pkg", "order_seq", "order_total", "refresh_orders"]);
+    expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(unusedFilteredSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);

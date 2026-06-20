@@ -366,9 +366,6 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     if (!this.metadataStore || !schema.profileId || !schema.schemaId) {
       return [];
     }
-    if (this.showTablesByTag) {
-      return this.getTagViewChildren({ ...schema, nodeType: "tagView" });
-    }
 
     const [allTables, overlay] = await Promise.all([
       this.metadataStore.listTables(),
@@ -407,6 +404,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const visibleTables = tables
       .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
       .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
+    if (this.showTablesByTag) {
+      return this.getTagViewChildren({ ...group, nodeType: "tagView" });
+    }
+
     return visibleTables;
   }
 
@@ -423,7 +424,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const categories = new Set<string>();
     for (const table of tables) {
       const metadata = metadataByTableId.get(table.id);
-      if (table.schemaId !== parent.schemaId || this.shouldHideTable(table, metadata)) {
+      if (
+        table.schemaId !== parent.schemaId ||
+        (parent.objectKind && table.kind !== parent.objectKind) ||
+        this.shouldHideTable(table, metadata)
+      ) {
         continue;
       }
 
@@ -434,7 +439,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
     return [...categories]
       .sort(compareTagCategories)
-      .map((category) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category));
+      .map((category) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category, parent.objectKind));
   }
 
   private async getTagCategoryChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -452,6 +457,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       const metadata = metadataByTableId.get(table.id);
       if (
         table.schemaId !== parent.schemaId ||
+        (parent.objectKind && table.kind !== parent.objectKind) ||
         !tableTagGroups(metadata).some((group) => group.category === parent.category) ||
         this.shouldHideTable(table, metadata)
       ) {
@@ -467,7 +473,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
     return [...tags]
       .sort((a, b) => a.localeCompare(b))
-      .map((tag) => this.toTagTreeItem(parent.profileId ?? "", parent.schemaId ?? "", parent.category ?? "", tag));
+      .map((tag) => this.toTagTreeItem(parent.profileId ?? "", parent.schemaId ?? "", parent.category ?? "", tag, parent.objectKind));
   }
 
   private async getTaggedTableChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -485,6 +491,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         const metadata = metadataByTableId.get(table.id);
         return (
           table.schemaId === parent.schemaId &&
+          (!parent.objectKind || table.kind === parent.objectKind) &&
           tableTagGroups(metadata).some((group) => group.category === parent.category && group.tag === parent.tag) &&
           !this.shouldHideTable(table, metadata)
         );
@@ -645,12 +652,18 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private toTagCategoryTreeItem(profileId: string, schemaId: string, category: string): DatabaseProfilesTreeItem {
+  private toTagCategoryTreeItem(
+    profileId: string,
+    schemaId: string,
+    category: string,
+    objectKind?: SchemaObjectKind,
+  ): DatabaseProfilesTreeItem {
     return {
       id: `tagCategory:${profileId}:${schemaId}:${encodeURIComponent(category)}`,
       nodeType: "tagCategory",
       profileId,
       schemaId,
+      objectKind,
       category,
       label: category,
       tooltip: `Category ${category}`,
@@ -660,12 +673,19 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private toTagTreeItem(profileId: string, schemaId: string, category: string, tag: string): DatabaseProfilesTreeItem {
+  private toTagTreeItem(
+    profileId: string,
+    schemaId: string,
+    category: string,
+    tag: string,
+    objectKind?: SchemaObjectKind,
+  ): DatabaseProfilesTreeItem {
     return {
       id: `tag:${profileId}:${schemaId}:${encodeURIComponent(category)}:${encodeURIComponent(tag)}`,
       nodeType: "tag",
       profileId,
       schemaId,
+      objectKind,
       category,
       tag,
       label: tag,
