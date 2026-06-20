@@ -56,9 +56,25 @@ export function renderTableDetailsWebviewHtml(
 
     .title-row {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       min-width: 0;
       gap: 10px;
+    }
+
+    .table-title-icon {
+      position: relative;
+      flex: 0 0 auto;
+      width: 16px;
+      height: 16px;
+      border: 1px solid var(--muted);
+      border-radius: 2px;
+      opacity: 0.9;
+      box-sizing: border-box;
+      background:
+        linear-gradient(var(--muted), var(--muted)) 0 5px / 100% 1px no-repeat,
+        linear-gradient(var(--muted), var(--muted)) 0 10px / 100% 1px no-repeat,
+        linear-gradient(var(--muted), var(--muted)) 5px 0 / 1px 100% no-repeat,
+        linear-gradient(var(--muted), var(--muted)) 10px 0 / 1px 100% no-repeat;
     }
 
     .table-title-comment {
@@ -340,6 +356,7 @@ export function renderTableDetailsWebviewHtml(
   <main class="page">
     <header class="table-details-header">
       <div class="title-row">
+        <span class="table-title-icon" aria-hidden="true"></span>
         <h1>${escapeHtml(model.title)}</h1>
         ${renderTableTitleComment(model)}
       </div>
