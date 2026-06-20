@@ -279,7 +279,21 @@ export function renderTableDetailsWebviewHtml(
     .data-toolbar {
       display: flex;
       align-items: center;
+      justify-content: flex-end;
       gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .data-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 32px;
+    }
+
+    .data-panel-header h2 {
+      margin-bottom: 0;
     }
 
     .data-table-wrap {
@@ -442,20 +456,22 @@ export function renderTableDetailsWebviewHtml(
       <h2>Indexes</h2>
       ${renderIndexes(model)}
     </section>
-    </form>
-    </section>
-    <section class="tab-panel" id="data-panel" role="tabpanel" aria-labelledby="data-tab" hidden>
-      <h2>Data</h2>
-      <div class="data-toolbar">
-        <button type="button" id="load-table-data">Load data</button>
-        <span class="muted" id="table-data-status">Preview loads up to 100 rows.</span>
-      </div>
-      <div class="data-table-wrap" id="table-data-body"></div>
-    </section>
-    <section>
+    <section id="statistics-panel">
       <h2>Statistics</h2>
       <p class="muted" id="statisticsUnavailable">${escapeHtml(model.statistics.message)}</p>
       <div class="actions"><button type="button" id="load-statistics">Load statistics</button></div>
+    </section>
+    </form>
+    </section>
+    <section class="tab-panel" id="data-panel" role="tabpanel" aria-labelledby="data-tab" hidden>
+      <div class="data-panel-header">
+        <h2>Data</h2>
+        <div class="data-toolbar">
+          <button type="button" id="load-table-data">Load data</button>
+          <span class="muted" id="table-data-status">Preview loads up to 100 rows.</span>
+        </div>
+      </div>
+      <div class="data-table-wrap" id="table-data-body"></div>
     </section>
   </main>
   <script>
