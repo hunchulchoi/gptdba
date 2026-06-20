@@ -134,6 +134,11 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("orders.customer_id -&gt; customers.id");
     expect(html).toContain("Load statistics");
     expect(html).toContain('role="tablist"');
+    expect(html).toContain('class="sticky-detail-nav"');
+    expect(html).toContain("position: sticky");
+    expect(html).toContain("top: 0");
+    expect(html).toContain("border: 1px solid var(--border)");
+    expect(html).toContain("border-bottom-color: var(--surface)");
     expect(html).toContain('id="details-tab"');
     expect(html).toContain('id="data-tab"');
     expect(html).toContain('id="data-panel"');

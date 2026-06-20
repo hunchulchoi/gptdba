@@ -42,15 +42,21 @@ export function renderTableDetailsWebviewHtml(
       gap: 18px;
     }
 
-    .table-details-header {
+    .sticky-detail-nav {
       position: sticky;
       top: 0;
       z-index: 10;
+      display: grid;
+      gap: 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .table-details-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      border-bottom: 1px solid var(--border);
       padding: 12px 0;
       background: var(--surface);
     }
@@ -276,22 +282,32 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .tabs {
+      position: sticky;
+      top: 0;
+      z-index: 11;
       display: flex;
-      gap: 4px;
+      align-items: flex-end;
+      gap: 2px;
       border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 0 0 26px;
     }
 
     .tab-button {
-      border: 0;
-      border-bottom: 2px solid transparent;
-      background: transparent;
+      border: 1px solid var(--border);
+      border-bottom-color: transparent;
+      background: color-mix(in srgb, var(--field), var(--surface) 42%);
       color: var(--muted);
       min-height: 32px;
-      padding: 0 10px;
+      padding: 0 14px;
+      margin-bottom: -1px;
+      border-radius: 4px 4px 0 0;
     }
 
     .tab-button[aria-selected="true"] {
-      border-bottom-color: var(--accent);
+      border-color: var(--accent);
+      border-bottom-color: var(--surface);
+      background: var(--surface);
       color: var(--text);
     }
 
@@ -435,20 +451,22 @@ export function renderTableDetailsWebviewHtml(
 </head>
 <body>
   <main class="page">
-    <header class="table-details-header">
-      <div class="title-row">
-        <span class="table-title-icon" aria-hidden="true"></span>
-        <h1>${escapeHtml(model.title)}</h1>
-        ${renderTableTitleComment(model)}
+    <div class="sticky-detail-nav">
+      <header class="table-details-header">
+        <div class="title-row">
+          <span class="table-title-icon" aria-hidden="true"></span>
+          <h1>${escapeHtml(model.title)}</h1>
+          ${renderTableTitleComment(model)}
+        </div>
+        <div class="actions">
+          ${renderFavoriteToggle(model.tableMetadata.favorite)}
+          <button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button>
+        </div>
+      </header>
+      <div class="tabs" role="tablist" aria-label="Table details tabs">
+        <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">Details</button>
+        <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">Data</button>
       </div>
-      <div class="actions">
-        ${renderFavoriteToggle(model.tableMetadata.favorite)}
-        <button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button>
-      </div>
-    </header>
-    <div class="tabs" role="tablist" aria-label="Table details tabs">
-      <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">Details</button>
-      <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">Data</button>
     </div>
     <section class="tab-panel" id="details-panel" role="tabpanel" aria-labelledby="details-tab">
     <form id="table-details-form">
