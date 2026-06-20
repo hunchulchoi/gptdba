@@ -27,6 +27,7 @@ export interface TableMetadataInput {
   comment?: string;
   note?: string;
   tags?: string[];
+  favorite?: boolean;
 }
 
 export interface ColumnMetadataInput {

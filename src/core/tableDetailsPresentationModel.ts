@@ -28,6 +28,7 @@ export interface TableDetailsPresentationModel {
     comment: string;
     note: string;
     tagsText: string;
+    favorite: boolean;
   };
   columns: Array<{
     id: string;
@@ -74,6 +75,7 @@ export function createTableDetailsPresentationModel(
       comment: tableOverlay?.comment ?? "",
       note: tableOverlay?.note ?? "",
       tagsText: tableOverlay?.tags?.join(", ") ?? "",
+      favorite: tableOverlay?.favorite ?? false,
     },
     columns: [...input.columns]
       .sort((a, b) => a.ordinal - b.ordinal)

@@ -180,6 +180,14 @@ export function activate(context: vscode.ExtensionContext): void {
       await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, false);
       await vscodeApi.window.showInformationMessage("Unused tables shown.");
     }),
+    vscodeApi.commands.registerCommand("gptdba.showFavoriteTables", async () => {
+      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, true);
+      await vscodeApi.window.showInformationMessage("Showing favorite tables only.");
+    }),
+    vscodeApi.commands.registerCommand("gptdba.showAllTables", async () => {
+      await setFavoriteTablesFilter(vscodeApi, profilesTreeProvider, false);
+      await vscodeApi.window.showInformationMessage("Showing all tables.");
+    }),
     vscodeApi.commands.registerCommand("gptdba.copyDatabaseProfileConnection", async (item?: DatabaseProfilesTreeItem) => {
       if (!item || !item.host || !item.username || !item.database || typeof item.port !== "number") {
         return;
@@ -248,6 +256,22 @@ export function activate(context: vscode.ExtensionContext): void {
       await overlayStore.saveTableMetadata(item.profileId, item.tableId, metadata);
       profilesTreeProvider.refresh();
       await vscodeApi.window.showInformationMessage(`Updated metadata for ${item.label}.`);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.addFavoriteTable", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item?.profileId || !item.tableId) {
+        return;
+      }
+
+      await setTableFavorite(overlayStore, profilesTreeProvider, item.profileId, item.tableId, true);
+      await vscodeApi.window.showInformationMessage(`Added favorite: ${item.label}.`);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.removeFavoriteTable", async (item?: DatabaseProfilesTreeItem) => {
+      if (!item?.profileId || !item.tableId) {
+        return;
+      }
+
+      await setTableFavorite(overlayStore, profilesTreeProvider, item.profileId, item.tableId, false);
+      await vscodeApi.window.showInformationMessage(`Removed favorite: ${item.label}.`);
     }),
     vscodeApi.commands.registerCommand("gptdba.editColumnMetadata", async (item?: DatabaseProfilesTreeItem) => {
       if (!item?.profileId || !item.columnId) {
@@ -379,6 +403,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   void refreshDatabaseStatus(statusBar, profiles, store);
   void vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", false);
+  void vscodeApi.commands.executeCommand("setContext", "gptdba.favoriteTableFilterActive", false);
 }
 
 export function resolveMetadataStorageDirectory(
@@ -404,6 +429,26 @@ async function setUnusedTablesFilter(
 ): Promise<void> {
   provider.setUnusedTablesFilter(hidden);
   await vscodeApi.commands.executeCommand("setContext", "gptdba.unusedTableFilterActive", hidden);
+}
+
+async function setFavoriteTablesFilter(
+  vscodeApi: Pick<typeof vscode, "commands">,
+  provider: DatabaseProfilesTreeDataProvider,
+  visible: boolean,
+): Promise<void> {
+  provider.setFavoriteTablesFilter(visible);
+  await vscodeApi.commands.executeCommand("setContext", "gptdba.favoriteTableFilterActive", visible);
+}
+
+async function setTableFavorite(
+  overlayStore: JsonSemanticOverlayStore,
+  profilesTreeProvider: DatabaseProfilesTreeDataProvider,
+  profileId: string,
+  tableId: string,
+  favorite: boolean,
+): Promise<void> {
+  await overlayStore.saveTableMetadata(profileId, tableId, { favorite });
+  profilesTreeProvider.refresh();
 }
 
 export function deactivate(): void {
@@ -938,6 +983,12 @@ async function openTableDetailsWebview(
       return;
     }
 
+    if (message.type === "toggleTableFavorite") {
+      await setTableFavorite(overlayStore, profilesTreeProvider, profileId, tableId, message.favorite === true);
+      await render();
+      return;
+    }
+
     if (message.type === "loadStatistics") {
       await vscodeApi.window.showInformationMessage("Table statistics are not available yet. This will be adapter-backed in a later checkpoint.");
     }
@@ -1052,6 +1103,7 @@ type TableDetailsWebviewMessage = {
   type?: string;
   dirty?: unknown;
   payload?: unknown;
+  favorite?: unknown;
 } & TableDetailsSavePayload;
 
 type TableDetailsSavePayload = {

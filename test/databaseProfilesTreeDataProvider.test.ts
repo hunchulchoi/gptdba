@@ -285,6 +285,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             tableId: "table:orders",
             usageStatus: "temporary",
             comment: "주문 헤더",
+            favorite: true,
             updatedAt: "2026-06-09T07:20:00.000Z",
           },
           {
@@ -311,9 +312,14 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     provider.setUnusedTablesFilter(true);
     const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    provider.setFavoriteTablesFilter(true);
+    const favoriteTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     expect(provider.isUnusedTablesFilterActive()).toBe(true);
     provider.setUnusedTablesFilter(false);
     expect(provider.isUnusedTablesFilterActive()).toBe(false);
+    expect(provider.isFavoriteTablesFilterActive()).toBe(true);
+    provider.setFavoriteTablesFilter(false);
+    expect(provider.isFavoriteTablesFilterActive()).toBe(false);
     const tableSectionItems = await provider.getChildren(tableItems.find((item) => item.label === "orders"));
     const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
@@ -351,6 +357,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
+    expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
         description: "고객 · 0",
@@ -359,8 +366,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
         description: "주문 헤더 · 1,280",
-        tooltip: "table orders\nStatus: 임시\nComment: 주문 헤더\n1,280",
-        iconPath: { id: "table-temporary" },
+        tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280",
+        iconPath: { id: "star-full" },
         command: {
           command: "gptdba.openTableDetails",
           title: "Open Table Details",
@@ -371,7 +378,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             }),
           ],
         },
-        contextValue: "databaseTable",
+        contextValue: "databaseTable databaseTableFavorite",
       }),
     );
     expect(tableSectionItems.map((item) => item.label)).toEqual(["Columns", "Index"]);

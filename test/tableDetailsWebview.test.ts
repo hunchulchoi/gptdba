@@ -15,6 +15,7 @@ describe("renderTableDetailsWebviewHtml", () => {
         comment: "Order header",
         note: "Used by checkout",
         tagsText: "sales, core",
+        favorite: true,
       },
       columns: [
         {
@@ -94,6 +95,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("Load statistics");
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");
+    expect(html).toContain('id="toggle-favorite"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('title="Remove favorite"');
+    expect(html).toContain("toggleTableFavorite");
     expect(html).toContain('id="save-changes"');
     expect(html).toContain("disabled");
     expect(html).toContain("syncSaveButtonState");

@@ -67,6 +67,7 @@ describe("JsonSemanticOverlayStore", () => {
       comment: "Order header",
       note: "Keep until order v2 migration finishes",
       tags: ["회원", "결제"],
+      favorite: true,
     });
     await store.saveColumnMetadata("profile-1", "column:orders.total_amount", {
       comment: "Gross order amount",
@@ -85,6 +86,7 @@ describe("JsonSemanticOverlayStore", () => {
         comment: "Order header",
         note: "Keep until order v2 migration finishes",
         tags: ["회원", "결제"],
+        favorite: true,
       }),
       expect.objectContaining({
         kind: "column",
@@ -104,6 +106,7 @@ describe("JsonSemanticOverlayStore", () => {
         usageStatus: "temporary",
         comment: "Order header",
         tags: ["회원", "결제"],
+        favorite: true,
       }),
     ]);
     expect(overlay.columnMetadata).toEqual([

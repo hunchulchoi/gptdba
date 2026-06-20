@@ -216,7 +216,24 @@ export function renderTableDetailsWebviewHtml(
     .actions {
       display: flex;
       gap: 8px;
+      align-items: center;
       justify-content: flex-start;
+    }
+
+    .favorite-toggle {
+      min-width: 32px;
+      padding: 0;
+      border: 1px solid var(--border);
+      background: var(--field);
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .favorite-toggle[aria-pressed="true"] {
+      border-color: var(--accent);
+      color: var(--vscode-charts-yellow);
+      background: color-mix(in srgb, var(--field), var(--vscode-charts-yellow) 18%);
     }
 
     .muted {
@@ -326,7 +343,10 @@ export function renderTableDetailsWebviewHtml(
         <h1>${escapeHtml(model.title)}</h1>
         ${renderTableTitleComment(model)}
       </div>
-      <div class="actions"><button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button></div>
+      <div class="actions">
+        ${renderFavoriteToggle(model.tableMetadata.favorite)}
+        <button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button>
+      </div>
     </header>
     <form id="table-details-form">
     <section>
@@ -462,9 +482,20 @@ export function renderTableDetailsWebviewHtml(
     document.getElementById("load-statistics").addEventListener("click", () => {
       vscode.postMessage({ type: "loadStatistics" });
     });
+
+    document.getElementById("toggle-favorite").addEventListener("click", () => {
+      vscode.postMessage({
+        type: "toggleTableFavorite",
+        favorite: document.getElementById("toggle-favorite").getAttribute("aria-pressed") !== "true"
+      });
+    });
   </script>
 </body>
 </html>`;
+}
+
+function renderFavoriteToggle(favorite: boolean): string {
+  return `<button type="button" class="favorite-toggle" id="toggle-favorite" aria-label="${favorite ? "Remove favorite" : "Add favorite"}" aria-pressed="${favorite ? "true" : "false"}" title="${favorite ? "Remove favorite" : "Add favorite"}">${favorite ? "★" : "☆"}</button>`;
 }
 
 function renderIdentityItem(item: { label: string; value: string }): string {

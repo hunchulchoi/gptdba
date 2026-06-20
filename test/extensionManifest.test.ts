@@ -70,14 +70,24 @@ describe("extension manifest", () => {
           group: "inline@3",
         },
         {
+          command: "gptdba.showFavoriteTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.favoriteTableFilterActive",
+          group: "inline@4",
+        },
+        {
+          command: "gptdba.showAllTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.favoriteTableFilterActive",
+          group: "inline@4",
+        },
+        {
           command: "gptdba.hideUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
-          group: "inline@4",
+          group: "inline@5",
         },
         {
           command: "gptdba.showUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
-          group: "inline@4",
+          group: "inline@5",
         },
       ]),
     );
@@ -97,6 +107,16 @@ describe("extension manifest", () => {
           command: "gptdba.openErdFromTablesGroup",
           title: "GPTDBA: Open Full ERD",
           icon: "$(type-hierarchy)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.showFavoriteTables",
+          title: "GPTDBA: Show Favorite Tables",
+          icon: "$(star)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.showAllTables",
+          title: "GPTDBA: Show All Tables",
+          icon: "$(star-full)",
         }),
         expect.objectContaining({
           command: "gptdba.hideUnusedTables",
@@ -143,13 +163,23 @@ describe("extension manifest", () => {
       expect.arrayContaining([
         {
           command: "gptdba.openTableDetails",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          when: "view == gptdba.databaseProfiles && viewItem =~ /databaseTable/",
           group: "inline@1",
         },
         {
           command: "gptdba.editColumnMetadata",
           when: "view == gptdba.databaseProfiles && viewItem == databaseColumn",
           group: "inline@1",
+        },
+        {
+          command: "gptdba.addFavoriteTable",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
+          group: "2_favorite@1",
+        },
+        {
+          command: "gptdba.removeFavoriteTable",
+          when: "view == gptdba.databaseProfiles && viewItem =~ /databaseTableFavorite/",
+          group: "2_favorite@2",
         },
         {
           command: "gptdba.openMetadataJsonl",
@@ -176,6 +206,8 @@ describe("extension manifest", () => {
         expect.objectContaining({ command: "gptdba.openTableDetails", title: "GPTDBA: Open Table Details" }),
         expect.objectContaining({ command: "gptdba.editTableMetadata", title: "GPTDBA: Edit Table Metadata" }),
         expect.objectContaining({ command: "gptdba.editColumnMetadata", title: "GPTDBA: Edit Column Metadata" }),
+        expect.objectContaining({ command: "gptdba.addFavoriteTable", title: "GPTDBA: Add Favorite" }),
+        expect.objectContaining({ command: "gptdba.removeFavoriteTable", title: "GPTDBA: Remove Favorite" }),
         expect.objectContaining({ command: "gptdba.openMetadataJsonl", title: "GPTDBA: Open Metadata JSONL" }),
         expect.objectContaining({ command: "gptdba.showTablesByTag", title: "GPTDBA: Show Tables by Tag" }),
       ]),

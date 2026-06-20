@@ -53,6 +53,7 @@ const TREE_ICONS = {
   table: "table",
   inactiveTable: "table-inactive",
   temporaryTable: "table-temporary",
+  favoriteTable: "star-full",
   view: "preview",
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
@@ -118,6 +119,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private readonly metadataStore?: MetadataStore;
   private readonly commandIds: DatabaseProfilesTreeCommandIds;
   private hideUnusedTables = false;
+  private showFavoriteTablesOnly = false;
 
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
@@ -148,6 +150,16 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   isUnusedTablesFilterActive(): boolean {
     return this.hideUnusedTables;
+  }
+
+  setFavoriteTablesFilter(visible: boolean): boolean {
+    this.showFavoriteTablesOnly = visible;
+    this.refresh();
+    return this.showFavoriteTablesOnly;
+  }
+
+  isFavoriteTablesFilterActive(): boolean {
+    return this.showFavoriteTablesOnly;
   }
 
   getTreeItem(element: DatabaseProfilesTreeItem): DatabaseProfilesTreeItem {
@@ -428,7 +440,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       objectKind,
       label,
       description: formatObjectGroupDescription(count),
-      tooltip: formatObjectGroupTooltip(label, count, this.hideUnusedTables),
+      tooltip: formatObjectGroupTooltip(label, count, this.hideUnusedTables, this.showFavoriteTablesOnly),
       iconPath: this.icon(objectKind === "table" ? TREE_ICONS.tablesGroup : TREE_ICONS.viewsGroup),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: objectKind === "table" ? "databaseTablesGroup" : "databaseViewsGroup",
@@ -448,7 +460,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label: table.name,
       description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
-      iconPath: this.icon(tableIconId(table, metadata?.usageStatus)),
+      iconPath: this.icon(tableIconId(table, metadata)),
       collapsibleState: TREE_ITEM_COLLAPSED,
       command: {
         command: this.commandIds.openTableDetails,
@@ -463,7 +475,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
           },
         ],
       },
-      contextValue: "databaseTable",
+      contextValue: metadata?.favorite ? "databaseTable databaseTableFavorite" : "databaseTable",
     };
   }
 
@@ -534,7 +546,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private shouldHideTable(table: TableMetadata, metadata?: TableMetadataOverlay): boolean {
-    return this.hideUnusedTables && table.kind === "table" && isUnusedTable(metadata);
+    return (
+      (this.hideUnusedTables && table.kind === "table" && isUnusedTable(metadata)) ||
+      (this.showFavoriteTablesOnly && table.kind === "table" && metadata?.favorite !== true)
+    );
   }
 }
 
@@ -630,12 +645,17 @@ function formatObjectGroupTooltip(
   label: string,
   count: number | { used: number; total: number },
   hideUnusedTables: boolean,
+  showFavoriteTablesOnly: boolean,
 ): string {
   if (typeof count === "number") {
     return `${label} (${count})`;
   }
 
-  return `${label} (${count.used}/${count.total})${hideUnusedTables ? "\nUnused table filter: on" : ""}`;
+  return [
+    `${label} (${count.used}/${count.total})`,
+    hideUnusedTables ? "Unused table filter: on" : undefined,
+    showFavoriteTablesOnly ? "Favorite table filter: on" : undefined,
+  ].filter(Boolean).join("\n");
 }
 
 function pluralize(label: string, count: number): string {
@@ -657,6 +677,7 @@ function isUnusedTable(metadata?: TableMetadataOverlay): boolean {
 function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const details = [
     `${table.kind} ${table.name}`,
+    metadata?.favorite ? "Favorite" : undefined,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
     formatRowCount(table.rowCount),
@@ -761,16 +782,20 @@ function formatIndexColumnNames(index: IndexMetadata, columnNamesById: Map<strin
   return columnNames.length > 0 ? columnNames.join(", ") : undefined;
 }
 
-function tableIconId(table: TableMetadata, status?: TableUsageStatus): string {
+function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   if (table.kind !== "table") {
     return TREE_ICONS.view;
   }
 
-  if (status === "inactive") {
+  if (metadata?.favorite) {
+    return TREE_ICONS.favoriteTable;
+  }
+
+  if (metadata?.usageStatus === "inactive") {
     return TREE_ICONS.inactiveTable;
   }
 
-  if (status === "temporary") {
+  if (metadata?.usageStatus === "temporary") {
     return TREE_ICONS.temporaryTable;
   }
 

@@ -52,6 +52,7 @@ describe("createTableDetailsPresentationModel", () => {
             comment: "Order header",
             note: "Used by checkout",
             tags: ["sales", "core"],
+            favorite: true,
             updatedAt: "2026-06-19T00:00:00.000Z",
           },
         ],
@@ -82,6 +83,7 @@ describe("createTableDetailsPresentationModel", () => {
       comment: "Order header",
       note: "Used by checkout",
       tagsText: "sales, core",
+      favorite: true,
     });
     expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
       ["id", "NN", "PK", "", ""],
