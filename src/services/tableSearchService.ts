@@ -14,23 +14,31 @@ export interface TableSearchOverlayReader {
   getOverlay(profileId: string): Promise<SemanticOverlay>;
 }
 
+export interface TableSearchOptions {
+  includeInactive?: boolean;
+  limit?: number;
+}
+
 export async function searchTableMetadata(
   store: Pick<MetadataStore, "listTables">,
   overlayStore: TableSearchOverlayReader,
   profileId: string,
   query: string,
-  limit = 20,
+  options: TableSearchOptions = {},
 ): Promise<TableSearchCandidate[]> {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) {
     return [];
   }
 
+  const includeInactive = options.includeInactive ?? true;
+  const limit = options.limit ?? 20;
   const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
   const metadataByTableId = new Map(overlay.tableMetadata.map((metadata) => [metadata.tableId, metadata]));
 
   return tables
     .filter((table) => table.kind === "table")
+    .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive")
     .map((table) => scoreTable(table, metadataByTableId.get(table.id), terms))
     .filter((candidate): candidate is TableSearchCandidate => candidate !== undefined)
     .sort((left, right) => right.score - left.score || left.label.localeCompare(right.label))

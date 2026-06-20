@@ -444,7 +444,7 @@ export function createCommandHandlers(store: MetadataStore, aiProvider: AiProvid
 const FIRST_RUN_MESSAGE = "No database metadata found. Run GPTDBA: Index Database Metadata before using this command.";
 
 export async function showTableSearchQuickPick(
-  vscodeApi: Pick<typeof vscode, "window">,
+  vscodeApi: Pick<typeof vscode, "window" | "ThemeIcon">,
   store: Pick<MetadataStore, "listTables">,
   overlayStore: Parameters<typeof searchTableMetadata>[1],
   profileId: string,
@@ -455,10 +455,14 @@ export async function showTableSearchQuickPick(
   >();
   const disposables: vscode.Disposable[] = [];
   let debounce: ReturnType<typeof setTimeout> | undefined;
+  let latestValue = "";
+  let includeInactive = false;
   let settled = false;
+  let inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
 
   quickPick.title = "Search Tables";
   quickPick.placeholder = "Type table name, comment, or note";
+  quickPick.buttons = [inactiveToggleButton];
 
   return new Promise((resolve, reject) => {
     const finish = (tableId?: string): void => {
@@ -474,7 +478,13 @@ export async function showTableSearchQuickPick(
       resolve(tableId);
     };
 
+    const syncInactiveToggleButton = (): void => {
+      inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
+      quickPick.buttons = [inactiveToggleButton];
+    };
+
     const update = (value: string): void => {
+      latestValue = value;
       if (debounce) {
         clearTimeout(debounce);
       }
@@ -488,7 +498,7 @@ export async function showTableSearchQuickPick(
 
         quickPick.busy = true;
         try {
-          const results = await searchTableMetadata(store, overlayStore, profileId, query);
+          const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeInactive });
           quickPick.items = results.map((result) => ({
             label: result.label,
             description: result.description,
@@ -506,6 +516,14 @@ export async function showTableSearchQuickPick(
 
     disposables.push(
       quickPick.onDidChangeValue(update),
+      quickPick.onDidTriggerButton((button) => {
+        if (button !== inactiveToggleButton) {
+          return;
+        }
+        includeInactive = !includeInactive;
+        syncInactiveToggleButton();
+        update(latestValue || quickPick.value);
+      }),
       quickPick.onDidAccept(() => {
         const selected = quickPick.selectedItems[0];
         quickPick.hide();
@@ -515,6 +533,16 @@ export async function showTableSearchQuickPick(
     );
     quickPick.show();
   });
+}
+
+function createInactiveToggleButton(
+  vscodeApi: Pick<typeof vscode, "ThemeIcon">,
+  includeInactive: boolean,
+): vscode.QuickInputButton {
+  return {
+    iconPath: new vscodeApi.ThemeIcon("filter"),
+    tooltip: includeInactive ? "미사용 포함 중" : "미사용 제외 중",
+  };
 }
 
 async function runWithFirstRunMessage(operation: () => Promise<string>): Promise<string> {

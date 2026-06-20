@@ -188,6 +188,7 @@ describe("createCommandHandlers", () => {
       let accepted: (() => void) | undefined;
       const quickPick = {
         busy: false,
+        buttons: [] as unknown[],
         items: [] as Array<{ label: string; tableId: string }>,
         selectedItems: [] as Array<{ label: string; tableId: string }>,
         placeholder: "",
@@ -200,6 +201,9 @@ describe("createCommandHandlers", () => {
           accepted = callback;
           return { dispose() {} };
         },
+        onDidTriggerButton() {
+          return { dispose() {} };
+        },
         onDidHide() {
           return { dispose() {} };
         },
@@ -210,6 +214,9 @@ describe("createCommandHandlers", () => {
 
       const selectionPromise = showTableSearchQuickPick(
         {
+          ThemeIcon: class ThemeIcon {
+            constructor(readonly id: string) {}
+          },
           window: {
             createQuickPick: () => quickPick,
           },
@@ -232,6 +239,88 @@ describe("createCommandHandlers", () => {
       await expect(selectionPromise).resolves.toBe("table:customers");
       expect(quickPick.items.map((item) => item.label)).toEqual(["customers"]);
       expect(quickPick.items[0]).toMatchObject({ alwaysShow: true });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("toggles inactive tables in live table search", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-table-search-inactive-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+      const overlay: SemanticOverlay = {
+        profileId: "profile-1",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: [
+          {
+            tableId: "table:orders",
+            usageStatus: "inactive",
+            note: "Order archive",
+            updatedAt: "2026-06-20T00:00:00.000Z",
+          },
+        ],
+        columnMetadata: [],
+        virtualForeignKeys: [],
+      };
+      let changeValue: ((value: string) => void) | undefined;
+      let triggerButton: ((button: unknown) => void) | undefined;
+      const quickPick = {
+        busy: false,
+        buttons: [] as unknown[],
+        items: [] as Array<{ label: string; tableId: string }>,
+        selectedItems: [] as Array<{ label: string; tableId: string }>,
+        placeholder: "",
+        title: "",
+        value: "",
+        onDidChangeValue(callback: (value: string) => void) {
+          changeValue = callback;
+          return { dispose() {} };
+        },
+        onDidTriggerButton(callback: (button: unknown) => void) {
+          triggerButton = callback;
+          return { dispose() {} };
+        },
+        onDidAccept() {
+          return { dispose() {} };
+        },
+        onDidHide() {
+          return { dispose() {} };
+        },
+        show() {},
+        hide() {},
+        dispose() {},
+      };
+
+      void showTableSearchQuickPick(
+        {
+          ThemeIcon: class ThemeIcon {
+            constructor(readonly id: string) {}
+          },
+          window: {
+            createQuickPick: () => quickPick,
+          },
+        },
+        store,
+        {
+          async getOverlay() {
+            return overlay;
+          },
+        },
+        "profile-1",
+        0,
+      );
+
+      changeValue?.("order");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:order_items"]);
+
+      quickPick.value = "order";
+      triggerButton?.(quickPick.buttons[0]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:orders", "table:order_items"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

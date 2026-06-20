@@ -39,6 +39,12 @@ const overlay: SemanticOverlay = {
       note: "Finance reconciliation owner table",
       updatedAt: "2026-06-19T00:00:00.000Z",
     },
+    {
+      tableId: "table:orders",
+      usageStatus: "inactive",
+      comment: "Order archive",
+      updatedAt: "2026-06-19T00:00:00.000Z",
+    },
   ],
   columnMetadata: [],
   virtualForeignKeys: [],
@@ -86,5 +92,41 @@ describe("searchTableMetadata", () => {
     );
 
     expect(results[0]?.tableId).toBe("table:orders");
+  });
+
+  it("can exclude inactive tables", async () => {
+    const excludedResults = await searchTableMetadata(
+      {
+        async listTables() {
+          return metadata.tables;
+        },
+      },
+      {
+        async getOverlay() {
+          return overlay;
+        },
+      },
+      "profile-1",
+      "order",
+      { includeInactive: false },
+    );
+    const includedResults = await searchTableMetadata(
+      {
+        async listTables() {
+          return metadata.tables;
+        },
+      },
+      {
+        async getOverlay() {
+          return overlay;
+        },
+      },
+      "profile-1",
+      "order",
+      { includeInactive: true },
+    );
+
+    expect(excludedResults.map((result) => result.tableId)).toEqual([]);
+    expect(includedResults.map((result) => result.tableId)).toEqual(["table:orders"]);
   });
 });
