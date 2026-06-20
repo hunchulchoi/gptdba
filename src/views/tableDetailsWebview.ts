@@ -267,6 +267,22 @@ export function renderTableDetailsWebviewHtml(
       background: color-mix(in srgb, var(--surface), var(--vscode-charts-yellow) 14%);
     }
 
+    .column-type-cell {
+      background: color-mix(in srgb, var(--surface), var(--column-type-color) 16%);
+    }
+
+    .column-type-number {
+      --column-type-color: var(--vscode-charts-blue);
+    }
+
+    .column-type-date {
+      --column-type-color: var(--vscode-charts-green);
+    }
+
+    .column-type-char {
+      --column-type-color: var(--vscode-charts-purple);
+    }
+
     .column-name-cell {
       min-width: 150px;
     }
@@ -839,7 +855,7 @@ function renderColumns(model: TableDetailsPresentationModel): string {
       ${model.columns.map((column) => `<tr${isNotNullColumn(column) ? ` class="not-null-row"` : ""}>
         <td>${column.ordinal}</td>
         <td class="column-name-cell"><span class="column-name-wrap">${renderColumnKeyIcons(column)}<span>${escapeHtml(column.name)}</span></span>${renderColumnDbComment(column.comment)}</td>
-        <td>${escapeHtml(column.dataType)}</td>
+        ${renderColumnTypeCell(column.dataType)}
         <td>${escapeHtml(column.nullableText)}</td>
         <td>${escapeHtml(column.keyRole)}</td>
         <td data-column-id="${escapeHtml(column.id)}">
@@ -859,6 +875,46 @@ function renderColumns(model: TableDetailsPresentationModel): string {
 function isNotNullColumn(column: TableDetailsPresentationModel["columns"][number]): boolean {
   const nullableText = column.nullableText.trim().toLowerCase();
   return nullableText === "nn" || nullableText === "not null";
+}
+
+function renderColumnTypeCell(dataType: string): string {
+  const typeClass = columnDataTypeClass(dataType);
+  const classAttribute = typeClass ? ` class="column-type-cell ${typeClass}"` : "";
+  return `<td${classAttribute}>${escapeHtml(dataType)}</td>`;
+}
+
+function columnDataTypeClass(dataType: string): string {
+  const normalized = dataType.trim().toLowerCase();
+  if (isVarcharType(normalized)) {
+    return "";
+  }
+  if (isNumberType(normalized)) {
+    return "column-type-number";
+  }
+  if (isDateType(normalized)) {
+    return "column-type-date";
+  }
+  if (isCharType(normalized)) {
+    return "column-type-char";
+  }
+  return "";
+}
+
+function isVarcharType(normalizedDataType: string): boolean {
+  return /\b(national\s+)?(var)?char(acter)?\s+varying\b/.test(normalizedDataType)
+    || /\b(n)?varchar2?\b/.test(normalizedDataType);
+}
+
+function isNumberType(normalizedDataType: string): boolean {
+  return /\b(number|numeric|decimal|dec|integer|int|bigint|smallint|float|double precision|real|binary_float|binary_double)\b/.test(normalizedDataType);
+}
+
+function isDateType(normalizedDataType: string): boolean {
+  return /\b(date|datetime|timestamp|time)\b/.test(normalizedDataType);
+}
+
+function isCharType(normalizedDataType: string): boolean {
+  return /\b(national\s+)?(n)?char(acter)?\b/.test(normalizedDataType);
 }
 
 function renderColumnKeyIcons(column: TableDetailsPresentationModel["columns"][number]): string {

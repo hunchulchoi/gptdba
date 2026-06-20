@@ -86,6 +86,45 @@ describe("renderTableDetailsWebviewHtml", () => {
           personalInfo: false,
           encrypted: false,
         },
+        {
+          id: "column:orders.created_at",
+          name: "created_at",
+          ordinal: 4,
+          dataType: "DATE",
+          nullableText: "",
+          keyRole: "",
+          comment: "",
+          userComment: "",
+          userNote: "",
+          personalInfo: false,
+          encrypted: false,
+        },
+        {
+          id: "column:orders.status",
+          name: "status",
+          ordinal: 5,
+          dataType: "CHAR(1)",
+          nullableText: "",
+          keyRole: "",
+          comment: "",
+          userComment: "",
+          userNote: "",
+          personalInfo: false,
+          encrypted: false,
+        },
+        {
+          id: "column:orders.description",
+          name: "description",
+          ordinal: 6,
+          dataType: "VARCHAR2(200)",
+          nullableText: "",
+          keyRole: "",
+          comment: "",
+          userComment: "",
+          userNote: "",
+          personalInfo: false,
+          encrypted: false,
+        },
       ],
       primaryKeys: [{ name: "orders_pkey", columnsText: "id" }],
       relationships: [{ name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" }],
@@ -195,6 +234,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="compact-memo expanded-memo"');
     expect(html).toContain('class="compact-memo"');
     expect(html).toContain('aria-label="total_amount memo"');
+    expect(html).toContain('<td class="column-type-cell column-type-number">numeric</td>');
+    expect(html).toContain('<td class="column-type-cell column-type-date">DATE</td>');
+    expect(html).toContain('<td class="column-type-cell column-type-char">CHAR(1)</td>');
+    expect(html).toContain("<td>VARCHAR2(200)</td>");
     expect(html).toContain(".compact-memo");
     expect(html).toContain(".compact-memo:focus");
     expect(html).toContain(".dirty");
