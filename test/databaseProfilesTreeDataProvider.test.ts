@@ -367,7 +367,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       expect.objectContaining({
         description: "주문 헤더 · 1,280",
         tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280",
-        iconPath: { id: "star-full" },
+        iconPath: { id: "star-full", color: "charts.yellow" },
         command: {
           command: "gptdba.openTableDetails",
           title: "Open Table Details",

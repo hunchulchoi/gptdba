@@ -460,7 +460,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label: table.name,
       description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
-      iconPath: this.icon(tableIconId(table, metadata)),
+      iconPath: this.icon(tableIconId(table, metadata), metadata?.favorite ? "charts.yellow" : undefined),
       collapsibleState: TREE_ITEM_COLLAPSED,
       command: {
         command: this.commandIds.openTableDetails,
