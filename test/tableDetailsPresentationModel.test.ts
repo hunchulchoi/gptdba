@@ -52,7 +52,7 @@ describe("createTableDetailsPresentationModel", () => {
             category: "reservation",
             comment: "Order header",
             note: "Used by checkout",
-            tags: ["sales", "core"],
+            tags: ["기능:sales", "상태:core"],
             favorite: true,
             updatedAt: "2026-06-19T00:00:00.000Z",
           },
@@ -84,12 +84,12 @@ describe("createTableDetailsPresentationModel", () => {
       category: "reservation",
       comment: "Order header",
       note: "Used by checkout",
-      tagsText: "reservation:sales, reservation:core",
+      tagsText: "기능:sales, 상태:core",
       favorite: true,
     });
-    expect(model.tableMetadata.tagOptions.map((option) => option.label)).toEqual(["reservation:core", "reservation:sales"]);
-    expect(model.tableMetadata.tagChips.map((chip) => chip.label)).toEqual(["reservation:sales", "reservation:core"]);
-    expect(model.tableMetadata.tagChips[0].hue).toBe(model.tableMetadata.tagChips[1].hue);
+    expect(model.tableMetadata.tagOptions.map((option) => option.label)).toEqual(["기능:sales", "상태:core"]);
+    expect(model.tableMetadata.tagChips.map((chip) => chip.label)).toEqual(["기능:sales", "상태:core"]);
+    expect(model.tableMetadata.tagChips[0].hue).not.toBe(model.tableMetadata.tagChips[1].hue);
     expect(model.tableMetadata.tagChips[0].lightness).not.toBe(model.tableMetadata.tagChips[1].lightness);
     expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
       ["id", "NN", "PK", "", ""],

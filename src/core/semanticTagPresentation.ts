@@ -13,8 +13,7 @@ export interface CategoryTagChip extends CategoryTagOption {
 }
 
 export function parseCategoryTagText(value: string, fallbackCategory: string): { category: string; tags: string[] } {
-  const fallback = fallbackCategory.trim();
-  let category = fallback;
+  const category = fallbackCategory.trim();
   const tags: string[] = [];
 
   for (const rawToken of value.split(",")) {
@@ -27,19 +26,13 @@ export function parseCategoryTagText(value: string, fallbackCategory: string): {
     if (separatorIndex >= 0) {
       const tokenCategory = token.slice(0, separatorIndex).trim();
       const tag = token.slice(separatorIndex + 1).trim();
-      if (tokenCategory && !category) {
-        category = tokenCategory;
-      }
-      if (tokenCategory && category === fallback) {
-        category = tokenCategory;
-      }
       if (tag) {
-        tags.push(tag);
+        tags.push(formatCategoryTag(tokenCategory, tag));
       }
       continue;
     }
 
-    tags.push(token);
+    tags.push(formatCategoryTag(category, token));
   }
 
   return { category, tags: dedupe(tags) };
@@ -49,17 +42,12 @@ export function buildCategoryTagOptions(metadata: TableMetadataOverlay[]): Categ
   const byLabel = new Map<string, CategoryTagOption>();
 
   for (const record of metadata) {
-    const category = record.category?.trim();
-    if (!category) {
-      continue;
-    }
     for (const rawTag of record.tags ?? []) {
-      const tag = rawTag.trim();
-      if (!tag) {
+      const option = parseCategoryTag(rawTag, record.category ?? "");
+      if (!option) {
         continue;
       }
-      const label = formatCategoryTag(category, tag);
-      byLabel.set(label, { category, tag, label });
+      byLabel.set(option.label, option);
     }
   }
 
@@ -67,14 +55,15 @@ export function buildCategoryTagOptions(metadata: TableMetadataOverlay[]): Categ
 }
 
 export function createCategoryTagChips(category: string, tags: string[]): CategoryTagChip[] {
-  const trimmedCategory = category.trim();
-  return dedupe(tags.map((tag) => tag.trim()).filter(Boolean)).map((tag) => {
-    const hue = categoryHue(trimmedCategory);
-    const lightness = tagLightness(tag);
+  return dedupe(tags.map((tag) => tag.trim()).filter(Boolean)).flatMap((rawTag) => {
+    const parsed = parseCategoryTag(rawTag, category);
+    if (!parsed) {
+      return [];
+    }
+    const hue = categoryHue(parsed.category);
+    const lightness = tagLightness(parsed.tag);
     return {
-      category: trimmedCategory,
-      tag,
-      label: formatCategoryTag(trimmedCategory, tag),
+      ...parsed,
       hue,
       lightness,
       style: `--tag-hue: ${hue}; --tag-lightness: ${lightness}%;`,
@@ -89,8 +78,31 @@ export function formatCategoryTag(category: string, tag: string): string {
 
 export function formatCategoryTagText(category: string, tags: string[]): string {
   return dedupe(tags.map((tag) => tag.trim()).filter(Boolean))
-    .map((tag) => formatCategoryTag(category, tag))
+    .map((tag) => parseCategoryTag(tag, category)?.label ?? "")
+    .filter(Boolean)
     .join(", ");
+}
+
+function parseCategoryTag(value: string, fallbackCategory: string): CategoryTagOption | undefined {
+  const token = value.trim();
+  if (!token) {
+    return undefined;
+  }
+
+  const separatorIndex = token.indexOf(":");
+  if (separatorIndex < 0) {
+    const tag = token.trim();
+    const category = fallbackCategory.trim();
+    return { category, tag, label: formatCategoryTag(category, tag) };
+  }
+
+  const category = token.slice(0, separatorIndex).trim() || fallbackCategory.trim();
+  const tag = token.slice(separatorIndex + 1).trim();
+  if (!tag) {
+    return undefined;
+  }
+
+  return { category, tag, label: formatCategoryTag(category, tag) };
 }
 
 function categoryHue(category: string): number {

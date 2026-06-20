@@ -841,18 +841,19 @@ async function promptForTableMetadata(
 
   const tagsText = await vscodeApi.window.showInputBox({
     prompt: `Tags for ${label}`,
-    placeHolder: "회원, 결제",
+    placeHolder: "기능:portal, 상태:임시",
   });
   if (tagsText === undefined) {
     return undefined;
   }
+  const parsedTags = parseCategoryTagText(tagsText, category);
 
   return {
     usageStatus: usage.usageStatus,
     category: category.trim() || undefined,
     comment,
     note,
-    tags: parseTags(tagsText),
+    tags: parsedTags.tags,
   };
 }
 
@@ -1337,10 +1338,6 @@ async function openErdPanel(
 
 function normalizeErdDepth(value: unknown): 1 | 2 {
   return value === 2 ? 2 : 1;
-}
-
-function parseTags(value: string): string[] {
-  return [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))];
 }
 
 async function promptForSemanticRelation(

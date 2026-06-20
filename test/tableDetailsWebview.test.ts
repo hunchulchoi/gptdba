@@ -15,28 +15,28 @@ describe("renderTableDetailsWebviewHtml", () => {
         category: "reservation",
         comment: "Order header",
         note: "Used by checkout",
-        tagsText: "reservation:sales, reservation:core",
+        tagsText: "기능:sales, 상태:core",
         tagOptions: [
-          { category: "reservation", tag: "sales", label: "reservation:sales" },
-          { category: "reservation", tag: "core", label: "reservation:core" },
+          { category: "기능", tag: "sales", label: "기능:sales" },
+          { category: "상태", tag: "core", label: "상태:core" },
           { category: "catalog", tag: "display", label: "catalog:display" },
         ],
         tagChips: [
           {
-            category: "reservation",
+            category: "기능",
             tag: "sales",
-            label: "reservation:sales",
+            label: "기능:sales",
             hue: 210,
             lightness: 40,
             style: "--tag-hue: 210; --tag-lightness: 40%;",
           },
           {
-            category: "reservation",
+            category: "상태",
             tag: "core",
-            label: "reservation:core",
-            hue: 210,
+            label: "상태:core",
+            hue: 120,
             lightness: 54,
-            style: "--tag-hue: 210; --tag-lightness: 54%;",
+            style: "--tag-hue: 120; --tag-lightness: 54%;",
           },
         ],
         favorite: true,
@@ -93,11 +93,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('name="table-memo"');
     expect(html).toContain('list="table-tag-options"');
     expect(html).toContain('<datalist id="table-tag-options">');
-    expect(html).toContain('<option value="reservation:sales"></option>');
+    expect(html).toContain('<option value="기능:sales"></option>');
     expect(html).toContain('<option value="catalog:display"></option>');
     expect(html).toContain('class="tag-chip"');
     expect(html).toContain('style="--tag-hue: 210; --tag-lightness: 40%;"');
-    expect(html).toContain("reservation:sales");
+    expect(html).toContain("기능:sales");
+    expect(html).toContain("상태:core");
     expect(html).toContain("confirmNewCategoryTags");
     expect(html).toContain("새 태그를 추가할까요?");
     expect(html).toContain("Order header");

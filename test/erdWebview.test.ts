@@ -63,7 +63,7 @@ describe("renderErdWebviewHtml", () => {
             category: "reservation",
             comment: "Legacy order table",
             note: "Order header used by finance reconciliation",
-            tags: ["회원", "결제"],
+            tags: ["기능:회원", "상태:결제"],
             updatedAt: "2026-06-19T00:00:00.000Z",
           },
         ],
@@ -123,8 +123,8 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("Order header used by finance ...");
     expect(html).toContain("미사용");
     expect(html).toContain("Legacy order table");
-    expect(html).toContain("reservation:회원");
-    expect(html).toContain("reservation:결제");
+    expect(html).toContain("기능:회원");
+    expect(html).toContain("상태:결제");
     expect(html).toContain("hsl(");
     expect(html).toContain("business customer");
     expect(html).toContain("semantic-edge");
