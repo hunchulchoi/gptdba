@@ -47,6 +47,12 @@ export interface PostgresIndexRow {
   ordinal_position: number;
 }
 
+export interface PostgresSchemaObjectRow {
+  schema_name: string;
+  object_name: string;
+  object_type: "FUNCTION" | "PROCEDURE" | "SEQUENCE";
+}
+
 interface PostgresVersionRow {
   version: string;
 }
@@ -190,6 +196,16 @@ export class PostgresAdapter implements DbAdapter {
         where table_ns.nspname not in ('pg_catalog', 'information_schema')
         order by index_ns.nspname, index_record.relname, key_columns.ordinality
       `);
+      const schemaObjectResult = await client.query<PostgresSchemaObjectRow>(`
+        select routine_schema as schema_name, routine_name as object_name, routine_type as object_type
+        from information_schema.routines
+        where routine_schema not in ('pg_catalog', 'information_schema')
+        union all
+        select sequence_schema as schema_name, sequence_name as object_name, 'SEQUENCE' as object_type
+        from information_schema.sequences
+        where sequence_schema not in ('pg_catalog', 'information_schema')
+        order by schema_name, object_type, object_name
+      `);
 
       return normalizePostgresMetadataRows(
         profile.database,
@@ -198,6 +214,7 @@ export class PostgresAdapter implements DbAdapter {
         foreignKeyResult.rows,
         primaryKeyResult.rows,
         indexResult.rows,
+        schemaObjectResult.rows,
       );
     } finally {
       await client.end().catch(() => undefined);
@@ -212,6 +229,7 @@ export function normalizePostgresMetadataRows(
   foreignKeyRows: PostgresForeignKeyRow[] = [],
   primaryKeyRows: PostgresPrimaryKeyRow[] = [],
   indexRows: PostgresIndexRow[] = [],
+  schemaObjectRows: PostgresSchemaObjectRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -251,6 +269,25 @@ export function normalizePostgresMetadataRows(
       searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
       ...(columnComment === undefined ? {} : { comment: columnComment }),
     });
+  }
+
+  for (const row of schemaObjectRows) {
+    const schemaId = `schema:${escapeMetadataIdSegment(row.schema_name)}`;
+    if (!schemaMap.has(schemaId)) {
+      schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.schema_name });
+    }
+
+    const kind = row.object_type === "SEQUENCE" ? "sequence" : "routine";
+    const id = schemaObjectMetadataId(kind, row.schema_name, row.object_name);
+    if (!tableMap.has(id)) {
+      tableMap.set(id, {
+        id,
+        schemaId,
+        name: row.object_name,
+        kind,
+        searchText: `${row.schema_name} ${row.object_name}`.trim(),
+      });
+    }
   }
 
   return {
@@ -406,6 +443,10 @@ function tableMetadataId(schemaName: string, tableName: string): string {
   return schemaName === "public"
     ? `table:${escapeMetadataIdSegment(tableName)}`
     : `table:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(tableName)}`;
+}
+
+function schemaObjectMetadataId(kind: "routine" | "sequence", schemaName: string, objectName: string): string {
+  return `${kind}:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(objectName)}`;
 }
 
 function columnMetadataId(schemaName: string, tableName: string, columnName: string): string {

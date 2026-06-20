@@ -17,6 +17,12 @@ export interface OracleMetadataRow {
   column_comment?: string | null;
 }
 
+export interface OracleSchemaObjectRow {
+  owner: string;
+  object_name: string;
+  object_type: "PROCEDURE" | "FUNCTION" | "PACKAGE" | "SEQUENCE";
+}
+
 export interface OracleForeignKeyRow {
   owner: string;
   constraint_name: string;
@@ -203,6 +209,18 @@ export class OracleAdapter implements DbAdapter {
         {},
         options,
       );
+      const schemaObjectResult = await connection.execute<OracleSchemaObjectRow>(
+        `
+        select owner, object_name, object_type
+        from all_objects
+        where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'SEQUENCE')
+          and owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+          and generated = 'N'
+        order by owner, object_type, object_name
+        `,
+        {},
+        options,
+      );
 
       return normalizeOracleMetadataRows(
         profile.database,
@@ -211,6 +229,7 @@ export class OracleAdapter implements DbAdapter {
         normalizeOracleRows<OracleForeignKeyRow>(foreignKeyResult.rows ?? []),
         normalizeOracleRows<OraclePrimaryKeyRow>(primaryKeyResult.rows ?? []),
         normalizeOracleRows<OracleIndexRow>(indexResult.rows ?? []),
+        normalizeOracleRows<OracleSchemaObjectRow>(schemaObjectResult.rows ?? []),
       );
     } finally {
       await connection.close().catch(() => undefined);
@@ -225,6 +244,7 @@ export function normalizeOracleMetadataRows(
   foreignKeyRows: OracleForeignKeyRow[] = [],
   primaryKeyRows: OraclePrimaryKeyRow[] = [],
   indexRows: OracleIndexRow[] = [],
+  schemaObjectRows: OracleSchemaObjectRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -266,6 +286,25 @@ export function normalizeOracleMetadataRows(
     });
   }
 
+  for (const row of schemaObjectRows) {
+    const schemaId = `schema:${escapeMetadataIdSegment(row.owner)}`;
+    if (!schemaMap.has(schemaId)) {
+      schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.owner });
+    }
+
+    const kind = oracleSchemaObjectKind(row.object_type);
+    const id = schemaObjectMetadataId(kind, row.owner, row.object_name);
+    if (!tableMap.has(id)) {
+      tableMap.set(id, {
+        id,
+        schemaId,
+        name: row.object_name,
+        kind,
+        searchText: `${row.owner} ${row.object_name}`.trim(),
+      });
+    }
+  }
+
   return {
     catalog,
     server: {
@@ -280,6 +319,16 @@ export function normalizeOracleMetadataRows(
     foreignKeys: normalizeOracleForeignKeys(foreignKeyRows),
     indexes: normalizeOracleIndexes(indexRows),
   };
+}
+
+function oracleSchemaObjectKind(objectType: OracleSchemaObjectRow["object_type"]): "routine" | "package" | "sequence" {
+  if (objectType === "PACKAGE") {
+    return "package";
+  }
+  if (objectType === "SEQUENCE") {
+    return "sequence";
+  }
+  return "routine";
 }
 
 function normalizeOraclePrimaryKeys(rows: OraclePrimaryKeyRow[]): DatabaseMetadata["primaryKeys"] {
@@ -434,6 +483,10 @@ function formatOracleServerVersion(version?: string): string | undefined {
 
 function tableMetadataId(owner: string, tableName: string): string {
   return `table:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(tableName)}`;
+}
+
+function schemaObjectMetadataId(kind: "routine" | "package" | "sequence", owner: string, objectName: string): string {
+  return `${kind}:${escapeMetadataIdSegment(owner)}.${escapeMetadataIdSegment(objectName)}`;
 }
 
 function columnMetadataId(owner: string, tableName: string, columnName: string): string {

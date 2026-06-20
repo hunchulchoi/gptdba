@@ -75,7 +75,7 @@ describe("normalizePostgresMetadataRows", () => {
   });
 
   it("schema-qualifies non-public table and column IDs to avoid collisions", () => {
-    const metadata = normalizePostgresMetadataRows("shop", [
+    const rows = [
       {
         table_schema: "public",
         table_name: "orders",
@@ -102,6 +102,38 @@ describe("normalizePostgresMetadataRows", () => {
         ordinal_position: 2,
         data_type: "timestamp with time zone",
         is_nullable: "YES",
+      },
+    ];
+    const metadata = normalizePostgresMetadataRows("shop", rows);
+
+    const metadataWithObjects = normalizePostgresMetadataRows(
+      "shop",
+      rows,
+      undefined,
+      [],
+      [],
+      [],
+      [
+        { schema_name: "public", object_name: "refresh_orders", object_type: "FUNCTION" },
+        { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
+      ],
+    );
+
+    expect(metadataWithObjects.tables).toEqual([
+      ...metadata.tables,
+      {
+        id: "routine:public.refresh_orders",
+        schemaId: "schema:public",
+        name: "refresh_orders",
+        kind: "routine",
+        searchText: "public refresh_orders",
+      },
+      {
+        id: "sequence:public.order_seq",
+        schemaId: "schema:public",
+        name: "order_seq",
+        kind: "sequence",
+        searchText: "public order_seq",
       },
     ]);
 

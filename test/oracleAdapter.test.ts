@@ -34,6 +34,14 @@ describe("normalizeOracleMetadataRows", () => {
         },
       ],
       "Oracle Database 21c Express Edition Release 21.0.0.0.0 - Production",
+      [],
+      [],
+      [],
+      [
+        { owner: "APP", object_name: "REFRESH_ORDERS", object_type: "PROCEDURE" },
+        { owner: "APP", object_name: "ORDER_API", object_type: "PACKAGE" },
+        { owner: "APP", object_name: "ORDER_SEQ", object_type: "SEQUENCE" },
+      ],
     );
 
     expect(metadata.catalog).toEqual({ id: "catalog:XEPDB1", name: "XEPDB1" });
@@ -52,6 +60,27 @@ describe("normalizeOracleMetadataRows", () => {
         searchText: "APP CUSTOMERS Customer master",
         rowCount: 0,
         comment: "Customer master",
+      },
+      {
+        id: "routine:APP.REFRESH_ORDERS",
+        schemaId: "schema:APP",
+        name: "REFRESH_ORDERS",
+        kind: "routine",
+        searchText: "APP REFRESH_ORDERS",
+      },
+      {
+        id: "package:APP.ORDER_API",
+        schemaId: "schema:APP",
+        name: "ORDER_API",
+        kind: "package",
+        searchText: "APP ORDER_API",
+      },
+      {
+        id: "sequence:APP.ORDER_SEQ",
+        schemaId: "schema:APP",
+        name: "ORDER_SEQ",
+        kind: "sequence",
+        searchText: "APP ORDER_SEQ",
       },
     ]);
     expect(metadata.columns).toEqual([

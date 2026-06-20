@@ -20,6 +20,7 @@ interface TreeCommand {
 
 type TreeIcon = vscode.TreeItem["iconPath"];
 type TreeIconFactory = (id: string, color?: string) => TreeIcon;
+type SchemaObjectKind = TableMetadata["kind"];
 
 interface SemanticOverlayReader {
   getOverlay(profileId: string): Promise<SemanticOverlay>;
@@ -39,6 +40,14 @@ const DEFAULT_COMMAND_IDS: DatabaseProfilesTreeCommandIds = {
   openTableDetails: "gptdba.openTableDetails",
 };
 
+const SCHEMA_OBJECT_GROUPS: Array<{ kind: SchemaObjectKind; label: string }> = [
+  { kind: "table", label: "Tables" },
+  { kind: "view", label: "Views" },
+  { kind: "routine", label: "Routines" },
+  { kind: "package", label: "Packages" },
+  { kind: "sequence", label: "Sequences" },
+];
+
 const TREE_ICONS = {
   inactiveProfile: "plug",
   activeProfile: "server",
@@ -50,6 +59,9 @@ const TREE_ICONS = {
   schema: "symbol-namespace",
   tablesGroup: "list-tree",
   viewsGroup: "eye",
+  routinesGroup: "symbol-method",
+  packagesGroup: "package",
+  sequencesGroup: "symbol-number",
   table: "table",
   inactiveTable: "table-inactive",
   temporaryTable: "table-temporary",
@@ -80,7 +92,7 @@ export interface DatabaseProfilesTreeItem {
   schemaId?: string;
   tableId?: string;
   columnId?: string;
-  objectKind?: "table" | "view";
+  objectKind?: SchemaObjectKind;
   sectionKind?: "columns" | "indexes";
   label: string;
   description?: string;
@@ -328,15 +340,17 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
     const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
     const tableCounts = countTablesByUsage(tables.filter((table) => table.kind === "table"), metadataByTableId);
-    const viewCount = tables.filter((table) => table.kind === "view").length;
     const groups: DatabaseProfilesTreeItem[] = [];
 
     if (tableCounts.total > 0) {
       groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "table", "Tables", tableCounts));
     }
 
-    if (viewCount > 0) {
-      groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, "view", "Views", viewCount));
+    for (const definition of SCHEMA_OBJECT_GROUPS.filter((group) => group.kind !== "table")) {
+      const count = tables.filter((table) => table.kind === definition.kind).length;
+      if (count > 0) {
+        groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, definition.kind, definition.label, count));
+      }
     }
 
     return groups;
@@ -358,7 +372,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !table.profileId || !table.tableId) {
+    if (!this.metadataStore || !table.profileId || !table.tableId || !isColumnBearingObjectKind(table.objectKind)) {
       return [];
     }
 
@@ -434,7 +448,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private toObjectGroupTreeItem(
     profileId: string,
     schemaId: string,
-    objectKind: "table" | "view",
+    objectKind: SchemaObjectKind,
     label: string,
     count: number | { used: number; total: number },
   ): DatabaseProfilesTreeItem {
@@ -447,9 +461,9 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label,
       description: formatObjectGroupDescription(count),
       tooltip: formatObjectGroupTooltip(label, count, this.hideUnusedTables, this.showFavoriteTablesOnly),
-      iconPath: this.icon(objectKind === "table" ? TREE_ICONS.tablesGroup : TREE_ICONS.viewsGroup),
+      iconPath: this.icon(schemaObjectGroupIconId(objectKind)),
       collapsibleState: TREE_ITEM_COLLAPSED,
-      contextValue: objectKind === "table" ? "databaseTablesGroup" : "databaseViewsGroup",
+      contextValue: schemaObjectGroupContextValue(objectKind),
     };
   }
 
@@ -464,12 +478,13 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       profileId,
       schemaId: table.schemaId,
       tableId: table.id,
+      objectKind: table.kind,
       label: table.name,
       description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata), metadata?.favorite ? "charts.yellow" : undefined),
-      collapsibleState: TREE_ITEM_COLLAPSED,
-      command: {
+      collapsibleState: isColumnBearingObjectKind(table.kind) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
+      command: isColumnBearingObjectKind(table.kind) ? {
         command: this.commandIds.openTableDetails,
         title: "Open Table Details",
         arguments: [
@@ -481,7 +496,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
             label: table.name,
           },
         ],
-      },
+      } : undefined,
       contextValue: metadata?.favorite ? "databaseTable databaseTableFavorite" : "databaseTable",
     };
   }
@@ -634,6 +649,40 @@ function databaseIconId(adapterId?: string): string {
   }
 
   return TREE_ICONS.database;
+}
+
+function schemaObjectGroupIconId(kind: SchemaObjectKind): string {
+  switch (kind) {
+    case "table":
+      return TREE_ICONS.tablesGroup;
+    case "view":
+      return TREE_ICONS.viewsGroup;
+    case "routine":
+      return TREE_ICONS.routinesGroup;
+    case "package":
+      return TREE_ICONS.packagesGroup;
+    case "sequence":
+      return TREE_ICONS.sequencesGroup;
+  }
+}
+
+function schemaObjectGroupContextValue(kind: SchemaObjectKind): string {
+  switch (kind) {
+    case "table":
+      return "databaseTablesGroup";
+    case "view":
+      return "databaseViewsGroup";
+    case "routine":
+      return "databaseRoutinesGroup";
+    case "package":
+      return "databasePackagesGroup";
+    case "sequence":
+      return "databaseSequencesGroup";
+  }
+}
+
+function isColumnBearingObjectKind(kind?: SchemaObjectKind): boolean {
+  return kind === "table" || kind === "view";
 }
 
 function formatProfileServerDescription(

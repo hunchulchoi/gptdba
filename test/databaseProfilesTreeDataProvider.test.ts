@@ -259,7 +259,36 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         }
 
         return table;
-      }),
+      }).concat([
+        {
+          id: "table:order_summary",
+          schemaId: "schema:public",
+          name: "order_summary",
+          kind: "view",
+          searchText: "public order summary",
+        },
+        {
+          id: "routine:public.refresh_orders",
+          schemaId: "schema:public",
+          name: "refresh_orders",
+          kind: "routine",
+          searchText: "public refresh orders",
+        },
+        {
+          id: "package:public.order_pkg",
+          schemaId: "schema:public",
+          name: "order_pkg",
+          kind: "package",
+          searchText: "public order package",
+        },
+        {
+          id: "sequence:public.order_seq",
+          schemaId: "schema:public",
+          name: "order_seq",
+          kind: "sequence",
+          searchText: "public order sequence",
+        },
+      ]),
       columns: sampleMetadata.columns.map((column) =>
         column.id === "column:orders.total_amount" ? { ...column, comment: "총 주문 금액" } : column,
       ),
@@ -357,6 +386,34 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         description: "(3/4)",
         iconPath: { id: "list-tree" },
         contextValue: "databaseTablesGroup",
+      }),
+      expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:view`,
+        label: "Views",
+        description: "(1)",
+        iconPath: { id: "eye" },
+        contextValue: "databaseViewsGroup",
+      }),
+      expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:routine`,
+        label: "Routines",
+        description: "(1)",
+        iconPath: { id: "symbol-method" },
+        contextValue: "databaseRoutinesGroup",
+      }),
+      expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:package`,
+        label: "Packages",
+        description: "(1)",
+        iconPath: { id: "package" },
+        contextValue: "databasePackagesGroup",
+      }),
+      expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:sequence`,
+        label: "Sequences",
+        description: "(1)",
+        iconPath: { id: "symbol-number" },
+        contextValue: "databaseSequencesGroup",
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
