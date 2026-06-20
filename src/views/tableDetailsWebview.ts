@@ -247,8 +247,55 @@ export function renderTableDetailsWebviewHtml(
       background: color-mix(in srgb, var(--surface), var(--accent) 14%);
     }
 
+    .metadata-table tbody tr.not-null-row {
+      background: color-mix(in srgb, var(--surface), var(--vscode-charts-yellow) 8%);
+    }
+
+    .metadata-table tbody tr.not-null-row:hover {
+      background: color-mix(in srgb, var(--surface), var(--vscode-charts-yellow) 14%);
+    }
+
     .column-name-cell {
       min-width: 150px;
+    }
+
+    .column-name-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .column-key-icons {
+      display: inline-flex;
+      gap: 3px;
+      flex: 0 0 auto;
+    }
+
+    .column-key-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 16px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 0 3px;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .column-key-icon-pk {
+      border-color: var(--vscode-charts-yellow);
+      color: var(--vscode-charts-yellow);
+      background: color-mix(in srgb, var(--field), var(--vscode-charts-yellow) 18%);
+    }
+
+    .column-key-icon-fk {
+      border-color: var(--vscode-charts-blue);
+      color: var(--vscode-charts-blue);
+      background: color-mix(in srgb, var(--field), var(--vscode-charts-blue) 18%);
     }
 
     .column-db-comment {
@@ -765,9 +812,9 @@ function renderColumns(model: TableDetailsPresentationModel): string {
       <tr><th>#</th><th>Name</th><th>Type</th><th>NN</th><th>Key</th><th>User Metadata</th></tr>
     </thead>
     <tbody>
-      ${model.columns.map((column) => `<tr>
+      ${model.columns.map((column) => `<tr${isNotNullColumn(column) ? ` class="not-null-row"` : ""}>
         <td>${column.ordinal}</td>
-        <td class="column-name-cell">${escapeHtml(column.name)}${renderColumnDbComment(column.comment)}</td>
+        <td class="column-name-cell"><span class="column-name-wrap">${renderColumnKeyIcons(column)}<span>${escapeHtml(column.name)}</span></span>${renderColumnDbComment(column.comment)}</td>
         <td>${escapeHtml(column.dataType)}</td>
         <td>${escapeHtml(column.nullableText)}</td>
         <td>${escapeHtml(column.keyRole)}</td>
@@ -783,6 +830,20 @@ function renderColumns(model: TableDetailsPresentationModel): string {
       </tr>`).join("\n")}
     </tbody>
   </table>`;
+}
+
+function isNotNullColumn(column: TableDetailsPresentationModel["columns"][number]): boolean {
+  const nullableText = column.nullableText.trim().toLowerCase();
+  return nullableText === "nn" || nullableText === "not null";
+}
+
+function renderColumnKeyIcons(column: TableDetailsPresentationModel["columns"][number]): string {
+  const roles = new Set(column.keyRole.split(/\s+/).map((role) => role.trim().toUpperCase()).filter(Boolean));
+  const icons = [
+    roles.has("PK") ? `<span class="column-key-icon column-key-icon-pk" aria-label="Primary key" title="Primary key">PK</span>` : "",
+    roles.has("FK") ? `<span class="column-key-icon column-key-icon-fk" aria-label="Foreign key" title="Foreign key">FK</span>` : "",
+  ].filter(Boolean);
+  return icons.length > 0 ? `<span class="column-key-icons">${icons.join("")}</span>` : "";
 }
 
 function renderColumnMemo(column: TableDetailsPresentationModel["columns"][number]): string {

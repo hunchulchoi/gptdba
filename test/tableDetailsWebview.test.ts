@@ -42,6 +42,19 @@ describe("renderTableDetailsWebviewHtml", () => {
       },
       columns: [
         {
+          id: "column:orders.id",
+          name: "id",
+          ordinal: 1,
+          dataType: "integer",
+          nullableText: "not null",
+          keyRole: "PK",
+          comment: "Order id",
+          userComment: "",
+          userNote: "",
+          personalInfo: false,
+          encrypted: false,
+        },
+        {
           id: "column:orders.customer_id",
           name: "customer_id",
           ordinal: 2,
@@ -120,6 +133,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).not.toContain("<th>DB Comment</th>");
     expect(html).toContain("<th>NN</th>");
     expect(html).not.toContain("<th>Null</th>");
+    expect(html).toContain('class="not-null-row"');
+    expect(html).toContain('class="column-key-icons"');
+    expect(html).toContain('class="column-key-icon column-key-icon-pk"');
+    expect(html).toContain('class="column-key-icon column-key-icon-fk"');
+    expect(html.indexOf('aria-label="Primary key"')).toBeLessThan(html.indexOf(">id<"));
+    expect(html.indexOf('aria-label="Foreign key"')).toBeLessThan(html.indexOf(">customer_id<"));
     expect(html).toContain('class="column-flags"');
     expect(html).toContain(".metadata-table tbody tr:nth-child(even)");
     expect(html).toContain(".metadata-table tbody tr:hover");
