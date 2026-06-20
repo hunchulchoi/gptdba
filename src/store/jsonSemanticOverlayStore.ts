@@ -38,6 +38,14 @@ export class JsonSemanticOverlayStore {
     return this.saveTableMetadata(profileId, tableId, { note });
   }
 
+  async saveSchemaObjectMetadata(
+    profileId: string,
+    objectId: string,
+    input: TableMetadataInput,
+  ): Promise<SemanticOverlay> {
+    return this.saveTableMetadata(profileId, objectId, input);
+  }
+
   async saveTableMetadata(
     profileId: string,
     tableId: string,

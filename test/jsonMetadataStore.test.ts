@@ -24,6 +24,39 @@ describe("JsonMetadataStore", () => {
     await expect(store.listTables()).resolves.toHaveLength(4);
   });
 
+  it("exposes schema objects through type-neutral accessors", async () => {
+    const store = new JsonMetadataStore(dir);
+    await store.saveMetadata(
+      { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
+      {
+        ...sampleMetadata,
+        tables: [
+          ...sampleMetadata.tables,
+          {
+            id: "procedure:APP_USER.CLOSE_DAY",
+            schemaId: "schema:APP_USER",
+            name: "CLOSE_DAY",
+            kind: "procedure",
+            searchText: "APP_USER CLOSE_DAY",
+          },
+        ],
+      },
+    );
+
+    await expect(store.getSchemaObject("procedure:APP_USER.CLOSE_DAY")).resolves.toMatchObject({
+      kind: "procedure",
+      name: "CLOSE_DAY",
+    });
+    await expect(store.listSchemaObjects()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "procedure:APP_USER.CLOSE_DAY",
+          kind: "procedure",
+        }),
+      ]),
+    );
+  });
+
   it("returns a one-hop table neighborhood", async () => {
     const store = new JsonMetadataStore(dir);
     await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);

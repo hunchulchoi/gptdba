@@ -41,15 +41,36 @@ export interface SchemaMetadata {
   name: string;
 }
 
-export interface TableMetadata {
+export type SchemaObjectKind = "table" | "view" | "procedure" | "function" | "package" | "sequence";
+
+export interface BaseSchemaObjectMetadata {
   id: string;
   schemaId: string;
   name: string;
-  kind: "table" | "view" | "procedure" | "function" | "package" | "sequence";
+  kind: SchemaObjectKind;
   searchText: string;
-  rowCount?: number;
   comment?: string;
 }
+
+export interface RelationalSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "table" | "view";
+  rowCount?: number;
+}
+
+export interface RoutineSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "procedure" | "function" | "package";
+}
+
+export interface SequenceSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "sequence";
+}
+
+export type SchemaObjectMetadata =
+  | RelationalSchemaObjectMetadata
+  | RoutineSchemaObjectMetadata
+  | SequenceSchemaObjectMetadata;
+
+export type TableMetadata = SchemaObjectMetadata;
 
 export interface ColumnMetadata {
   id: string;

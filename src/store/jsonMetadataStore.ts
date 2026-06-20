@@ -11,6 +11,7 @@ import {
   PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
+  SchemaObjectMetadata,
   SchemaMetadata,
   TableMetadata,
 } from "../domain/types";
@@ -78,13 +79,21 @@ export class JsonMetadataStore implements MetadataStore {
     return (await this.load()).metadata.schemas;
   }
 
-  async listTables(): Promise<TableMetadata[]> {
+  async listSchemaObjects(): Promise<SchemaObjectMetadata[]> {
     return (await this.load()).metadata.tables;
   }
 
-  async getTable(tableId: string): Promise<TableMetadata | undefined> {
+  async getSchemaObject(objectId: string): Promise<SchemaObjectMetadata | undefined> {
     const { metadata } = await this.load();
-    return metadata.tables.find((table) => table.id === tableId);
+    return metadata.tables.find((table) => table.id === objectId);
+  }
+
+  async listTables(): Promise<TableMetadata[]> {
+    return this.listSchemaObjects();
+  }
+
+  async getTable(tableId: string): Promise<TableMetadata | undefined> {
+    return this.getSchemaObject(tableId);
   }
 
   async getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>> {

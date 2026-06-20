@@ -67,7 +67,7 @@ export function createTableDetailsPresentationModel(
       { label: "Schema", value: input.schema?.name ?? input.table.schemaId },
       { label: "Table ID", value: input.table.id },
       { label: "Kind", value: input.table.kind },
-      { label: "Rows", value: formatRowCount(input.table.rowCount) },
+      { label: "Rows", value: formatRowCount(schemaObjectRowCount(input.table)) },
       { label: "Database comment", value: input.table.comment ?? "" },
     ],
     tableMetadata: {
@@ -151,4 +151,8 @@ function formatColumnList(columnIds: string[], columnsById: Map<string, ColumnMe
 
 function formatRowCount(rowCount: number | undefined): string {
   return (rowCount ?? 0).toLocaleString("en-US");
+}
+
+function schemaObjectRowCount(table: TableMetadata): number | undefined {
+  return table.kind === "table" || table.kind === "view" ? table.rowCount : undefined;
 }

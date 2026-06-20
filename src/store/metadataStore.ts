@@ -9,6 +9,7 @@ import {
   PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
+  SchemaObjectMetadata,
   SchemaMetadata,
   TableMetadata,
 } from "../domain/types";
@@ -31,6 +32,8 @@ export interface MetadataStore {
   getServerMetadata(): Promise<DatabaseServerMetadata | undefined>;
   searchEntities(query: SearchQuery): Promise<SearchResult[]>;
   listSchemas(): Promise<SchemaMetadata[]>;
+  listSchemaObjects(): Promise<SchemaObjectMetadata[]>;
+  getSchemaObject(objectId: string): Promise<SchemaObjectMetadata | undefined>;
   listTables(): Promise<TableMetadata[]>;
   getTable(tableId: string): Promise<TableMetadata | undefined>;
   getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>>;

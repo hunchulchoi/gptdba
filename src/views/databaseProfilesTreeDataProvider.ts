@@ -730,7 +730,7 @@ function pluralize(label: string, count: number): string {
 function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const parts = [
     metadata?.comment ?? table.comment,
-    formatRowCount(table.rowCount),
+    formatRowCount(schemaObjectRowCount(table)),
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -745,9 +745,13 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
     metadata?.favorite ? "Favorite" : undefined,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
-    formatRowCount(table.rowCount),
+    formatRowCount(schemaObjectRowCount(table)),
   ];
   return details.filter(Boolean).join("\n");
+}
+
+function schemaObjectRowCount(table: TableMetadata): number | undefined {
+  return table.kind === "table" || table.kind === "view" ? table.rowCount : undefined;
 }
 
 function formatRowCount(rowCount: number | undefined): string {

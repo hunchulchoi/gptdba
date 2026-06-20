@@ -1,4 +1,4 @@
-import { ConnectionProfile, DatabaseMetadata } from "../domain/types";
+import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
 import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
@@ -94,7 +94,7 @@ export class DatabaseIndexingService {
       return;
     }
 
-    const collectedTables = metadata.tables.filter((table) => table.kind === "table");
+    const collectedTables = metadata.tables.filter(isCollectedTable);
     const overlay = await this.overlayStore.getOverlay?.(profileId);
     const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
     for (const table of collectedTables) {
@@ -109,6 +109,10 @@ export class DatabaseIndexingService {
       await this.overlayStore.saveTableMetadata(profileId, table.id, input);
     }
   }
+}
+
+function isCollectedTable(table: DatabaseMetadata["tables"][number]): table is RelationalSchemaObjectMetadata {
+  return table.kind === "table";
 }
 
 function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {

@@ -119,6 +119,26 @@ describe("JsonSemanticOverlayStore", () => {
     ]);
   });
 
+  it("saves object metadata through a schema-object overlay accessor", async () => {
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await store.saveSchemaObjectMetadata("profile-1", "view:APP_USER.CURRENT_ORDERS", {
+      comment: "Current order view",
+      favorite: true,
+      tags: ["order"],
+    });
+
+    const overlay = await store.getOverlay("profile-1");
+    expect(overlay.tableMetadata).toEqual([
+      expect.objectContaining({
+        tableId: "view:APP_USER.CURRENT_ORDERS",
+        comment: "Current order view",
+        favorite: true,
+        tags: ["order"],
+      }),
+    ]);
+  });
+
   it("loads legacy semantic overlays when JSONL has not been created yet", async () => {
     await writeFile(
       `${dir}/semantic-overlays.json`,
