@@ -145,7 +145,7 @@ export class JsonSemanticOverlayStore {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as JsonlOverlayRecord);
+        .map((line, index) => parseJsonlOverlayRecord(this.filePath, index + 1, line));
     } catch (error) {
       if (isMissingFileError(error)) {
         return this.loadLegacyRecords();
@@ -171,6 +171,15 @@ export class JsonSemanticOverlayStore {
 
       throw error;
     }
+  }
+}
+
+function parseJsonlOverlayRecord(filePath: string, lineNumber: number, line: string): JsonlOverlayRecord {
+  try {
+    return JSON.parse(line) as JsonlOverlayRecord;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Invalid JSON";
+    throw new Error(`${filePath}:${lineNumber} contains invalid JSONL. Each line must be one JSON object. ${reason}`);
   }
 }
 

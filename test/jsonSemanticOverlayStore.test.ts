@@ -156,4 +156,13 @@ describe("JsonSemanticOverlayStore", () => {
       expect.objectContaining({ sourceTableId: "table:orders", targetTableId: "table:customers" }),
     ]);
   });
+
+  it("reports the JSONL file and line when an overlay record is malformed", async () => {
+    await writeFile(`${dir}/table-metadata-overlays.jsonl`, "{}{}\n", "utf8");
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await expect(store.getOverlay("profile-1")).rejects.toThrow(
+      `${dir}/table-metadata-overlays.jsonl:1 contains invalid JSONL`,
+    );
+  });
 });

@@ -169,15 +169,19 @@ export function activate(context: vscode.ExtensionContext): void {
       await refreshDatabaseStatus(statusBar, profiles, store);
     }),
     vscodeApi.commands.registerCommand("gptdba.refreshTables", async () => {
-      const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
-      if (result.ok) {
-        await vscodeApi.window.showInformationMessage(result.message);
-        await refreshDatabaseStatus(statusBar, profiles, store);
-        profilesTreeProvider.refresh();
-        return;
-      }
+      try {
+        const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
+        if (result.ok) {
+          await vscodeApi.window.showInformationMessage(result.message);
+          await refreshDatabaseStatus(statusBar, profiles, store);
+          profilesTreeProvider.refresh();
+          return;
+        }
 
-      await vscodeApi.window.showWarningMessage(result.message);
+        await vscodeApi.window.showWarningMessage(result.message);
+      } catch (error) {
+        await vscodeApi.window.showErrorMessage(messageFromError(error));
+      }
     }),
     vscodeApi.commands.registerCommand("gptdba.hideUnusedTables", async () => {
       await setUnusedTablesFilter(vscodeApi, profilesTreeProvider, true, context.globalState);
@@ -396,15 +400,19 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscodeApi.window.showInformationMessage(await handlers.analyzeTableImpact(tableId));
     }),
     vscodeApi.commands.registerCommand("gptdba.indexDatabaseMetadata", async () => {
-      const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
-      if (result.ok) {
-        await vscodeApi.window.showInformationMessage(result.message);
-        await refreshDatabaseStatus(statusBar, profiles, store);
-        profilesTreeProvider.refresh();
-        return;
-      }
+      try {
+        const result = await indexActiveDatabaseWithProgress(vscodeApi, indexingService);
+        if (result.ok) {
+          await vscodeApi.window.showInformationMessage(result.message);
+          await refreshDatabaseStatus(statusBar, profiles, store);
+          profilesTreeProvider.refresh();
+          return;
+        }
 
-      await vscodeApi.window.showWarningMessage(result.message);
+        await vscodeApi.window.showWarningMessage(result.message);
+      } catch (error) {
+        await vscodeApi.window.showErrorMessage(messageFromError(error));
+      }
     }),
   );
 
