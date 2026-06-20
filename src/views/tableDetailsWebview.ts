@@ -141,6 +141,28 @@ export function renderTableDetailsWebviewHtml(
       padding: 3px 6px;
     }
 
+    .tag-editor {
+      display: grid;
+      gap: 6px;
+    }
+
+    .tag-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .tag-chip {
+      border: 1px solid hsl(var(--tag-hue) 56% calc(var(--tag-lightness) - 8%));
+      border-radius: 999px;
+      background: hsl(var(--tag-hue) 72% var(--tag-lightness) / 0.18);
+      color: hsl(var(--tag-hue) 68% max(28%, calc(var(--tag-lightness) - 24%)));
+      padding: 2px 7px;
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
     input, textarea, select {
       box-sizing: border-box;
       width: 100%;
@@ -440,7 +462,7 @@ export function renderTableDetailsWebviewHtml(
       <div class="user-metadata-grid">
         <label class="kv"><span class="label">Usage</span>${renderUsageControl(model.tableMetadata.usageStatus)}</label>
         <label class="kv"><span class="label">Category</span><input name="table-category" value="${escapeHtml(model.tableMetadata.category)}" data-original="${escapeHtml(model.tableMetadata.category)}"></label>
-        <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}"></label>
+        <label class="kv"><span class="label">Tags</span><span class="tag-editor"><input name="table-tags" list="table-tag-options" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}">${renderTagOptions(model)}${renderTagChips(model)}</span></label>
       </div>
       <label class="kv"><span class="label">Memo</span><textarea name="table-memo" data-original="${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}">${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}</textarea></label>
     </section>
@@ -479,6 +501,7 @@ export function renderTableDetailsWebviewHtml(
     const vscode = acquireVsCodeApi();
     const detailsForm = document.getElementById("table-details-form");
     const saveButton = document.getElementById("save-changes");
+    const knownCategoryTags = new Set(${JSON.stringify(model.tableMetadata.tagOptions.map((option) => option.label))});
     let tableDataLoaded = false;
 
     function escapeHtml(value) {
@@ -521,6 +544,26 @@ export function renderTableDetailsWebviewHtml(
           encrypted: row.querySelector('[name="column-encrypted"]').checked
         }))
       };
+    }
+
+    function parseCategoryTags(value, fallbackCategory) {
+      return String(value).split(",").map((token) => token.trim()).filter(Boolean).map((token) => {
+        const separatorIndex = token.indexOf(":");
+        if (separatorIndex < 0) {
+          return (fallbackCategory ? fallbackCategory + ":" : "") + token;
+        }
+        return token.slice(0, separatorIndex).trim() + ":" + token.slice(separatorIndex + 1).trim();
+      }).filter((token) => !token.endsWith(":"));
+    }
+
+    function confirmNewCategoryTags(payload) {
+      const category = String(payload.table.category || "");
+      const tags = parseCategoryTags(payload.table.tagsText || "", category);
+      const newTags = tags.filter((tag) => !knownCategoryTags.has(tag));
+      if (newTags.length === 0) {
+        return true;
+      }
+      return window.confirm("새 태그를 추가할까요?\\n" + newTags.join(", "));
     }
 
     function hasDirtyFields() {
@@ -568,9 +611,13 @@ export function renderTableDetailsWebviewHtml(
 
     detailsForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      const payload = buildSavePayload();
+      if (!confirmNewCategoryTags(payload)) {
+        return;
+      }
       vscode.postMessage({
         type: "saveTableDetailsMetadata",
-        ...buildSavePayload()
+        ...payload
       });
     });
 
@@ -666,6 +713,24 @@ function renderUsageSelect(value: string): string {
   return `<select name="table-usage" data-original="${escapeHtml(value)}">${options.map(([optionValue, label]) =>
     `<option value="${escapeHtml(optionValue)}"${optionValue === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
   ).join("")}</select>`;
+}
+
+function renderTagOptions(model: TableDetailsPresentationModel): string {
+  if (model.tableMetadata.tagOptions.length === 0) {
+    return "";
+  }
+  return `<datalist id="table-tag-options">${model.tableMetadata.tagOptions
+    .map((option) => `<option value="${escapeHtml(option.label)}"></option>`)
+    .join("")}</datalist>`;
+}
+
+function renderTagChips(model: TableDetailsPresentationModel): string {
+  if (model.tableMetadata.tagChips.length === 0) {
+    return "";
+  }
+  return `<span class="tag-chips">${model.tableMetadata.tagChips
+    .map((chip) => `<span class="tag-chip" style="${escapeHtml(chip.style)}">${escapeHtml(chip.label)}</span>`)
+    .join("")}</span>`;
 }
 
 function renderTableTitleComment(model: TableDetailsPresentationModel): string {

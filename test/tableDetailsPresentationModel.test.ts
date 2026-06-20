@@ -84,9 +84,13 @@ describe("createTableDetailsPresentationModel", () => {
       category: "reservation",
       comment: "Order header",
       note: "Used by checkout",
-      tagsText: "sales, core",
+      tagsText: "reservation:sales, reservation:core",
       favorite: true,
     });
+    expect(model.tableMetadata.tagOptions.map((option) => option.label)).toEqual(["reservation:core", "reservation:sales"]);
+    expect(model.tableMetadata.tagChips.map((chip) => chip.label)).toEqual(["reservation:sales", "reservation:core"]);
+    expect(model.tableMetadata.tagChips[0].hue).toBe(model.tableMetadata.tagChips[1].hue);
+    expect(model.tableMetadata.tagChips[0].lightness).not.toBe(model.tableMetadata.tagChips[1].lightness);
     expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
       ["id", "NN", "PK", "", ""],
       ["customer_id", "NN", "FK", "", "Buyer"],

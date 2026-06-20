@@ -12,6 +12,7 @@ import {
   ErdPresentationModel,
   ErdPresentationNode,
 } from "../core/erdPresentationModel";
+import { createCategoryTagChips } from "../core/semanticTagPresentation";
 
 interface Point {
   x: number;
@@ -423,7 +424,12 @@ function renderTags(metadata?: TableMetadataOverlay): string {
     return "";
   }
 
-  return `<text class="tags" x="14" y="106">${escapeHtml(truncate(metadata.tags.map((tag) => `#${tag}`).join(" "), 32))}</text>`;
+  const chips = createCategoryTagChips(metadata.category ?? "", metadata.tags);
+  const spans = chips.map((chip, index) => {
+    const color = `hsl(${chip.hue} 68% ${chip.lightness}%)`;
+    return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${color}">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
+  }).join("");
+  return `<text class="tags" x="14" y="106">${spans}</text>`;
 }
 
 function formatKindAndUsage(kind: TableMetadata["kind"], usageStatus?: TableUsageStatus): string {

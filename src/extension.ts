@@ -34,6 +34,7 @@ import {
 import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
+import { parseCategoryTagText } from "./core/semanticTagPresentation";
 import {
   createDatabaseCommandController,
   indexActiveDatabaseWithProgress as indexActiveDatabaseWithControllerProgress,
@@ -1145,12 +1146,15 @@ async function saveTableDetailsMetadata(
   payload: TableDetailsSavePayload,
 ): Promise<void> {
   const tableMetadata = isRecord(payload.table) ? payload.table : {};
+  const parsedTags = typeof tableMetadata.tagsText === "string"
+    ? parseCategoryTagText(tableMetadata.tagsText, typeof tableMetadata.category === "string" ? tableMetadata.category : "")
+    : { category: typeof tableMetadata.category === "string" ? tableMetadata.category.trim() : "", tags: [] };
   await overlayStore.saveTableMetadata(profileId, tableId, {
     usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
-    category: typeof tableMetadata.category === "string" ? tableMetadata.category.trim() : "",
+    category: parsedTags.category,
     comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
     note: "",
-    tags: typeof tableMetadata.tagsText === "string" ? parseTags(tableMetadata.tagsText) : [],
+    tags: parsedTags.tags,
   });
 
   const columnMetadata = Array.isArray(payload.columns) ? payload.columns : [];

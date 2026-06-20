@@ -60,6 +60,7 @@ describe("renderErdWebviewHtml", () => {
           {
             tableId: "table:orders",
             usageStatus: "inactive",
+            category: "reservation",
             comment: "Legacy order table",
             note: "Order header used by finance reconciliation",
             tags: ["회원", "결제"],
@@ -122,8 +123,9 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("Order header used by finance ...");
     expect(html).toContain("미사용");
     expect(html).toContain("Legacy order table");
-    expect(html).toContain("회원");
-    expect(html).toContain("결제");
+    expect(html).toContain("reservation:회원");
+    expect(html).toContain("reservation:결제");
+    expect(html).toContain("hsl(");
     expect(html).toContain("business customer");
     expect(html).toContain("semantic-edge");
     expect(html).toContain("addTableNote");

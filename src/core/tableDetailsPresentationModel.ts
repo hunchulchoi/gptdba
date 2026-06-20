@@ -7,6 +7,13 @@ import {
   TableMetadata,
 } from "../domain/types";
 import { SemanticOverlay, TableUsageStatus } from "../domain/semanticOverlay";
+import {
+  CategoryTagChip,
+  CategoryTagOption,
+  buildCategoryTagOptions,
+  createCategoryTagChips,
+  formatCategoryTagText,
+} from "./semanticTagPresentation";
 
 export interface TableDetailsPresentationInput {
   table: TableMetadata;
@@ -29,6 +36,8 @@ export interface TableDetailsPresentationModel {
     comment: string;
     note: string;
     tagsText: string;
+    tagOptions: CategoryTagOption[];
+    tagChips: CategoryTagChip[];
     favorite: boolean;
   };
   columns: Array<{
@@ -76,7 +85,9 @@ export function createTableDetailsPresentationModel(
       category: tableOverlay?.category ?? "",
       comment: tableOverlay?.comment ?? "",
       note: tableOverlay?.note ?? "",
-      tagsText: tableOverlay?.tags?.join(", ") ?? "",
+      tagsText: formatCategoryTagText(tableOverlay?.category ?? "", tableOverlay?.tags ?? []),
+      tagOptions: buildCategoryTagOptions(input.overlay.tableMetadata),
+      tagChips: createCategoryTagChips(tableOverlay?.category ?? "", tableOverlay?.tags ?? []),
       favorite: tableOverlay?.favorite ?? false,
     },
     columns: [...input.columns]
