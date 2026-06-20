@@ -231,6 +231,7 @@ describe("createCommandHandlers", () => {
 
       await expect(selectionPromise).resolves.toBe("table:customers");
       expect(quickPick.items.map((item) => item.label)).toEqual(["customers"]);
+      expect(quickPick.items[0]).toMatchObject({ alwaysShow: true });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

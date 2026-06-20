@@ -450,7 +450,9 @@ export async function showTableSearchQuickPick(
   profileId: string,
   debounceMs = 180,
 ): Promise<string | undefined> {
-  const quickPick = vscodeApi.window.createQuickPick<{ label: string; description: string; detail: string; tableId: string }>();
+  const quickPick = vscodeApi.window.createQuickPick<
+    vscode.QuickPickItem & { label: string; description: string; detail: string; tableId: string }
+  >();
   const disposables: vscode.Disposable[] = [];
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
@@ -491,6 +493,7 @@ export async function showTableSearchQuickPick(
             label: result.label,
             description: result.description,
             detail: result.detail,
+            alwaysShow: true,
             tableId: result.tableId,
           }));
         } catch (error) {
