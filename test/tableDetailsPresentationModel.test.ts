@@ -66,7 +66,18 @@ describe("createTableDetailsPresentationModel", () => {
             updatedAt: "2026-06-19T00:00:00.000Z",
           },
         ],
-        virtualForeignKeys: [],
+        virtualForeignKeys: [
+          {
+            id: "virtual-fk:orders-total-products",
+            sourceTableId: "table:orders",
+            sourceColumnId: "column:orders.total_amount",
+            targetTableId: "table:products",
+            targetColumnId: "column:products.id",
+            label: "amount maps to product",
+            note: "Legacy semantic link",
+            createdAt: "2026-06-20T00:00:00.000Z",
+          },
+        ],
       },
     });
 
@@ -92,12 +103,13 @@ describe("createTableDetailsPresentationModel", () => {
     expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
       ["id", "NN", "PK", "", ""],
       ["customer_id", "NN", "FK", "", "Buyer"],
-      ["total_amount", "NN", "", "", ""],
+      ["total_amount", "NN", "FK", "", ""],
       ["optional_note", "", "", "", ""],
     ]);
-    expect(model.relationships.map((relationship) => relationship.summary)).toEqual([
-      "orders.customer_id -> customers.id",
-      "order_items.order_id -> orders.id",
+    expect(model.relationships).toEqual([
+      { name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" },
+      { name: "order_items_order_id_fkey", direction: "incoming", summary: "order_items.order_id -> orders.id" },
+      { name: "Virtual FK: amount maps to product", direction: "outgoing", summary: "orders.total_amount -> products.id" },
     ]);
     expect(model.indexes).toEqual([
       {

@@ -1163,6 +1163,13 @@ async function createTableDetailsModel(
     relatedTableIds.add(foreignKey.sourceTableId);
     relatedTableIds.add(foreignKey.targetTableId);
   }
+  for (const foreignKey of overlay.virtualForeignKeys) {
+    if (foreignKey.sourceTableId !== tableId && foreignKey.targetTableId !== tableId) {
+      continue;
+    }
+    relatedTableIds.add(foreignKey.sourceTableId);
+    relatedTableIds.add(foreignKey.targetTableId);
+  }
   const relatedColumnsByTableId = await store.getColumnsForTables([...relatedTableIds]);
   const columns = columnsByTableId[tableId] ?? [];
   const allColumns = [

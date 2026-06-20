@@ -127,7 +127,10 @@ describe("renderTableDetailsWebviewHtml", () => {
         },
       ],
       primaryKeys: [{ name: "orders_pkey", columnsText: "id" }],
-      relationships: [{ name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" }],
+      relationships: [
+        { name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" },
+        { name: "Virtual FK: amount maps to product", direction: "outgoing", summary: "orders.total_amount -> products.id" },
+      ],
       indexes: [{ name: "orders_customer_id_idx", unique: false, columnsText: "customer_id" }],
       statistics: {
         available: false,
@@ -197,6 +200,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html.indexOf('class="column-flags"')).toBeLessThan(html.indexOf('name="column-memo"'));
     expect(html).toContain("orders_customer_id_idx");
     expect(html).toContain("orders.customer_id -&gt; customers.id");
+    expect(html).toContain("Virtual FK: amount maps to product");
+    expect(html).toContain("orders.total_amount -&gt; products.id");
     expect(html).toContain("Load statistics");
     expect(html).toContain('role="tablist"');
     expect(html).toContain('class="sticky-detail-nav"');

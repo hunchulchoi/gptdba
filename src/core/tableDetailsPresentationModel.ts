@@ -6,7 +6,7 @@ import {
   SchemaMetadata,
   TableMetadata,
 } from "../domain/types";
-import { SemanticOverlay, TableUsageStatus } from "../domain/semanticOverlay";
+import { SemanticOverlay, TableUsageStatus, VirtualForeignKey } from "../domain/semanticOverlay";
 import {
   CategoryTagChip,
   CategoryTagOption,
@@ -63,11 +63,19 @@ export function createTableDetailsPresentationModel(
 ): TableDetailsPresentationModel {
   const tableOverlay = input.overlay.tableMetadata.find((metadata) => metadata.tableId === input.table.id);
   const columnOverlayById = new Map(input.overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
+  const virtualForeignKeys = input.overlay.virtualForeignKeys.filter(
+    (foreignKey) => foreignKey.sourceTableId === input.table.id || foreignKey.targetTableId === input.table.id,
+  );
   const primaryColumnIds = new Set(input.primaryKeys.flatMap((primaryKey) => primaryKey.columnIds));
   const foreignColumnIds = new Set(
-    input.foreignKeys
-      .filter((foreignKey) => foreignKey.sourceTableId === input.table.id)
-      .flatMap((foreignKey) => foreignKey.sourceColumnIds),
+    [
+      ...input.foreignKeys
+        .filter((foreignKey) => foreignKey.sourceTableId === input.table.id)
+        .flatMap((foreignKey) => foreignKey.sourceColumnIds),
+      ...virtualForeignKeys
+        .filter((foreignKey) => foreignKey.sourceTableId === input.table.id && foreignKey.sourceColumnId)
+        .map((foreignKey) => foreignKey.sourceColumnId as string),
+    ],
   );
 
   return {
@@ -110,11 +118,18 @@ export function createTableDetailsPresentationModel(
       name: primaryKey.name,
       columnsText: formatColumnList(primaryKey.columnIds, input.columnsById),
     })),
-    relationships: input.foreignKeys.map((foreignKey) => ({
-      name: foreignKey.name,
-      direction: foreignKey.sourceTableId === input.table.id ? "outgoing" : "incoming",
-      summary: formatForeignKeySummary(foreignKey, input.tablesById, input.columnsById),
-    })),
+    relationships: [
+      ...input.foreignKeys.map((foreignKey) => ({
+        name: foreignKey.name,
+        direction: foreignKey.sourceTableId === input.table.id ? "outgoing" as const : "incoming" as const,
+        summary: formatForeignKeySummary(foreignKey, input.tablesById, input.columnsById),
+      })),
+      ...virtualForeignKeys.map((foreignKey) => ({
+        name: formatVirtualForeignKeyName(foreignKey),
+        direction: foreignKey.sourceTableId === input.table.id ? "outgoing" as const : "incoming" as const,
+        summary: formatVirtualForeignKeySummary(foreignKey, input.tablesById, input.columnsById),
+      })),
+    ],
     indexes: input.indexes.map((index) => ({
       name: index.name,
       unique: index.unique,
@@ -146,6 +161,10 @@ function formatColumnKeyRole(
   return "";
 }
 
+function formatVirtualForeignKeyName(foreignKey: VirtualForeignKey): string {
+  return foreignKey.label ? `Virtual FK: ${foreignKey.label}` : "Virtual FK";
+}
+
 function formatForeignKeySummary(
   foreignKey: ForeignKeyMetadata,
   tablesById: Map<string, TableMetadata>,
@@ -154,6 +173,18 @@ function formatForeignKeySummary(
   const sourceTable = tablesById.get(foreignKey.sourceTableId)?.name ?? foreignKey.sourceTableId;
   const targetTable = tablesById.get(foreignKey.targetTableId)?.name ?? foreignKey.targetTableId;
   return `${sourceTable}.${formatColumnList(foreignKey.sourceColumnIds, columnsById)} -> ${targetTable}.${formatColumnList(foreignKey.targetColumnIds, columnsById)}`;
+}
+
+function formatVirtualForeignKeySummary(
+  foreignKey: VirtualForeignKey,
+  tablesById: Map<string, TableMetadata>,
+  columnsById: Map<string, ColumnMetadata>,
+): string {
+  const sourceTable = tablesById.get(foreignKey.sourceTableId)?.name ?? foreignKey.sourceTableId;
+  const targetTable = tablesById.get(foreignKey.targetTableId)?.name ?? foreignKey.targetTableId;
+  const sourceColumn = foreignKey.sourceColumnId ? formatColumnList([foreignKey.sourceColumnId], columnsById) : "";
+  const targetColumn = foreignKey.targetColumnId ? formatColumnList([foreignKey.targetColumnId], columnsById) : "";
+  return `${sourceTable}${sourceColumn ? `.${sourceColumn}` : ""} -> ${targetTable}${targetColumn ? `.${targetColumn}` : ""}`;
 }
 
 function formatColumnList(columnIds: string[], columnsById: Map<string, ColumnMetadata>): string {
