@@ -76,7 +76,7 @@ export class DatabaseIndexingService {
 
     return {
       ok: true,
-      message: `Indexed ${filtered.metadata.tables.length} tables and ${filtered.metadata.columns.length} columns from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
+      message: `Indexed ${formatIndexedMetadataCounts(filtered.metadata)} from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
     };
   }
 
@@ -100,6 +100,18 @@ export class DatabaseIndexingService {
       await this.overlayStore.saveTableMetadata(profileId, table.id, input);
     }
   }
+}
+
+function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
+  const tableKinds = ["table", "view", "routine", "package", "sequence"] as const;
+  const objectParts = tableKinds
+    .map((kind) => {
+      const count = metadata.tables.filter((table) => table.kind === kind).length;
+      return count > 0 ? `${count} ${kind}${count === 1 ? "" : "s"}` : undefined;
+    })
+    .filter(Boolean);
+  const columnCount = metadata.columns.length;
+  return [...objectParts, `${columnCount} column${columnCount === 1 ? "" : "s"}`].join(", ").replace(/, ([^,]*)$/, " and $1");
 }
 
 function formatExcludedTableCount(count: number): string {
