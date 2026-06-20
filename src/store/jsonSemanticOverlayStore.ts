@@ -11,13 +11,15 @@ import {
   TableMetadataOverlay,
   VirtualForeignKey,
 } from "../domain/semanticOverlay";
+import { SchemaObjectKind } from "../domain/types";
 
 interface StoredSemanticOverlays {
   overlays: SemanticOverlay[];
 }
 
 type JsonlOverlayRecord =
-  | ({ kind: "table"; profileId: string } & TableMetadataOverlay)
+  | ({ kind: "object"; profileId: string; objectId: string; objectKind: SchemaObjectKind } & TableMetadataInput & { updatedAt: string })
+  | ({ kind: "table"; profileId: string; category?: string } & TableMetadataOverlay)
   | ({ kind: "column"; profileId: string } & ColumnMetadataOverlay)
   | ({ kind: "virtualForeignKey"; profileId: string } & VirtualForeignKey);
 
@@ -41,9 +43,10 @@ export class JsonSemanticOverlayStore {
   async saveSchemaObjectMetadata(
     profileId: string,
     objectId: string,
+    objectKind: SchemaObjectKind,
     input: TableMetadataInput,
   ): Promise<SemanticOverlay> {
-    return this.saveTableMetadata(profileId, objectId, input);
+    return this.saveObjectMetadata(profileId, objectId, objectKind, input);
   }
 
   async saveTableMetadata(
@@ -51,18 +54,29 @@ export class JsonSemanticOverlayStore {
     tableId: string,
     input: TableMetadataInput,
   ): Promise<SemanticOverlay> {
+    return this.saveObjectMetadata(profileId, tableId, "table", input);
+  }
+
+  async saveObjectMetadata(
+    profileId: string,
+    objectId: string,
+    objectKind: SchemaObjectKind,
+    input: TableMetadataInput,
+  ): Promise<SemanticOverlay> {
     const records = await this.loadRecords();
     const updatedAt = new Date().toISOString();
     const index = records.findIndex(
-      (record) => record.kind === "table" && record.profileId === profileId && record.tableId === tableId,
+      (record) =>
+        record.profileId === profileId &&
+        ((record.kind === "object" && record.objectId === objectId) || (record.kind === "table" && record.tableId === objectId)),
     );
-    const existing = index >= 0 && records[index].kind === "table" ? records[index] : undefined;
+    const existing = index >= 0 && (records[index].kind === "object" || records[index].kind === "table") ? records[index] : undefined;
     const next: JsonlOverlayRecord = {
-      kind: "table",
+      kind: "object",
       profileId,
-      tableId,
+      objectId,
+      objectKind,
       usageStatus: input.usageStatus ?? existing?.usageStatus,
-      category: input.category ?? existing?.category,
       comment: input.comment ?? existing?.comment,
       note: input.note ?? existing?.note,
       tags: input.tags ?? existing?.tags,
@@ -211,11 +225,14 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
       continue;
     }
 
-    if (record.kind === "table") {
+    if (record.kind === "object" || record.kind === "table") {
+      const objectId = record.kind === "object" ? record.objectId : record.tableId;
+      const objectKind = record.kind === "object" ? record.objectKind : inferSchemaObjectKind(objectId);
       const metadata = {
-        tableId: record.tableId,
+        tableId: objectId,
+        objectId,
+        objectKind,
         usageStatus: record.usageStatus,
-        category: record.category,
         comment: record.comment,
         note: record.note,
         tags: record.tags,
@@ -224,7 +241,7 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
       };
       overlay.tableMetadata.push(metadata);
       if (record.note) {
-        overlay.tableNotes.push({ tableId: record.tableId, note: record.note, updatedAt: record.updatedAt });
+        overlay.tableNotes.push({ tableId: objectId, note: record.note, updatedAt: record.updatedAt });
       }
       continue;
     }
@@ -260,6 +277,22 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
   }
 
   return overlay;
+}
+
+function inferSchemaObjectKind(objectId: string): SchemaObjectKind {
+  const prefix = objectId.split(":", 1)[0];
+  if (
+    prefix === "table" ||
+    prefix === "view" ||
+    prefix === "procedure" ||
+    prefix === "function" ||
+    prefix === "package" ||
+    prefix === "sequence"
+  ) {
+    return prefix;
+  }
+
+  return "table";
 }
 
 function legacyOverlayToRecords(overlay: SemanticOverlay): JsonlOverlayRecord[] {

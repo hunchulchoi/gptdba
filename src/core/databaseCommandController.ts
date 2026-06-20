@@ -1,4 +1,5 @@
 import { TableMetadataInput } from "../domain/semanticOverlay";
+import { SchemaObjectKind } from "../domain/types";
 import { KeyValueStore } from "../profiles/databaseProfiles";
 import { DatabaseIndexResult } from "../services/databaseIndexingService";
 import { IdeProgressHost, runWithIdeProgress } from "../platform/ideHost";
@@ -33,7 +34,7 @@ export interface DatabaseCommandIndexer {
 }
 
 export interface DatabaseCommandOverlayWriter {
-  saveSchemaObjectMetadata?(profileId: string, objectId: string, input: TableMetadataInput): Promise<unknown>;
+  saveSchemaObjectMetadata?(profileId: string, objectId: string, objectKind: SchemaObjectKind, input: TableMetadataInput): Promise<unknown>;
   saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<unknown>;
 }
 
@@ -52,6 +53,7 @@ export interface DatabaseCommandControllerOptions {
 export interface FavoriteSchemaObjectTarget {
   profileId: string;
   objectId: string;
+  objectKind: SchemaObjectKind;
   label: string;
 }
 
@@ -163,7 +165,7 @@ async function setSchemaObjectFavorite(
   favorite: boolean,
 ): Promise<void> {
   if (options.overlayStore.saveSchemaObjectMetadata) {
-    await options.overlayStore.saveSchemaObjectMetadata(target.profileId, target.objectId, { favorite });
+    await options.overlayStore.saveSchemaObjectMetadata(target.profileId, target.objectId, target.objectKind, { favorite });
   } else {
     await options.overlayStore.saveTableMetadata(target.profileId, target.objectId, { favorite });
   }

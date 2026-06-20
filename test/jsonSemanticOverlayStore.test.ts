@@ -64,10 +64,9 @@ describe("JsonSemanticOverlayStore", () => {
 
     await store.saveTableMetadata("profile-1", "table:orders", {
       usageStatus: "temporary",
-      category: "reservation",
       comment: "Order header",
       note: "Keep until order v2 migration finishes",
-      tags: ["회원", "결제"],
+      tags: ["기능:회원", "상태:결제"],
       favorite: true,
     });
     await store.saveColumnMetadata("profile-1", "column:orders.total_amount", {
@@ -80,14 +79,14 @@ describe("JsonSemanticOverlayStore", () => {
     const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
     expect(jsonl.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
       expect.objectContaining({
-        kind: "table",
+        kind: "object",
         profileId: "profile-1",
-        tableId: "table:orders",
+        objectId: "table:orders",
+        objectKind: "table",
         usageStatus: "temporary",
-        category: "reservation",
         comment: "Order header",
         note: "Keep until order v2 migration finishes",
-        tags: ["회원", "결제"],
+        tags: ["기능:회원", "상태:결제"],
         favorite: true,
       }),
       expect.objectContaining({
@@ -105,10 +104,11 @@ describe("JsonSemanticOverlayStore", () => {
     expect(overlay.tableMetadata).toEqual([
       expect.objectContaining({
         tableId: "table:orders",
+        objectId: "table:orders",
+        objectKind: "table",
         usageStatus: "temporary",
-        category: "reservation",
         comment: "Order header",
-        tags: ["회원", "결제"],
+        tags: ["기능:회원", "상태:결제"],
         favorite: true,
       }),
     ]);
@@ -125,21 +125,53 @@ describe("JsonSemanticOverlayStore", () => {
   it("saves object metadata through a schema-object overlay accessor", async () => {
     const store = new JsonSemanticOverlayStore(dir);
 
-    await store.saveSchemaObjectMetadata("profile-1", "view:APP_USER.CURRENT_ORDERS", {
-      category: "reservation",
+    await store.saveSchemaObjectMetadata("profile-1", "view:APP_USER.CURRENT_ORDERS", "view", {
       comment: "Current order view",
       favorite: true,
-      tags: ["order"],
+      tags: ["기능:order"],
     });
+
+    const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
+    expect(JSON.parse(jsonl.trim())).toEqual(expect.objectContaining({
+      kind: "object",
+      objectId: "view:APP_USER.CURRENT_ORDERS",
+      objectKind: "view",
+      tags: ["기능:order"],
+    }));
 
     const overlay = await store.getOverlay("profile-1");
     expect(overlay.tableMetadata).toEqual([
       expect.objectContaining({
         tableId: "view:APP_USER.CURRENT_ORDERS",
-        category: "reservation",
+        objectId: "view:APP_USER.CURRENT_ORDERS",
+        objectKind: "view",
         comment: "Current order view",
         favorite: true,
-        tags: ["order"],
+        tags: ["기능:order"],
+      }),
+    ]);
+  });
+
+  it("preserves existing object tags when updating another object metadata field", async () => {
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await store.saveSchemaObjectMetadata("profile-1", "procedure:APP.CALC_FEE", "procedure", {
+      tags: ["기능:결제", "상태:운영"],
+      note: "Initial routine note",
+    });
+    await store.saveSchemaObjectMetadata("profile-1", "procedure:APP.CALC_FEE", "procedure", {
+      comment: "Fee calculation routine",
+    });
+
+    const overlay = await store.getOverlay("profile-1");
+    expect(overlay.tableMetadata).toEqual([
+      expect.objectContaining({
+        tableId: "procedure:APP.CALC_FEE",
+        objectId: "procedure:APP.CALC_FEE",
+        objectKind: "procedure",
+        comment: "Fee calculation routine",
+        note: "Initial routine note",
+        tags: ["기능:결제", "상태:운영"],
       }),
     ]);
   });

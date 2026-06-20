@@ -12,7 +12,7 @@ export interface CategoryTagChip extends CategoryTagOption {
   style: string;
 }
 
-export function parseCategoryTagText(value: string, fallbackCategory: string): { category: string; tags: string[] } {
+export function parseCategoryTagText(value: string, fallbackCategory = ""): { tags: string[] } {
   const category = fallbackCategory.trim();
   const tags: string[] = [];
 
@@ -35,7 +35,7 @@ export function parseCategoryTagText(value: string, fallbackCategory: string): {
     tags.push(formatCategoryTag(category, token));
   }
 
-  return { category, tags: dedupe(tags) };
+  return { tags: dedupe(tags) };
 }
 
 export function buildCategoryTagOptions(metadata: TableMetadataOverlay[]): CategoryTagOption[] {
@@ -43,7 +43,7 @@ export function buildCategoryTagOptions(metadata: TableMetadataOverlay[]): Categ
 
   for (const record of metadata) {
     for (const rawTag of record.tags ?? []) {
-      const option = parseCategoryTag(rawTag, record.category ?? "");
+      const option = parseCategoryTag(rawTag, "");
       if (!option) {
         continue;
       }

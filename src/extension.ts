@@ -275,6 +275,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await databaseCommands.addFavoriteSchemaObject({
         profileId: item.profileId,
         objectId: item.tableId,
+        objectKind: item.objectKind ?? "table",
         label: item.label,
       });
     }),
@@ -286,6 +287,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await databaseCommands.removeFavoriteSchemaObject({
         profileId: item.profileId,
         objectId: item.tableId,
+        objectKind: item.objectKind ?? "table",
         label: item.label,
       });
     }),
@@ -815,14 +817,6 @@ async function promptForTableMetadata(
     return undefined;
   }
 
-  const category = await vscodeApi.window.showInputBox({
-    prompt: `Representative category for ${label}`,
-    placeHolder: "reservation",
-  });
-  if (category === undefined) {
-    return undefined;
-  }
-
   const comment = await vscodeApi.window.showInputBox({
     prompt: `Comment for ${label}`,
     placeHolder: "Business meaning, ownership, or short description",
@@ -846,11 +840,10 @@ async function promptForTableMetadata(
   if (tagsText === undefined) {
     return undefined;
   }
-  const parsedTags = parseCategoryTagText(tagsText, category);
+  const parsedTags = parseCategoryTagText(tagsText, "");
 
   return {
     usageStatus: usage.usageStatus,
-    category: category.trim() || undefined,
     comment,
     note,
     tags: parsedTags.tags,
@@ -1102,11 +1095,10 @@ async function saveTableDetailsMetadata(
 ): Promise<void> {
   const tableMetadata = isRecord(payload.table) ? payload.table : {};
   const parsedTags = typeof tableMetadata.tagsText === "string"
-    ? parseCategoryTagText(tableMetadata.tagsText, typeof tableMetadata.category === "string" ? tableMetadata.category : "")
-    : { category: typeof tableMetadata.category === "string" ? tableMetadata.category.trim() : "", tags: [] };
+    ? parseCategoryTagText(tableMetadata.tagsText, "")
+    : { tags: [] };
   await overlayStore.saveTableMetadata(profileId, tableId, {
     usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
-    category: parsedTags.category,
     comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
     note: "",
     tags: parsedTags.tags,

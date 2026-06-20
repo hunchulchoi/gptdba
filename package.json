@@ -155,13 +155,13 @@
         },
         {
           "command": "gptdba.showTablesByTag",
-          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.tablesByTagViewActive",
-          "group": "inline@6"
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.tablesByTagViewActive",
+          "group": "inline@1"
         },
         {
           "command": "gptdba.showTablesAsList",
-          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.tablesByTagViewActive",
-          "group": "inline@6"
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.tablesByTagViewActive",
+          "group": "inline@1"
         },
         {
           "command": "gptdba.openTableDetails",

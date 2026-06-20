@@ -49,7 +49,6 @@ describe("createTableDetailsPresentationModel", () => {
           {
             tableId: "table:orders",
             usageStatus: "active",
-            category: "reservation",
             comment: "Order header",
             note: "Used by checkout",
             tags: ["기능:sales", "상태:core"],
@@ -81,7 +80,6 @@ describe("createTableDetailsPresentationModel", () => {
     ]);
     expect(model.tableMetadata).toMatchObject({
       usageStatus: "active",
-      category: "reservation",
       comment: "Order header",
       note: "Used by checkout",
       tagsText: "기능:sales, 상태:core",

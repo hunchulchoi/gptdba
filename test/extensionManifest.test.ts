@@ -49,7 +49,7 @@ describe("extension manifest", () => {
     );
   });
 
-  it("shows search, refresh, ERD, favorite, and unused-filter inline actions on the Tables group", () => {
+  it("shows object-group inline actions and schema tag-view toggle actions", () => {
     const manifest = readManifest();
 
     expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
@@ -89,15 +89,19 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
           group: "inline@5",
         },
+      ]),
+    );
+    expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
+      expect.arrayContaining([
         {
           command: "gptdba.showTablesByTag",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.tablesByTagViewActive",
-          group: "inline@6",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.tablesByTagViewActive",
+          group: "inline@1",
         },
         {
           command: "gptdba.showTablesAsList",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.tablesByTagViewActive",
-          group: "inline@6",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.tablesByTagViewActive",
+          group: "inline@1",
         },
       ]),
     );

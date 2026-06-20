@@ -12,7 +12,6 @@ describe("renderTableDetailsWebviewHtml", () => {
       ],
       tableMetadata: {
         usageStatus: "active",
-        category: "reservation",
         comment: "Order header",
         note: "Used by checkout",
         tagsText: "기능:sales, 상태:core",
@@ -108,6 +107,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("grid-template-columns: minmax(96px, max-content) minmax(220px, 1fr)");
     expect(html).toContain('class="usage-control"');
     expect(html).toContain(".usage-control select");
+    expect(html).not.toContain('name="table-category"');
+    expect(html).not.toContain("<span class=\"label\">Category</span>");
     expect(html).not.toContain('class="usage-current"');
     expect(html).not.toContain("현재:");
     expect(html).toContain('data-column-id="column:orders.customer_id"');

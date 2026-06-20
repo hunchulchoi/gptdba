@@ -32,7 +32,6 @@ export interface TableDetailsPresentationModel {
   identity: Array<{ label: string; value: string }>;
   tableMetadata: {
     usageStatus: TableUsageStatus | "";
-    category: string;
     comment: string;
     note: string;
     tagsText: string;
@@ -82,12 +81,11 @@ export function createTableDetailsPresentationModel(
     ],
     tableMetadata: {
       usageStatus: tableOverlay?.usageStatus ?? "",
-      category: tableOverlay?.category ?? "",
       comment: tableOverlay?.comment ?? "",
       note: tableOverlay?.note ?? "",
-      tagsText: formatCategoryTagText(tableOverlay?.category ?? "", tableOverlay?.tags ?? []),
+      tagsText: formatCategoryTagText("", tableOverlay?.tags ?? []),
       tagOptions: buildCategoryTagOptions(input.overlay.tableMetadata),
-      tagChips: createCategoryTagChips(tableOverlay?.category ?? "", tableOverlay?.tags ?? []),
+      tagChips: createCategoryTagChips("", tableOverlay?.tags ?? []),
       favorite: tableOverlay?.favorite ?? false,
     },
     columns: [...input.columns]

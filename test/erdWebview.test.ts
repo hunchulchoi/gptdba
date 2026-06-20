@@ -60,7 +60,6 @@ describe("renderErdWebviewHtml", () => {
           {
             tableId: "table:orders",
             usageStatus: "inactive",
-            category: "reservation",
             comment: "Legacy order table",
             note: "Order header used by finance reconciliation",
             tags: ["기능:회원", "상태:결제"],

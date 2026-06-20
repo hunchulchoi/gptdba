@@ -366,13 +366,16 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     if (!this.metadataStore || !schema.profileId || !schema.schemaId) {
       return [];
     }
+    if (this.showTablesByTag) {
+      return this.getTagViewChildren({ ...schema, nodeType: "tagView" });
+    }
 
     const [allTables, overlay] = await Promise.all([
       this.metadataStore.listTables(),
       this.overlayStore?.getOverlay(schema.profileId),
     ]);
     const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
-    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     const tableCounts = countTablesByUsage(tables.filter((table) => table.kind === "table"), metadataByTableId);
     const groups: DatabaseProfilesTreeItem[] = [];
 
@@ -399,15 +402,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
       .sort((a, b) => a.name.localeCompare(b.name));
     const overlay = await this.overlayStore?.getOverlay(group.profileId);
-    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     const visibleTables = tables
       .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
       .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
-    if (group.objectKind !== "table" || !this.showTablesByTag) {
-      return visibleTables;
-    }
-
-    return this.getTagViewChildren({ ...group, nodeType: "tagView" });
+    return visibleTables;
   }
 
   private async getTagViewChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -419,11 +418,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       this.metadataStore.listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
-    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     const categories = new Set<string>();
     for (const table of tables) {
       const metadata = metadataByTableId.get(table.id);
-      if (table.schemaId !== parent.schemaId || table.kind !== "table" || this.shouldHideTable(table, metadata)) {
+      if (table.schemaId !== parent.schemaId || this.shouldHideTable(table, metadata)) {
         continue;
       }
 
@@ -446,13 +445,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       this.metadataStore.listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
-    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     const tags = new Set<string>();
     for (const table of tables) {
       const metadata = metadataByTableId.get(table.id);
       if (
         table.schemaId !== parent.schemaId ||
-        table.kind !== "table" ||
         !tableTagGroups(metadata).some((group) => group.category === parent.category) ||
         this.shouldHideTable(table, metadata)
       ) {
@@ -480,13 +478,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       this.metadataStore.listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
-    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     return tables
       .filter((table) => {
         const metadata = metadataByTableId.get(table.id);
         return (
           table.schemaId === parent.schemaId &&
-          table.kind === "table" &&
           tableTagGroups(metadata).some((group) => group.category === parent.category && group.tag === parent.tag) &&
           !this.shouldHideTable(table, metadata)
         );
@@ -794,17 +791,20 @@ function tableTagGroups(metadata?: TableMetadataOverlay): Array<{ category: stri
     return [{ category: UNCATEGORIZED_LABEL, tag: UNTAGGED_LABEL }];
   }
 
-  const fallbackCategory = metadata?.category?.trim() || UNQUALIFIED_TAG_CATEGORY_LABEL;
   return tags.map((tag) => {
     const separatorIndex = tag.indexOf(":");
     if (separatorIndex < 0) {
-      return { category: fallbackCategory, tag: tag.trim() };
+      return { category: UNQUALIFIED_TAG_CATEGORY_LABEL, tag: tag.trim() };
     }
 
-    const category = tag.slice(0, separatorIndex).trim() || fallbackCategory;
+    const category = tag.slice(0, separatorIndex).trim() || UNQUALIFIED_TAG_CATEGORY_LABEL;
     const value = tag.slice(separatorIndex + 1).trim();
     return { category, tag: value || UNTAGGED_LABEL };
   });
+}
+
+function metadataByObjectId(metadata: TableMetadataOverlay[]): Map<string, TableMetadataOverlay> {
+  return new Map(metadata.map((record) => [record.objectId ?? record.tableId, record]));
 }
 
 function compareTagCategories(left: string, right: string): number {

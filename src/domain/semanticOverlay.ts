@@ -1,3 +1,5 @@
+import { SchemaObjectKind } from "./types";
+
 export interface SemanticOverlay {
   profileId: string;
   tableNotes: TableNote[];
@@ -24,7 +26,6 @@ export type TableUsageStatus = "active" | "inactive" | "temporary";
 
 export interface TableMetadataInput {
   usageStatus?: TableUsageStatus;
-  category?: string;
   comment?: string;
   note?: string;
   tags?: string[];
@@ -40,6 +41,8 @@ export interface ColumnMetadataInput {
 
 export interface TableMetadataOverlay extends TableMetadataInput {
   tableId: string;
+  objectId?: string;
+  objectKind?: SchemaObjectKind;
   updatedAt: string;
 }
 

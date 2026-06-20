@@ -80,8 +80,8 @@ function createControllerFixture() {
       async saveTableMetadata() {
         throw new Error("saveSchemaObjectMetadata should be preferred");
       },
-      async saveSchemaObjectMetadata(profileId: string, objectId: string, input: TableMetadataInput) {
-        overlayWrites.push({ profileId, objectId, input });
+      async saveSchemaObjectMetadata(profileId: string, objectId: string, objectKind: string, input: TableMetadataInput) {
+        overlayWrites.push({ profileId, objectId, objectKind, input });
       },
     },
     formatError(error: unknown) {
@@ -127,6 +127,7 @@ describe("createDatabaseCommandController", () => {
     await controller.addFavoriteSchemaObject({
       profileId: "profile-1",
       objectId: "view:APP_USER.CURRENT_ORDERS",
+      objectKind: "view",
       label: "CURRENT_ORDERS",
     });
 
@@ -134,6 +135,7 @@ describe("createDatabaseCommandController", () => {
       {
         profileId: "profile-1",
         objectId: "view:APP_USER.CURRENT_ORDERS",
+        objectKind: "view",
         input: { favorite: true },
       },
     ]);
