@@ -113,8 +113,8 @@ function buildEdge(edge: ForeignKeyMetadata, byId: Map<string, PositionedTable>)
     return [];
   }
 
-  const sourcePoint = nodeAnchor(source);
-  const targetPoint = nodeAnchor(target);
+  const sourcePoint = nodeAnchor(source, target);
+  const targetPoint = nodeAnchor(target, source);
   return [
     {
       x1: sourcePoint.x,
@@ -136,8 +136,8 @@ function buildSemanticRelation(
     return [];
   }
 
-  const sourcePoint = nodeAnchor(source);
-  const targetPoint = nodeAnchor(target);
+  const sourcePoint = nodeAnchor(source, target);
+  const targetPoint = nodeAnchor(target, source);
   return [
     {
       x1: sourcePoint.x,
@@ -180,29 +180,33 @@ function layoutTables(
     return { width: MIN_WIDTH, height: MIN_HEIGHT, tables: [] };
   }
 
-  const orderedTables = [
-    centerTable,
-    ...graph.nodes.filter((table) => table.id !== centerTable.id).sort((a, b) => a.name.localeCompare(b.name)),
-  ];
+  const tableRows = groupTablesByConnectivity(graph, centerTable);
+  const orderedTables = tableRows.flat();
   const dimensionsByTableId = new Map(
     orderedTables.map((table) => [table.id, nodeDimensions((columnsByTableId[table.id] ?? []).length)]),
   );
-  const maxNodeHeight = Math.max(...[...dimensionsByTableId.values()].map((dimensions) => dimensions.height));
-  const columnCount = Math.max(1, Math.ceil(Math.sqrt(orderedTables.length)));
-  const rowCount = Math.ceil(orderedTables.length / columnCount);
-  const gridWidth = columnCount * NODE_WIDTH + (columnCount - 1) * GRID_GAP_X;
-  const gridHeight = rowCount * maxNodeHeight + (rowCount - 1) * GRID_GAP_Y;
+  const rowHeights = tableRows.map((row) =>
+    Math.max(...row.map((table) => dimensionsByTableId.get(table.id)?.height ?? NODE_MIN_HEIGHT)),
+  );
+  const gridWidth = Math.max(...tableRows.map((row) => row.length * NODE_WIDTH + Math.max(0, row.length - 1) * GRID_GAP_X));
+  const gridHeight = rowHeights.reduce((sum, height) => sum + height, 0) + Math.max(0, tableRows.length - 1) * GRID_GAP_Y;
   const width = Math.max(MIN_WIDTH, gridWidth + CANVAS_PADDING * 2);
   const height = Math.max(MIN_HEIGHT, gridHeight + CANVAS_PADDING * 2);
-  const startX = Math.max(CANVAS_PADDING, (width - gridWidth) / 2);
   const startY = Math.max(CANVAS_PADDING, (height - gridHeight) / 2);
+  const rowStartY = new Map<number, number>();
+  let nextY = startY;
+  for (let index = 0; index < rowHeights.length; index += 1) {
+    rowStartY.set(index, nextY);
+    nextY += rowHeights[index] + GRID_GAP_Y;
+  }
 
   return {
     width,
     height,
-    tables: orderedTables.map((table, index) => {
-      const row = Math.floor(index / columnCount);
-      const column = index % columnCount;
+    tables: tableRows.flatMap((rowTables, rowIndex) => {
+      const rowWidth = rowTables.length * NODE_WIDTH + Math.max(0, rowTables.length - 1) * GRID_GAP_X;
+      const rowStartX = Math.max(CANVAS_PADDING, (width - rowWidth) / 2);
+      return rowTables.map((table, column) => {
       const dimensions = dimensionsByTableId.get(table.id) ?? nodeDimensions(0);
       return {
         table,
@@ -210,8 +214,8 @@ function layoutTables(
         height: dimensions.height,
         center: table.id === centerTable.id,
         point: {
-          x: startX + column * (NODE_WIDTH + GRID_GAP_X),
-          y: startY + row * (maxNodeHeight + GRID_GAP_Y),
+          x: rowStartX + column * (NODE_WIDTH + GRID_GAP_X),
+          y: rowStartY.get(rowIndex) ?? startY,
         },
         columns: columnsByTableId[table.id] ?? [],
         columnMetadata: (columnsByTableId[table.id] ?? []).flatMap((column) => {
@@ -221,6 +225,7 @@ function layoutTables(
         note: notesByTableId.get(table.id) ?? tableMetadataToNote(metadataByTableId.get(table.id)),
         metadata: metadataByTableId.get(table.id),
       };
+      });
     }),
   };
 }
@@ -248,7 +253,82 @@ function tableMetadataToNote(metadata?: TableMetadataOverlay): TableNote | undef
   };
 }
 
-function nodeAnchor(table: PositionedTable): Point {
+function groupTablesByConnectivity(graph: ErdGraph, centerTable: TableMetadata): TableMetadata[][] {
+  const tablesById = new Map(graph.nodes.map((table) => [table.id, table]));
+  const relatedIdsByTableId = new Map<string, Set<string>>();
+
+  for (const table of graph.nodes) {
+    relatedIdsByTableId.set(table.id, new Set());
+  }
+
+  for (const edge of graph.edges) {
+    relatedIdsByTableId.get(edge.sourceTableId)?.add(edge.targetTableId);
+    relatedIdsByTableId.get(edge.targetTableId)?.add(edge.sourceTableId);
+  }
+
+  const visited = new Set<string>();
+  const distanceByTableId = new Map<string, number>([[centerTable.id, 0]]);
+  const queue: Array<{ id: string; distance: number }> = [{ id: centerTable.id, distance: 0 }];
+
+  while (queue.length > 0) {
+    const { id: tableId, distance } = queue.shift() as { id: string; distance: number };
+    if (visited.has(tableId)) {
+      continue;
+    }
+
+    if (!tablesById.has(tableId)) {
+      continue;
+    }
+
+    visited.add(tableId);
+    const nextIds = [...(relatedIdsByTableId.get(tableId) ?? [])]
+      .filter((id) => !visited.has(id))
+      .sort((left, right) => (tablesById.get(left)?.name ?? left).localeCompare(tablesById.get(right)?.name ?? right));
+    for (const nextId of nextIds) {
+      if (!distanceByTableId.has(nextId)) {
+        distanceByTableId.set(nextId, distance + 1);
+      }
+      queue.push({ id: nextId, distance: distance + 1 });
+    }
+  }
+
+  const disconnected = graph.nodes
+    .filter((table) => !visited.has(table.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const rows = new Map<number, TableMetadata[]>();
+  for (const table of graph.nodes.filter((candidate) => visited.has(candidate.id))) {
+    const distance = distanceByTableId.get(table.id) ?? 0;
+    rows.set(distance, [...(rows.get(distance) ?? []), table]);
+  }
+
+  const connectedRows = [...rows.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, tables]) => tables.sort((a, b) => a.name.localeCompare(b.name)));
+  if (disconnected.length > 0) {
+    connectedRows.push(disconnected);
+  }
+  return connectedRows;
+}
+
+function nodeAnchor(table: PositionedTable, toward: PositionedTable): Point {
+  const tableCenter = nodeCenter(table);
+  const targetCenter = nodeCenter(toward);
+  const dx = targetCenter.x - tableCenter.x;
+  const dy = targetCenter.y - tableCenter.y;
+  if (dx === 0 && dy === 0) {
+    return tableCenter;
+  }
+
+  const scaleX = dx === 0 ? Number.POSITIVE_INFINITY : table.width / 2 / Math.abs(dx);
+  const scaleY = dy === 0 ? Number.POSITIVE_INFINITY : table.height / 2 / Math.abs(dy);
+  const scale = Math.min(scaleX, scaleY);
+  return {
+    x: tableCenter.x + dx * scale,
+    y: tableCenter.y + dy * scale,
+  };
+}
+
+function nodeCenter(table: PositionedTable): Point {
   return {
     x: table.point.x + table.width / 2,
     y: table.point.y + table.height / 2,

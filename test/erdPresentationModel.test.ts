@@ -117,6 +117,37 @@ describe("erdPresentationModel", () => {
     expect(model.width).toBeGreaterThan(980);
     expect(model.height).toBeGreaterThan(640);
   });
+
+  it("places connected tables closer than unrelated tables and routes edges from node borders", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:center",
+      nodes: [
+        { id: "table:center", schemaId: "schema:public", name: "center", kind: "table", searchText: "center" },
+        { id: "table:unrelated", schemaId: "schema:public", name: "aaa_unrelated", kind: "table", searchText: "unrelated" },
+        { id: "table:child", schemaId: "schema:public", name: "zzz_child", kind: "table", searchText: "child" },
+      ],
+      edges: [
+        {
+          id: "fk:center.child",
+          name: "center_child_fk",
+          sourceTableId: "table:child",
+          sourceColumnIds: ["column:child.center_id"],
+          targetTableId: "table:center",
+          targetColumnIds: ["column:center.id"],
+        },
+      ],
+    };
+
+    const model = createErdPresentationModel(graph, { depth: 2 });
+    const center = model.nodes.find((node) => node.table.id === "table:center")!;
+    const child = model.nodes.find((node) => node.table.id === "table:child")!;
+    const unrelated = model.nodes.find((node) => node.table.id === "table:unrelated")!;
+    const edge = model.edges[0]!;
+
+    expect(distance(center, child)).toBeLessThan(distance(center, unrelated));
+    expect(pointInsideNode({ x: edge.x1, y: edge.y1 }, child)).toBe(false);
+    expect(pointInsideNode({ x: edge.x2, y: edge.y2 }, center)).toBe(false);
+  });
 });
 
 function overlaps(
@@ -129,4 +160,20 @@ function overlaps(
     first.y + first.height <= second.y ||
     second.y + second.height <= first.y
   );
+}
+
+function distance(
+  first: { x: number; y: number; width: number; height: number },
+  second: { x: number; y: number; width: number; height: number },
+): number {
+  const firstCenter = { x: first.x + first.width / 2, y: first.y + first.height / 2 };
+  const secondCenter = { x: second.x + second.width / 2, y: second.y + second.height / 2 };
+  return Math.hypot(firstCenter.x - secondCenter.x, firstCenter.y - secondCenter.y);
+}
+
+function pointInsideNode(
+  point: { x: number; y: number },
+  node: { x: number; y: number; width: number; height: number },
+): boolean {
+  return point.x > node.x && point.x < node.x + node.width && point.y > node.y && point.y < node.y + node.height;
 }
