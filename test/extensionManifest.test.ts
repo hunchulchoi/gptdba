@@ -95,7 +95,7 @@ describe("extension manifest", () => {
         }),
         expect.objectContaining({
           command: "gptdba.openErdFromTablesGroup",
-          title: "GPTDBA: Open ERD from Tables",
+          title: "GPTDBA: Open Full ERD",
           icon: "$(type-hierarchy)",
         }),
         expect.objectContaining({
