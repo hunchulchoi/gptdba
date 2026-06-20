@@ -278,7 +278,7 @@ export function renderTableDetailsWebviewHtml(
 
     .data-toolbar {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: flex-end;
       gap: 10px;
       flex-wrap: wrap;
@@ -286,7 +286,7 @@ export function renderTableDetailsWebviewHtml(
 
     .data-panel-header {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
       min-height: 32px;

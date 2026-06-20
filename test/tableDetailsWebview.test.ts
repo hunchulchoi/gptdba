@@ -101,6 +101,7 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="data-panel"');
     expect(html).toContain('class="data-panel-header"');
     expect(html).toContain(".data-panel-header");
+    expect(html).toContain("align-items: flex-start");
     expect(html.indexOf('id="statistics-panel"')).toBeGreaterThan(html.indexOf('id="details-panel"'));
     expect(html.indexOf('id="statistics-panel"')).toBeLessThan(html.indexOf('id="data-panel"'));
     expect(html).toContain('id="load-table-data"');

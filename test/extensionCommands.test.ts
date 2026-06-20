@@ -379,7 +379,7 @@ describe("createCommandHandlers", () => {
       );
 
       changeValue?.("reconciliation");
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForLiveSearch();
       quickPick.selectedItems = [quickPick.items[0]];
       accepted?.();
 
@@ -470,13 +470,13 @@ describe("createCommandHandlers", () => {
 
       expect(quickPick.buttons[0]).toMatchObject({ iconPath: { id: "filter-filled" }, tooltip: "미사용 제외 중" });
       changeValue?.("order");
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForLiveSearch();
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:order_items"]);
       expect(quickPick.title).toBe("Search Tables · 1 result · 미사용 제외");
 
       quickPick.value = "order";
       triggerButton?.(quickPick.buttons[0]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForLiveSearch();
       expect(linkedFilterStates).toEqual([false]);
       expect(quickPick.buttons[0]).toMatchObject({ iconPath: { id: "filter" }, tooltip: "미사용 포함 중" });
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:orders", "table:order_items"]);
@@ -555,12 +555,12 @@ describe("createCommandHandlers", () => {
       );
 
       changeValue?.("reconciliation");
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForLiveSearch();
       expect(quickPick.items).toEqual([]);
 
       quickPick.value = "reconciliation";
       triggerButton?.(quickPick.buttons[1]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForLiveSearch();
       expect(quickPick.buttons[1]).toMatchObject({ iconPath: { id: "symbol-field" }, tooltip: "컬럼 검색 포함 중" });
       expect(quickPick.items).toEqual([
         expect.objectContaining({
@@ -574,3 +574,7 @@ describe("createCommandHandlers", () => {
     }
   });
 });
+
+function waitForLiveSearch(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 25));
+}
