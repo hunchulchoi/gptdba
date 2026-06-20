@@ -17,10 +17,8 @@ import {
 
 const TREE_ITEM_NONE = 0;
 const TREE_ITEM_COLLAPSED = 1;
-const UNCATEGORIZED_LABEL = "미분류";
-const UNTAGGED_LABEL = "미태그";
 const UNQUALIFIED_TAG_CATEGORY_LABEL = "태그";
-const TAG_CATEGORY_ORDER = ["기능", "상태", "업무", "역할", "역활", UNQUALIFIED_TAG_CATEGORY_LABEL, UNCATEGORIZED_LABEL];
+const TAG_CATEGORY_ORDER = ["기능", "상태", "업무", "역할", "역활", UNQUALIFIED_TAG_CATEGORY_LABEL];
 
 interface TreeCommand {
   command: string;
@@ -428,7 +426,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
-    const categories = new Set<string>();
+    const countsByCategory = new Map<string, number>();
     for (const table of tables) {
       const metadata = metadataByTableId.get(table.id);
       if (
@@ -440,13 +438,13 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       }
 
       for (const group of tableTagGroups(metadata)) {
-        categories.add(group.category);
+        countsByCategory.set(group.category, (countsByCategory.get(group.category) ?? 0) + 1);
       }
     }
 
-    return [...categories]
-      .sort(compareTagCategories)
-      .map((category) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category, parent.objectKind));
+    return [...countsByCategory.entries()]
+      .sort(([left], [right]) => compareTagCategories(left, right))
+      .map(([category, count]) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category, count, parent.objectKind));
   }
 
   private async getTagCategoryChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -459,7 +457,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
-    const tags = new Set<string>();
+    const countsByTag = new Map<string, number>();
     for (const table of tables) {
       const metadata = metadataByTableId.get(table.id);
       if (
@@ -473,14 +471,14 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
       for (const group of tableTagGroups(metadata)) {
         if (group.category === parent.category) {
-          tags.add(group.tag);
+          countsByTag.set(group.tag, (countsByTag.get(group.tag) ?? 0) + 1);
         }
       }
     }
 
-    return [...tags]
-      .sort((a, b) => a.localeCompare(b))
-      .map((tag) => this.toTagTreeItem(parent.profileId ?? "", parent.schemaId ?? "", parent.category ?? "", tag, parent.objectKind));
+    return [...countsByTag.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([tag, count]) => this.toTagTreeItem(parent.profileId ?? "", parent.schemaId ?? "", parent.category ?? "", tag, count, parent.objectKind));
   }
 
   private async getTaggedTableChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -684,6 +682,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     profileId: string,
     schemaId: string,
     category: string,
+    count: number,
     objectKind?: SchemaObjectKind,
   ): DatabaseProfilesTreeItem {
     return {
@@ -694,7 +693,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       objectKind,
       category,
       label: category,
-      tooltip: `Category ${category}`,
+      description: `(${count})`,
+      tooltip: `Category ${category} (${count})`,
       iconPath: this.icon(TREE_ICONS.tablesGroup),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: "databaseTablesTagCategory",
@@ -706,6 +706,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     schemaId: string,
     category: string,
     tag: string,
+    count: number,
     objectKind?: SchemaObjectKind,
   ): DatabaseProfilesTreeItem {
     return {
@@ -717,7 +718,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       category,
       tag,
       label: tag,
-      tooltip: `${category}:${tag}`,
+      description: `(${count})`,
+      tooltip: `${category}:${tag} (${count})`,
       iconPath: this.icon(TREE_ICONS.tablesGroup),
       collapsibleState: TREE_ITEM_COLLAPSED,
       contextValue: "databaseTablesTag",
@@ -856,19 +858,16 @@ function countTablesByUsage(
 
 function tableTagGroups(metadata?: TableMetadataOverlay): Array<{ category: string; tag: string }> {
   const tags = metadata?.tags?.filter((tag) => tag.trim().length > 0) ?? [];
-  if (tags.length === 0) {
-    return [{ category: UNCATEGORIZED_LABEL, tag: UNTAGGED_LABEL }];
-  }
 
-  return tags.map((tag) => {
+  return tags.flatMap((tag) => {
     const separatorIndex = tag.indexOf(":");
     if (separatorIndex < 0) {
-      return { category: UNQUALIFIED_TAG_CATEGORY_LABEL, tag: tag.trim() };
+      return [{ category: UNQUALIFIED_TAG_CATEGORY_LABEL, tag: tag.trim() }];
     }
 
     const category = tag.slice(0, separatorIndex).trim() || UNQUALIFIED_TAG_CATEGORY_LABEL;
     const value = tag.slice(separatorIndex + 1).trim();
-    return { category, tag: value || UNTAGGED_LABEL };
+    return value ? [{ category, tag: value }] : [];
   });
 }
 

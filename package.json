@@ -134,6 +134,11 @@
           "group": "inline@3"
         },
         {
+          "command": "gptdba.openErdFromTablesGroup",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesTag",
+          "group": "inline@1"
+        },
+        {
           "command": "gptdba.showTablesByTag",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.tablesByTagViewActive",
           "group": "inline@1"

@@ -20,7 +20,7 @@ import { TextToSqlService } from "./services/textToSqlService";
 import { DbAdapter, TableDataPreview } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
-import { ConnectionProfile, ConnectionTestResult, TableMetadata } from "./domain/types";
+import { ConnectionProfile, ConnectionTestResult, ErdGraph, TableMetadata } from "./domain/types";
 import { JsonMetadataStore } from "./store/jsonMetadataStore";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
 import { MetadataStore } from "./store/metadataStore";
@@ -365,11 +365,20 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscodeApi.commands.registerCommand("gptdba.openErdFromTablesGroup", async (item?: DatabaseProfilesTreeItem) => {
-      if (!item || item.contextValue !== "databaseTablesGroup" || !item.schemaId) {
+      if (!item?.schemaId) {
         return;
       }
 
       try {
+        if (item.contextValue === "databaseTablesTag") {
+          await openTagErdWebview(vscodeApi, profiles, store, overlayStore, erdService, item);
+          return;
+        }
+
+        if (item.contextValue !== "databaseTablesGroup") {
+          return;
+        }
+
         await openSchemaErdWebview(vscodeApi, profiles, store, overlayStore, erdService, item.schemaId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
@@ -1277,6 +1286,59 @@ async function openSchemaErdWebview(
   const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.schema(schemaId);
   await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`);
+}
+
+async function openTagErdWebview(
+  vscodeApi: typeof vscode,
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
+  item: DatabaseProfilesTreeItem,
+): Promise<void> {
+  if (!item.profileId || !item.schemaId || !item.category || !item.tag) {
+    return;
+  }
+
+  const depth: 1 | 2 = 2;
+  const category = item.category;
+  const tag = item.tag;
+  const objectKind = item.objectKind;
+  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? item.profileId;
+  const [graph, overlay] = await Promise.all([erdService.schema(item.schemaId), overlayStore.getOverlay(item.profileId)]);
+  const metadataByObjectId = new Map((overlay.tableMetadata ?? []).map((metadata) => [metadata.objectId ?? metadata.tableId, metadata]));
+  const taggedNodeIds = new Set(
+    graph.nodes
+      .filter((node) => (!objectKind || node.kind === objectKind) && objectHasTag(metadataByObjectId.get(node.id), category, tag))
+      .map((node) => node.id),
+  );
+  const filteredGraph = filterErdGraph(graph, taggedNodeIds);
+  if (filteredGraph.nodes.length === 0) {
+    await vscodeApi.window.showInformationMessage(`No tables found for tag ${category}:${tag}.`);
+    return;
+  }
+
+  await openErdPanel(vscodeApi, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`);
+}
+
+function objectHasTag(metadata: { tags?: string[] } | undefined, category: string, tag: string): boolean {
+  return (metadata?.tags ?? []).some((rawTag) => {
+    const separatorIndex = rawTag.indexOf(":");
+    if (separatorIndex < 0) {
+      return category === "태그" && rawTag.trim() === tag;
+    }
+
+    return rawTag.slice(0, separatorIndex).trim() === category && rawTag.slice(separatorIndex + 1).trim() === tag;
+  });
+}
+
+function filterErdGraph(graph: ErdGraph, includedNodeIds: Set<string>): ErdGraph {
+  const nodes = graph.nodes.filter((node) => includedNodeIds.has(node.id));
+  return {
+    centerTableId: includedNodeIds.has(graph.centerTableId) ? graph.centerTableId : nodes[0]?.id ?? graph.centerTableId,
+    nodes,
+    edges: graph.edges.filter((edge) => includedNodeIds.has(edge.sourceTableId) && includedNodeIds.has(edge.targetTableId)),
+  };
 }
 
 async function openErdPanel(

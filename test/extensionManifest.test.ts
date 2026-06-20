@@ -70,6 +70,11 @@ describe("extension manifest", () => {
           group: "inline@3",
         },
         {
+          command: "gptdba.openErdFromTablesGroup",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesTag",
+          group: "inline@1",
+        },
+        {
           command: "gptdba.showFavoriteTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.favoriteTableFilterActive",
           group: "inline@2",
