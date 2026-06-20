@@ -146,6 +146,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     return this.hideUnusedTables;
   }
 
+  isUnusedTablesFilterActive(): boolean {
+    return this.hideUnusedTables;
+  }
+
   getTreeItem(element: DatabaseProfilesTreeItem): DatabaseProfilesTreeItem {
     return element;
   }

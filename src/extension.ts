@@ -275,7 +275,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
-        const tableId = await showTableSearchQuickPick(vscodeApi, store, overlayStore, activeProfile.id);
+        const tableId = await showTableSearchQuickPick(vscodeApi, store, overlayStore, activeProfile.id, {
+          hideUnusedTables: profilesTreeProvider.isUnusedTablesFilterActive(),
+          onUnusedTablesFilterChange: (hidden) => setUnusedTablesFilter(vscodeApi, profilesTreeProvider, hidden),
+        });
         if (!tableId) {
           return;
         }
@@ -448,7 +451,7 @@ export async function showTableSearchQuickPick(
   store: Pick<MetadataStore, "listTables">,
   overlayStore: Parameters<typeof searchTableMetadata>[1],
   profileId: string,
-  debounceMs = 180,
+  options: TableSearchQuickPickOptions = {},
 ): Promise<string | undefined> {
   const quickPick = vscodeApi.window.createQuickPick<
     vscode.QuickPickItem & { label: string; description: string; detail: string; tableId: string }
@@ -456,7 +459,8 @@ export async function showTableSearchQuickPick(
   const disposables: vscode.Disposable[] = [];
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let latestValue = "";
-  let includeInactive = false;
+  const debounceMs = options.debounceMs ?? 180;
+  let includeInactive = !(options.hideUnusedTables ?? true);
   let settled = false;
   let inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
 
@@ -528,6 +532,7 @@ export async function showTableSearchQuickPick(
         }
         includeInactive = !includeInactive;
         syncInactiveToggleButton();
+        void options.onUnusedTablesFilterChange?.(!includeInactive);
         update(latestValue || quickPick.value);
       }),
       quickPick.onDidAccept(() => {
@@ -541,6 +546,12 @@ export async function showTableSearchQuickPick(
   });
 }
 
+export interface TableSearchQuickPickOptions {
+  debounceMs?: number;
+  hideUnusedTables?: boolean;
+  onUnusedTablesFilterChange?(hidden: boolean): void | Promise<void>;
+}
+
 function formatTableSearchTitle(count: number, includeInactive: boolean): string {
   return `Search Tables · ${count} ${count === 1 ? "result" : "results"} · ${includeInactive ? "미사용 포함" : "미사용 제외"}`;
 }
@@ -550,7 +561,7 @@ function createInactiveToggleButton(
   includeInactive: boolean,
 ): vscode.QuickInputButton {
   return {
-    iconPath: new vscodeApi.ThemeIcon("filter"),
+    iconPath: new vscodeApi.ThemeIcon(includeInactive ? "filter" : "filter-filled"),
     tooltip: includeInactive ? "미사용 포함 중" : "미사용 제외 중",
   };
 }

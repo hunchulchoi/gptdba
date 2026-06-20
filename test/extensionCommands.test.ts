@@ -228,7 +228,7 @@ describe("createCommandHandlers", () => {
           },
         },
         "profile-1",
-        0,
+        { debounceMs: 0, hideUnusedTables: true },
       );
 
       changeValue?.("reconciliation");
@@ -268,6 +268,7 @@ describe("createCommandHandlers", () => {
       };
       let changeValue: ((value: string) => void) | undefined;
       let triggerButton: ((button: unknown) => void) | undefined;
+      const linkedFilterStates: boolean[] = [];
       const quickPick = {
         busy: false,
         buttons: [] as unknown[],
@@ -311,9 +312,16 @@ describe("createCommandHandlers", () => {
           },
         },
         "profile-1",
-        0,
+        {
+          debounceMs: 0,
+          hideUnusedTables: true,
+          onUnusedTablesFilterChange(hidden: boolean) {
+            linkedFilterStates.push(hidden);
+          },
+        },
       );
 
+      expect(quickPick.buttons[0]).toMatchObject({ iconPath: { id: "filter-filled" }, tooltip: "미사용 제외 중" });
       changeValue?.("order");
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:order_items"]);
@@ -322,6 +330,8 @@ describe("createCommandHandlers", () => {
       quickPick.value = "order";
       triggerButton?.(quickPick.buttons[0]);
       await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(linkedFilterStates).toEqual([false]);
+      expect(quickPick.buttons[0]).toMatchObject({ iconPath: { id: "filter" }, tooltip: "미사용 포함 중" });
       expect(quickPick.items.map((item) => item.tableId)).toEqual(["table:orders", "table:order_items"]);
       expect(quickPick.title).toBe("Search Tables · 2 results · 미사용 포함");
     } finally {
