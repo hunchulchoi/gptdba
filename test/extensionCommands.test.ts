@@ -338,4 +338,92 @@ describe("createCommandHandlers", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("toggles column matches in live table search", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-table-search-columns-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+      const overlay: SemanticOverlay = {
+        profileId: "profile-1",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: [],
+        columnMetadata: [
+          {
+            columnId: "column:orders.total_amount",
+            note: "Finance reconciliation amount",
+            updatedAt: "2026-06-20T00:00:00.000Z",
+          },
+        ],
+        virtualForeignKeys: [],
+      };
+      let changeValue: ((value: string) => void) | undefined;
+      let triggerButton: ((button: unknown) => void) | undefined;
+      const quickPick = {
+        busy: false,
+        buttons: [] as unknown[],
+        items: [] as Array<{ label: string; tableId: string; columnId?: string }>,
+        selectedItems: [] as Array<{ label: string; tableId: string; columnId?: string }>,
+        placeholder: "",
+        title: "",
+        value: "",
+        onDidChangeValue(callback: (value: string) => void) {
+          changeValue = callback;
+          return { dispose() {} };
+        },
+        onDidTriggerButton(callback: (button: unknown) => void) {
+          triggerButton = callback;
+          return { dispose() {} };
+        },
+        onDidAccept() {
+          return { dispose() {} };
+        },
+        onDidHide() {
+          return { dispose() {} };
+        },
+        show() {},
+        hide() {},
+        dispose() {},
+      };
+
+      void showTableSearchQuickPick(
+        {
+          ThemeIcon: class ThemeIcon {
+            constructor(readonly id: string) {}
+          },
+          window: {
+            createQuickPick: () => quickPick,
+          },
+        },
+        store,
+        {
+          async getOverlay() {
+            return overlay;
+          },
+        },
+        "profile-1",
+        { debounceMs: 0, hideUnusedTables: true },
+      );
+
+      changeValue?.("reconciliation");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(quickPick.items).toEqual([]);
+
+      quickPick.value = "reconciliation";
+      triggerButton?.(quickPick.buttons[1]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(quickPick.buttons[1]).toMatchObject({ iconPath: { id: "symbol-field" }, tooltip: "컬럼 검색 포함 중" });
+      expect(quickPick.items).toEqual([
+        expect.objectContaining({
+          label: "orders.total_amount",
+          tableId: "table:orders",
+          columnId: "column:orders.total_amount",
+        }),
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

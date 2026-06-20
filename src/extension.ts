@@ -454,19 +454,21 @@ export async function showTableSearchQuickPick(
   options: TableSearchQuickPickOptions = {},
 ): Promise<string | undefined> {
   const quickPick = vscodeApi.window.createQuickPick<
-    vscode.QuickPickItem & { label: string; description: string; detail: string; tableId: string }
+    vscode.QuickPickItem & { label: string; description: string; detail: string; tableId: string; columnId?: string }
   >();
   const disposables: vscode.Disposable[] = [];
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let latestValue = "";
   const debounceMs = options.debounceMs ?? 180;
   let includeInactive = !(options.hideUnusedTables ?? true);
+  let includeColumns = options.includeColumns ?? false;
   let settled = false;
   let inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
+  let columnToggleButton = createColumnToggleButton(vscodeApi, includeColumns);
 
   quickPick.title = formatTableSearchTitle(0, includeInactive);
   quickPick.placeholder = "Type table name, comment, or note";
-  quickPick.buttons = [inactiveToggleButton];
+  quickPick.buttons = [inactiveToggleButton, columnToggleButton];
 
   return new Promise((resolve, reject) => {
     const finish = (tableId?: string): void => {
@@ -484,7 +486,12 @@ export async function showTableSearchQuickPick(
 
     const syncInactiveToggleButton = (): void => {
       inactiveToggleButton = createInactiveToggleButton(vscodeApi, includeInactive);
-      quickPick.buttons = [inactiveToggleButton];
+      quickPick.buttons = [inactiveToggleButton, columnToggleButton];
+    };
+
+    const syncColumnToggleButton = (): void => {
+      columnToggleButton = createColumnToggleButton(vscodeApi, includeColumns);
+      quickPick.buttons = [inactiveToggleButton, columnToggleButton];
     };
 
     const syncResultCount = (count: number): void => {
@@ -507,7 +514,7 @@ export async function showTableSearchQuickPick(
 
         quickPick.busy = true;
         try {
-          const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeInactive });
+          const results = await searchTableMetadata(store, overlayStore, profileId, query, { includeColumns, includeInactive });
           syncResultCount(results.length);
           quickPick.items = results.map((result) => ({
             label: result.label,
@@ -515,6 +522,7 @@ export async function showTableSearchQuickPick(
             detail: result.detail,
             alwaysShow: true,
             tableId: result.tableId,
+            columnId: result.columnId,
           }));
         } catch (error) {
           reject(error);
@@ -527,13 +535,20 @@ export async function showTableSearchQuickPick(
     disposables.push(
       quickPick.onDidChangeValue(update),
       quickPick.onDidTriggerButton((button) => {
-        if (button !== inactiveToggleButton) {
+        if (button === inactiveToggleButton) {
+          includeInactive = !includeInactive;
+          syncInactiveToggleButton();
+          void options.onUnusedTablesFilterChange?.(!includeInactive);
+          update(latestValue || quickPick.value);
           return;
         }
-        includeInactive = !includeInactive;
-        syncInactiveToggleButton();
-        void options.onUnusedTablesFilterChange?.(!includeInactive);
-        update(latestValue || quickPick.value);
+
+        if (button === columnToggleButton) {
+          includeColumns = !includeColumns;
+          syncColumnToggleButton();
+          update(latestValue || quickPick.value);
+          return;
+        }
       }),
       quickPick.onDidAccept(() => {
         const selected = quickPick.selectedItems[0];
@@ -549,6 +564,7 @@ export async function showTableSearchQuickPick(
 export interface TableSearchQuickPickOptions {
   debounceMs?: number;
   hideUnusedTables?: boolean;
+  includeColumns?: boolean;
   onUnusedTablesFilterChange?(hidden: boolean): void | Promise<void>;
 }
 
@@ -563,6 +579,16 @@ function createInactiveToggleButton(
   return {
     iconPath: new vscodeApi.ThemeIcon(includeInactive ? "filter" : "filter-filled"),
     tooltip: includeInactive ? "미사용 포함 중" : "미사용 제외 중",
+  };
+}
+
+function createColumnToggleButton(
+  vscodeApi: Pick<typeof vscode, "ThemeIcon">,
+  includeColumns: boolean,
+): vscode.QuickInputButton {
+  return {
+    iconPath: new vscodeApi.ThemeIcon("symbol-field"),
+    tooltip: includeColumns ? "컬럼 검색 포함 중" : "컬럼 검색 제외 중",
   };
 }
 

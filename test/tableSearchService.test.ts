@@ -20,6 +20,7 @@ const metadata: DatabaseMetadata = {
       dataType: "numeric",
       nullable: true,
       searchText: "reconciliation amount",
+      comment: "Internal billing amount",
     },
   ],
   primaryKeys: [],
@@ -128,5 +129,48 @@ describe("searchTableMetadata", () => {
 
     expect(excludedResults.map((result) => result.tableId)).toEqual([]);
     expect(includedResults.map((result) => result.tableId)).toEqual(["table:orders"]);
+  });
+
+  it("can include column name, comment, and note matches", async () => {
+    const overlayWithColumnNote: SemanticOverlay = {
+      ...overlay,
+      columnMetadata: [
+        {
+          columnId: "column:customers.secret_amount",
+          comment: "Risk score",
+          note: "Fraud review flag",
+          updatedAt: "2026-06-20T00:00:00.000Z",
+        },
+      ],
+    };
+    const results = await searchTableMetadata(
+      {
+        async listTables() {
+          return metadata.tables;
+        },
+        async getColumnsForTables() {
+          return { "table:customers": metadata.columns };
+        },
+      },
+      {
+        async getOverlay() {
+          return overlayWithColumnNote;
+        },
+      },
+      "profile-1",
+      "fraud",
+      { includeColumns: true },
+    );
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        kind: "column",
+        tableId: "table:customers",
+        columnId: "column:customers.secret_amount",
+        label: "customers.secret_amount",
+        description: "Fraud review flag",
+        detail: "column note",
+      }),
+    ]);
   });
 });

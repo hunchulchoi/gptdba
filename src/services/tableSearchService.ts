@@ -1,9 +1,11 @@
-import { TableMetadata } from "../domain/types";
-import { SemanticOverlay, TableMetadataOverlay } from "../domain/semanticOverlay";
+import { ColumnMetadata, TableMetadata } from "../domain/types";
+import { ColumnMetadataOverlay, SemanticOverlay, TableMetadataOverlay } from "../domain/semanticOverlay";
 import { MetadataStore } from "../store/metadataStore";
 
 export interface TableSearchCandidate {
+  kind: "table" | "column";
   tableId: string;
+  columnId?: string;
   label: string;
   description: string;
   detail: string;
@@ -15,12 +17,13 @@ export interface TableSearchOverlayReader {
 }
 
 export interface TableSearchOptions {
+  includeColumns?: boolean;
   includeInactive?: boolean;
   limit?: number;
 }
 
 export async function searchTableMetadata(
-  store: Pick<MetadataStore, "listTables">,
+  store: Pick<MetadataStore, "listTables"> & Partial<Pick<MetadataStore, "getColumnsForTables">>,
   overlayStore: TableSearchOverlayReader,
   profileId: string,
   query: string,
@@ -32,15 +35,27 @@ export async function searchTableMetadata(
   }
 
   const includeInactive = options.includeInactive ?? true;
+  const includeColumns = options.includeColumns ?? false;
   const limit = options.limit ?? 20;
   const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
   const metadataByTableId = new Map(overlay.tableMetadata.map((metadata) => [metadata.tableId, metadata]));
-
-  return tables
-    .filter((table) => table.kind === "table")
-    .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive")
+  const columnMetadataByColumnId = new Map(overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
+  const searchableTables = tables.filter((table) => table.kind === "table")
+    .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive");
+  const tableResults = searchableTables
     .map((table) => scoreTable(table, metadataByTableId.get(table.id), terms))
-    .filter((candidate): candidate is TableSearchCandidate => candidate !== undefined)
+    .filter((candidate): candidate is TableSearchCandidate => candidate !== undefined);
+
+  const columnResults = includeColumns && store.getColumnsForTables
+    ? Object.entries(await store.getColumnsForTables(searchableTables.map((table) => table.id)))
+      .flatMap(([tableId, columns]) => {
+        const table = searchableTables.find((candidate) => candidate.id === tableId);
+        return table ? columns.map((column) => scoreColumn(table, column, columnMetadataByColumnId.get(column.id), terms)) : [];
+      })
+      .filter((candidate): candidate is TableSearchCandidate => candidate !== undefined)
+    : [];
+
+  return [...tableResults, ...columnResults]
     .sort((left, right) => right.score - left.score || left.label.localeCompare(right.label))
     .slice(0, limit);
 }
@@ -73,9 +88,49 @@ function scoreTable(
   }
 
   return {
+    kind: "table",
     tableId: table.id,
     label: table.name,
     description: metadata?.comment ?? table.comment ?? "",
+    detail: [...matchedLabels].join(", "),
+    score,
+  };
+}
+
+function scoreColumn(
+  table: TableMetadata,
+  column: ColumnMetadata,
+  metadata: ColumnMetadataOverlay | undefined,
+  terms: string[],
+): TableSearchCandidate | undefined {
+  const fields = [
+    { label: "column name", value: column.name, weight: 7 },
+    { label: "column comment", value: column.comment, weight: 4 },
+    { label: "column comment", value: metadata?.comment, weight: 4 },
+    { label: "column note", value: metadata?.note, weight: 3 },
+  ];
+  const searchable = fields.map((field) => field.value ?? "").join(" ").toLowerCase();
+  if (!terms.every((term) => searchable.includes(term))) {
+    return undefined;
+  }
+
+  const matchedLabels = new Set<string>();
+  let score = 0;
+  for (const term of terms) {
+    for (const field of fields) {
+      if (field.value?.toLowerCase().includes(term)) {
+        score += field.weight;
+        matchedLabels.add(field.label);
+      }
+    }
+  }
+
+  return {
+    kind: "column",
+    tableId: table.id,
+    columnId: column.id,
+    label: `${table.name}.${column.name}`,
+    description: metadata?.note ?? metadata?.comment ?? column.comment ?? "",
     detail: [...matchedLabels].join(", "),
     score,
   };
