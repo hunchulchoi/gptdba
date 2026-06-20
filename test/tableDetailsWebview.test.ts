@@ -83,6 +83,7 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="table-details-header"');
     expect(html).toContain('class="title-row"');
     expect(html).toContain('class="table-title-icon"');
+    expect(html).toContain("align-content: start");
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain('class="table-title-comment"');
     expect(html).toContain(".table-details-header");

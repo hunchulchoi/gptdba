@@ -38,6 +38,7 @@ export function renderTableDetailsWebviewHtml(
       min-height: 100vh;
       padding: 18px;
       display: grid;
+      align-content: start;
       gap: 18px;
     }
 
