@@ -95,6 +95,14 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("orders_customer_id_idx");
     expect(html).toContain("orders.customer_id -&gt; customers.id");
     expect(html).toContain("Load statistics");
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('id="details-tab"');
+    expect(html).toContain('id="data-tab"');
+    expect(html).toContain('id="data-panel"');
+    expect(html).toContain('id="load-table-data"');
+    expect(html).toContain("loadTableData");
+    expect(html).toContain("tableDataResult");
+    expect(html).toContain('id="table-data-body"');
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");
     expect(html).toContain('id="toggle-favorite"');

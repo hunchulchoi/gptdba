@@ -18,7 +18,7 @@ import {
   createSemanticRelationPresentationModel,
 } from "./core/commandInputPresentationModel";
 import { TextToSqlService } from "./services/textToSqlService";
-import { DbAdapter } from "./adapters/dbAdapter";
+import { DbAdapter, TableDataPreview } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
 import { ConnectionProfile, ConnectionTestResult } from "./domain/types";
@@ -240,7 +240,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
-        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, item.profileId, item.tableId);
+        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, item.profileId, item.tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -314,7 +314,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, activeProfile.id, tableId);
+        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, activeProfile.id, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -984,6 +984,8 @@ async function openTableDetailsWebview(
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   profilesTreeProvider: DatabaseProfilesTreeDataProvider,
+  profiles: DatabaseProfileManager,
+  adapters: DbAdapterRegistry,
   profileId: string,
   tableId: string,
 ): Promise<void> {
@@ -1038,6 +1040,16 @@ async function openTableDetailsWebview(
 
     if (message.type === "loadStatistics") {
       await vscodeApi.window.showInformationMessage("Table statistics are not available yet. This will be adapter-backed in a later checkpoint.");
+      return;
+    }
+
+    if (message.type === "loadTableData") {
+      try {
+        const preview = await loadTableDataPreview(profiles, store, adapters, profileId, tableId);
+        await panel.webview.postMessage({ type: "tableDataResult", preview });
+      } catch (error) {
+        await panel.webview.postMessage({ type: "tableDataResult", error: messageFromError(error) });
+      }
     }
   });
   panel.onDidDispose(() => {
@@ -1059,6 +1071,51 @@ async function openTableDetailsWebview(
       profilesTreeProvider.refresh();
       await vscodeApi.window.showInformationMessage(`Saved metadata for ${table.name}.`);
     });
+  });
+}
+
+export async function loadTableDataPreview(
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  adapters: DbAdapterRegistry,
+  profileId: string,
+  tableId: string,
+  limit = 100,
+): Promise<TableDataPreview> {
+  const [profile, table, schemas] = await Promise.all([
+    profiles.listProfiles().then((profileList) => profileList.find((candidate) => candidate.id === profileId)),
+    store.getTable(tableId),
+    store.listSchemas(),
+  ]);
+  if (!profile) {
+    throw new Error("Database profile not found.");
+  }
+  if (!table) {
+    throw new Error(`Table metadata not found for ${tableId}.`);
+  }
+  if (table.kind !== "table" && table.kind !== "view") {
+    throw new Error("Data preview is only available for tables and views.");
+  }
+
+  const password = await profiles.getPassword(profileId);
+  if (!password) {
+    throw new Error(`No password is stored for ${profile.name}.`);
+  }
+
+  const adapter = adapters.get(profile.adapterId);
+  if (!adapter?.previewTableData) {
+    throw new Error(`Data preview is not supported for ${profile.adapterId}.`);
+  }
+
+  const schema = schemas.find((candidate) => candidate.id === table.schemaId);
+  if (!schema) {
+    throw new Error(`Schema metadata not found for ${table.schemaId}.`);
+  }
+
+  return adapter.previewTableData(toConnectionProfile(profile), password, {
+    schemaName: schema.name,
+    tableName: table.name,
+    limit,
   });
 }
 
@@ -1160,6 +1217,18 @@ type TableDetailsSavePayload = {
 
 function normalizeUsageStatus(value: unknown): TableMetadataInput["usageStatus"] {
   return value === "active" || value === "inactive" || value === "temporary" ? value : undefined;
+}
+
+function toConnectionProfile(profile: DatabaseProfileSummary): ConnectionProfile {
+  return {
+    id: profile.id,
+    name: profile.name,
+    adapterId: profile.adapterId,
+    host: profile.host,
+    port: profile.port,
+    database: profile.database,
+    username: profile.username,
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter } from "./dbAdapter";
+import { DbAdapter, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface PostgresMetadataRow {
   table_schema: string;
@@ -220,6 +220,33 @@ export class PostgresAdapter implements DbAdapter {
       await client.end().catch(() => undefined);
     }
   }
+
+  async previewTableData(
+    profile: ConnectionProfile,
+    password: string,
+    request: TableDataPreviewRequest,
+  ): Promise<TableDataPreview> {
+    const client = createClient(profile, password);
+    const limit = normalizePreviewLimit(request.limit);
+
+    try {
+      await client.connect();
+      const result = await client.query<Record<string, unknown>>(
+        `select * from ${quotePostgresIdentifier(request.schemaName)}.${quotePostgresIdentifier(request.tableName)} limit $1`,
+        [limit + 1],
+      );
+      const columns = result.fields.map((field) => field.name);
+      const rows = result.rows.slice(0, limit).map((row) => columns.map((column) => formatPreviewValue(row[column])));
+      return {
+        columns,
+        rows,
+        limit,
+        truncated: result.rows.length > limit,
+      };
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
 }
 
 export function normalizePostgresMetadataRows(
@@ -376,6 +403,27 @@ function normalizeOptionalInteger(value: number | string | null | undefined): nu
 
   const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function normalizePreviewLimit(value: number): number {
+  return Math.max(1, Math.min(100, Math.trunc(value)));
+}
+
+function quotePostgresIdentifier(value: string): string {
+  return `"${value.replace(/"/g, "\"\"")}"`;
+}
+
+function formatPreviewValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+  return String(value);
 }
 
 function formatPostgresDataType(row: PostgresMetadataRow): string {

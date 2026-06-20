@@ -1,5 +1,5 @@
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter } from "./dbAdapter";
+import { DbAdapter, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface OracleMetadataRow {
   owner: string;
@@ -63,8 +63,12 @@ interface OracleDriver {
   OUT_FORMAT_OBJECT?: unknown;
 }
 
+interface OracleColumnMetadata {
+  name: string;
+}
+
 interface OracleConnection {
-  execute<T>(sql: string, binds?: unknown, options?: unknown): Promise<{ rows?: T[] }>;
+  execute<T>(sql: string, binds?: unknown, options?: unknown): Promise<{ rows?: T[]; metaData?: OracleColumnMetadata[] }>;
   close(): Promise<void>;
 }
 
@@ -231,6 +235,34 @@ export class OracleAdapter implements DbAdapter {
         normalizeOracleRows<OracleIndexRow>(indexResult.rows ?? []),
         normalizeOracleRows<OracleSchemaObjectRow>(schemaObjectResult.rows ?? []),
       );
+    } finally {
+      await connection.close().catch(() => undefined);
+    }
+  }
+
+  async previewTableData(
+    profile: ConnectionProfile,
+    password: string,
+    request: TableDataPreviewRequest,
+  ): Promise<TableDataPreview> {
+    const driver = loadOracleDriver();
+    const connection = await driver.getConnection(createConnectionConfig(profile, password));
+    const limit = normalizePreviewLimit(request.limit);
+
+    try {
+      const result = await connection.execute<Record<string, unknown>>(
+        `select * from ${quoteOracleIdentifier(request.schemaName)}.${quoteOracleIdentifier(request.tableName)} fetch first ${limit + 1} rows only`,
+        {},
+        { outFormat: driver.OUT_FORMAT_OBJECT },
+      );
+      const columns = result.metaData?.map((column) => column.name) ?? Object.keys(result.rows?.[0] ?? {});
+      const rows = (result.rows ?? []).slice(0, limit).map((row) => columns.map((column) => formatPreviewValue(row[column])));
+      return {
+        columns,
+        rows,
+        limit,
+        truncated: (result.rows ?? []).length > limit,
+      };
     } finally {
       await connection.close().catch(() => undefined);
     }
@@ -452,6 +484,27 @@ function normalizeOptionalInteger(value: number | string | null | undefined): nu
 
   const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function normalizePreviewLimit(value: number): number {
+  return Math.max(1, Math.min(100, Math.trunc(value)));
+}
+
+function quoteOracleIdentifier(value: string): string {
+  return `"${value.replace(/"/g, "\"\"")}"`;
+}
+
+function formatPreviewValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+  return String(value);
 }
 
 function formatOracleDataType(row: OracleMetadataRow): string {

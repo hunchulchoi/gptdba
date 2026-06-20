@@ -252,6 +252,50 @@ export function renderTableDetailsWebviewHtml(
       background: color-mix(in srgb, var(--field), var(--vscode-charts-yellow) 18%);
     }
 
+    .tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-button {
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      min-height: 32px;
+      padding: 0 10px;
+    }
+
+    .tab-button[aria-selected="true"] {
+      border-bottom-color: var(--accent);
+      color: var(--text);
+    }
+
+    .tab-panel[hidden] {
+      display: none;
+    }
+
+    .data-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .data-table-wrap {
+      max-height: 520px;
+      overflow: auto;
+      border: 1px solid var(--border);
+    }
+
+    .data-table td,
+    .data-table th {
+      white-space: nowrap;
+      max-width: 360px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .muted {
       color: var(--muted);
     }
@@ -365,6 +409,11 @@ export function renderTableDetailsWebviewHtml(
         <button type="submit" form="table-details-form" id="save-changes" disabled>Save changes</button>
       </div>
     </header>
+    <div class="tabs" role="tablist" aria-label="Table details tabs">
+      <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">Details</button>
+      <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">Data</button>
+    </div>
+    <section class="tab-panel" id="details-panel" role="tabpanel" aria-labelledby="details-tab">
     <form id="table-details-form">
     <section>
       <h2>Identity</h2>
@@ -394,6 +443,15 @@ export function renderTableDetailsWebviewHtml(
       ${renderIndexes(model)}
     </section>
     </form>
+    </section>
+    <section class="tab-panel" id="data-panel" role="tabpanel" aria-labelledby="data-tab" hidden>
+      <h2>Data</h2>
+      <div class="data-toolbar">
+        <button type="button" id="load-table-data">Load data</button>
+        <span class="muted" id="table-data-status">Preview loads up to 100 rows.</span>
+      </div>
+      <div class="data-table-wrap" id="table-data-body"></div>
+    </section>
     <section>
       <h2>Statistics</h2>
       <p class="muted" id="statisticsUnavailable">${escapeHtml(model.statistics.message)}</p>
@@ -404,6 +462,16 @@ export function renderTableDetailsWebviewHtml(
     const vscode = acquireVsCodeApi();
     const detailsForm = document.getElementById("table-details-form");
     const saveButton = document.getElementById("save-changes");
+    let tableDataLoaded = false;
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
     function currentValue(input) {
       if (input.type === "checkbox") {
@@ -506,6 +574,53 @@ export function renderTableDetailsWebviewHtml(
         favorite: document.getElementById("toggle-favorite").getAttribute("aria-pressed") !== "true"
       });
     });
+
+    function selectTab(tabId) {
+      const isData = tabId === "data-tab";
+      document.getElementById("details-tab").setAttribute("aria-selected", String(!isData));
+      document.getElementById("data-tab").setAttribute("aria-selected", String(isData));
+      document.getElementById("details-panel").hidden = isData;
+      document.getElementById("data-panel").hidden = !isData;
+      if (isData && !tableDataLoaded) {
+        loadTableData();
+      }
+    }
+
+    function loadTableData() {
+      tableDataLoaded = true;
+      document.getElementById("table-data-status").textContent = "Loading data...";
+      vscode.postMessage({ type: "loadTableData" });
+    }
+
+    function renderTableData(preview) {
+      if (!preview || !preview.columns || preview.columns.length === 0) {
+        document.getElementById("table-data-body").innerHTML = '<p class="muted">No rows returned.</p>';
+        document.getElementById("table-data-status").textContent = "No rows returned.";
+        return;
+      }
+      const header = preview.columns.map((column) => '<th>' + escapeHtml(column) + '</th>').join("");
+      const rows = preview.rows.map((row) => '<tr>' + row.map((value) => '<td title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</td>').join("") + '</tr>').join("");
+      document.getElementById("table-data-body").innerHTML = '<table class="metadata-table data-table"><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
+      document.getElementById("table-data-status").textContent = preview.truncated ? 'Showing first ' + preview.limit + ' rows.' : preview.rows.length + ' rows loaded.';
+    }
+
+    window.addEventListener("message", (event) => {
+      const message = event.data;
+      if (!message || message.type !== "tableDataResult") {
+        return;
+      }
+      if (message.error) {
+        tableDataLoaded = false;
+        document.getElementById("table-data-status").textContent = message.error;
+        document.getElementById("table-data-body").innerHTML = "";
+        return;
+      }
+      renderTableData(message.preview);
+    });
+
+    document.getElementById("details-tab").addEventListener("click", () => selectTab("details-tab"));
+    document.getElementById("data-tab").addEventListener("click", () => selectTab("data-tab"));
+    document.getElementById("load-table-data").addEventListener("click", loadTableData);
   </script>
 </body>
 </html>`;

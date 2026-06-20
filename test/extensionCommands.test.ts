@@ -6,6 +6,7 @@ import { MockAiProvider } from "../src/ai/mockAiProvider";
 import {
   createCommandHandlers,
   ensureMetadataIndexed,
+  loadTableDataPreview,
   loadTreeFilterState,
   persistTreeFilterState,
   resolveMetadataStorageDirectory,
@@ -15,6 +16,35 @@ import {
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 import { SemanticOverlay } from "../src/domain/semanticOverlay";
+import { DatabaseProfileManager } from "../src/profiles/databaseProfiles";
+
+class MemoryKeyValueStore {
+  private readonly values = new Map<string, unknown>();
+
+  get<T>(key: string): T | undefined {
+    return this.values.get(key) as T | undefined;
+  }
+
+  update<T>(key: string, value: T): void {
+    this.values.set(key, value);
+  }
+}
+
+class MemorySecretStore {
+  private readonly values = new Map<string, string>();
+
+  store(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+
+  get(key: string): string | undefined {
+    return this.values.get(key);
+  }
+
+  delete(key: string): void {
+    this.values.delete(key);
+  }
+}
 
 describe("createCommandHandlers", () => {
   it("loads and persists database tree filter state including favorites", async () => {
@@ -41,6 +71,66 @@ describe("createCommandHandlers", () => {
       hideUnusedTables: false,
       showFavoriteTablesOnly: true,
     });
+  });
+
+  it("loads table data preview through the active adapter", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-table-data-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+      const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+      const profile = await profiles.addProfile({
+        name: "Primary",
+        adapterId: "postgres",
+        host: "localhost",
+        port: 5432,
+        database: "shop",
+        username: "app",
+        password: "secret",
+      });
+      const calls: unknown[] = [];
+
+      const preview = await loadTableDataPreview(
+        profiles,
+        store,
+        {
+          get(adapterId: string) {
+            return adapterId === "postgres"
+              ? {
+                  id: "postgres",
+                  displayName: "PostgreSQL",
+                  async testConnection() {
+                    return { ok: true, message: "ok" };
+                  },
+                  async introspect() {
+                    throw new Error("not used");
+                  },
+                  async previewTableData(_profile: unknown, password: string, request: unknown) {
+                    calls.push({ password, request });
+                    return { columns: ["id"], rows: [["1"]], limit: 100, truncated: false };
+                  },
+                }
+              : undefined;
+          },
+        },
+        profile.id,
+        "table:orders",
+      );
+
+      expect(preview).toEqual({ columns: ["id"], rows: [["1"]], limit: 100, truncated: false });
+      expect(calls).toEqual([
+        {
+          password: "secret",
+          request: {
+            schemaName: "public",
+            tableName: "orders",
+            limit: 100,
+          },
+        },
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("tests a submitted database profile without saving it", async () => {
