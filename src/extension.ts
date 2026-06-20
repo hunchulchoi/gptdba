@@ -1,5 +1,4 @@
 import type * as vscode from "vscode";
-import { join } from "node:path";
 import { AiProvider } from "./ai/aiProvider";
 import { MockAiProvider } from "./ai/mockAiProvider";
 import { ErdService } from "./services/erdService";
@@ -44,6 +43,7 @@ import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebvie
 import { renderErdWebviewHtml } from "./views/erdWebview";
 import { renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
 import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
+import { runWithIdeProgress, resolveIdeMetadataStorageDirectory } from "./platform/ideHost";
 
 export interface CommandHandlers {
   searchTablesAndColumns(query: string): Promise<string>;
@@ -425,7 +425,10 @@ export function resolveMetadataStorageDirectory(
   context: Pick<vscode.ExtensionContext, "globalStorageUri">,
 ): string {
   const workspaceFolder = vscodeApi.workspace.workspaceFolders?.[0];
-  return workspaceFolder ? join(workspaceFolder.uri.fsPath, ".gptdba") : context.globalStorageUri.fsPath;
+  return resolveIdeMetadataStorageDirectory({
+    workspaceFolderPath: workspaceFolder?.uri.fsPath,
+    globalStoragePath: context.globalStorageUri.fsPath,
+  });
 }
 
 interface DatabaseIndexProgressVscodeApi {
@@ -448,11 +451,18 @@ export async function indexActiveDatabaseWithProgress(
   vscodeApi: DatabaseIndexProgressVscodeApi,
   indexingService: DatabaseIndexRunner,
 ): Promise<DatabaseIndexResult> {
-  return vscodeApi.window.withProgress(
+  return runWithIdeProgress(
     {
-      location: vscodeApi.ProgressLocation.Notification,
-      title: "Indexing database metadata...",
+      withProgress: (options, task) =>
+        vscodeApi.window.withProgress(
+          {
+            location: vscodeApi.ProgressLocation.Notification,
+            title: options.title,
+          },
+          task,
+        ),
     },
+    { title: "Indexing database metadata..." },
     () => indexingService.indexActiveDatabase(),
   );
 }
