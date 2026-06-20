@@ -22,6 +22,7 @@ function createControllerFixture() {
   const tree = {
     unused: false,
     favoriteOnly: false,
+    tagsView: false,
     refreshCount: 0,
     refresh() {
       this.refreshCount += 1;
@@ -40,6 +41,13 @@ function createControllerFixture() {
     },
     isFavoriteTablesFilterActive() {
       return this.favoriteOnly;
+    },
+    setTablesByTagView(visible: boolean) {
+      this.tagsView = visible;
+      return visible;
+    },
+    isTablesByTagViewActive() {
+      return this.tagsView;
     },
   };
   const controller = createDatabaseCommandController({
@@ -118,6 +126,7 @@ describe("createDatabaseCommandController", () => {
     expect(state.values.get("gptdba.databaseProfiles.treeFilters")).toEqual({
       hideUnusedTables: true,
       showFavoriteTablesOnly: true,
+      showTablesByTagView: false,
     });
   });
 

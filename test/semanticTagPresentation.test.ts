@@ -39,17 +39,20 @@ describe("semantic tag presentation", () => {
     ]);
   });
 
-  it("keeps one hue per category and varies tag lightness", () => {
-    const chips = createCategoryTagChips("reservation", ["기능:portal", "기능:selfchk", "상태:임시"]);
+  it("uses distinct high-contrast colors for common Korean tag categories", () => {
+    const chips = createCategoryTagChips("reservation", ["기능:portal", "기능:selfchk", "역할:회원", "상태:임시"]);
 
-    expect(chips).toHaveLength(3);
+    expect(chips).toHaveLength(4);
     expect(chips[0].label).toBe("기능:portal");
     expect(chips[1].label).toBe("기능:selfchk");
-    expect(chips[2].label).toBe("상태:임시");
+    expect(chips[2].label).toBe("역할:회원");
+    expect(chips[3].label).toBe("상태:임시");
     expect(chips[0].hue).toBe(chips[1].hue);
     expect(chips[0].hue).not.toBe(chips[2].hue);
-    expect(chips[0].lightness).not.toBe(chips[1].lightness);
-    expect(chips[0].style).toContain("--tag-hue:");
-    expect(chips[0].style).toContain("--tag-lightness:");
+    expect(chips[0].backgroundColor).not.toBe(chips[2].backgroundColor);
+    expect(chips[0].borderColor).not.toBe(chips[2].borderColor);
+    expect(chips[0].style).toContain("--tag-fg:");
+    expect(chips[0].style).toContain("--tag-bg:");
+    expect(chips[0].style).toContain("--tag-border:");
   });
 });

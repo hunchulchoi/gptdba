@@ -54,11 +54,17 @@ export function renderTableDetailsWebviewHtml(
 
     .table-details-header {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 16px;
-      padding: 12px 0;
+      padding: 12px 0 10px;
       background: var(--surface);
+    }
+
+    .title-stack {
+      display: grid;
+      min-width: 0;
+      gap: 7px;
     }
 
     .title-row {
@@ -66,6 +72,11 @@ export function renderTableDetailsWebviewHtml(
       align-items: center;
       min-width: 0;
       gap: 10px;
+    }
+
+    .header-tag-chips {
+      margin-left: 26px;
+      max-width: min(920px, calc(100vw - 220px));
     }
 
     .table-title-icon {
@@ -160,12 +171,13 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .tag-chip {
-      border: 1px solid hsl(var(--tag-hue) 56% calc(var(--tag-lightness) - 8%));
+      border: 1px solid var(--tag-border, hsl(var(--tag-hue) 78% 64% / 0.72));
       border-radius: 999px;
-      background: hsl(var(--tag-hue) 72% var(--tag-lightness) / 0.18);
-      color: hsl(var(--tag-hue) 68% max(28%, calc(var(--tag-lightness) - 24%)));
+      background: var(--tag-bg, hsl(var(--tag-hue) 72% 34% / 0.28));
+      color: var(--tag-fg, hsl(var(--tag-hue) 92% 88%));
       padding: 2px 7px;
       font-size: 11px;
+      font-weight: 650;
       line-height: 1.4;
       white-space: nowrap;
     }
@@ -500,10 +512,13 @@ export function renderTableDetailsWebviewHtml(
   <main class="page">
     <div class="sticky-detail-nav">
       <header class="table-details-header">
-        <div class="title-row">
-          <span class="table-title-icon" aria-hidden="true"></span>
-          <h1>${escapeHtml(model.title)}</h1>
-          ${renderTableTitleComment(model)}
+        <div class="title-stack">
+          <div class="title-row">
+            <span class="table-title-icon" aria-hidden="true"></span>
+            <h1>${escapeHtml(model.title)}</h1>
+            ${renderTableTitleComment(model)}
+          </div>
+          ${renderHeaderTagChips(model)}
         </div>
         <div class="actions">
           ${renderFavoriteToggle(model.tableMetadata.favorite)}
@@ -788,10 +803,19 @@ function renderTagOptions(model: TableDetailsPresentationModel): string {
 }
 
 function renderTagChips(model: TableDetailsPresentationModel): string {
+  return renderTagChipList(model, "tag-chips");
+}
+
+function renderHeaderTagChips(model: TableDetailsPresentationModel): string {
+  // 2026-06-20: sticky header에서도 object tags를 바로 확인할 수 있도록 제목 아래 chip 행을 추가함.
+  return renderTagChipList(model, "tag-chips header-tag-chips");
+}
+
+function renderTagChipList(model: TableDetailsPresentationModel, className: string): string {
   if (model.tableMetadata.tagChips.length === 0) {
     return "";
   }
-  return `<span class="tag-chips">${model.tableMetadata.tagChips
+  return `<span class="${className}">${model.tableMetadata.tagChips
     .map((chip) => `<span class="tag-chip" style="${escapeHtml(chip.style)}">${escapeHtml(chip.label)}</span>`)
     .join("")}</span>`;
 }

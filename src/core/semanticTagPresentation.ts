@@ -9,8 +9,65 @@ export interface CategoryTagOption {
 export interface CategoryTagChip extends CategoryTagOption {
   hue: number;
   lightness: number;
+  textColor: string;
+  backgroundColor: string;
+  borderColor: string;
   style: string;
 }
+
+interface CategoryTagPalette {
+  hue: number;
+  lightness: number;
+  textColor: string;
+  backgroundColor: string;
+  borderColor: string;
+}
+
+const CATEGORY_TAG_PALETTES: Record<string, CategoryTagPalette> = {
+  // 2026-06-20: 기능/역할 chip 색상이 비슷하고 글씨 대비가 약해 보여 카테고리별 고정 팔레트로 분리함.
+  "대표분류": {
+    hue: 216,
+    lightness: 62,
+    textColor: "#dbeafe",
+    backgroundColor: "rgba(37, 99, 235, 0.26)",
+    borderColor: "rgba(96, 165, 250, 0.72)",
+  },
+  "기능": {
+    hue: 188,
+    lightness: 58,
+    textColor: "#cffafe",
+    backgroundColor: "rgba(8, 145, 178, 0.28)",
+    borderColor: "rgba(34, 211, 238, 0.76)",
+  },
+  "역할": {
+    hue: 38,
+    lightness: 60,
+    textColor: "#ffedd5",
+    backgroundColor: "rgba(217, 119, 6, 0.30)",
+    borderColor: "rgba(251, 191, 36, 0.80)",
+  },
+  "역활": {
+    hue: 38,
+    lightness: 60,
+    textColor: "#ffedd5",
+    backgroundColor: "rgba(217, 119, 6, 0.30)",
+    borderColor: "rgba(251, 191, 36, 0.80)",
+  },
+  "업무": {
+    hue: 152,
+    lightness: 56,
+    textColor: "#dcfce7",
+    backgroundColor: "rgba(22, 163, 74, 0.27)",
+    borderColor: "rgba(74, 222, 128, 0.74)",
+  },
+  "상태": {
+    hue: 328,
+    lightness: 64,
+    textColor: "#fce7f3",
+    backgroundColor: "rgba(219, 39, 119, 0.27)",
+    borderColor: "rgba(244, 114, 182, 0.76)",
+  },
+};
 
 export function parseCategoryTagText(value: string, fallbackCategory = ""): { tags: string[] } {
   const category = fallbackCategory.trim();
@@ -60,13 +117,21 @@ export function createCategoryTagChips(category: string, tags: string[]): Catego
     if (!parsed) {
       return [];
     }
-    const hue = categoryHue(parsed.category);
-    const lightness = tagLightness(parsed.tag);
+    const palette = categoryPalette(parsed.category, parsed.tag);
     return {
       ...parsed,
-      hue,
-      lightness,
-      style: `--tag-hue: ${hue}; --tag-lightness: ${lightness}%;`,
+      hue: palette.hue,
+      lightness: palette.lightness,
+      textColor: palette.textColor,
+      backgroundColor: palette.backgroundColor,
+      borderColor: palette.borderColor,
+      style: [
+        `--tag-hue: ${palette.hue}`,
+        `--tag-lightness: ${palette.lightness}%`,
+        `--tag-fg: ${palette.textColor}`,
+        `--tag-bg: ${palette.backgroundColor}`,
+        `--tag-border: ${palette.borderColor}`,
+      ].join("; ") + ";",
     };
   });
 }
@@ -105,12 +170,21 @@ function parseCategoryTag(value: string, fallbackCategory: string): CategoryTagO
   return { category, tag, label: formatCategoryTag(category, tag) };
 }
 
-function categoryHue(category: string): number {
-  return stableHash(category || "uncategorized") % 360;
-}
+function categoryPalette(category: string, tag: string): CategoryTagPalette {
+  const fixedPalette = CATEGORY_TAG_PALETTES[category.trim()];
+  if (fixedPalette) {
+    return fixedPalette;
+  }
 
-function tagLightness(tag: string): number {
-  return 38 + (stableHash(tag) % 20);
+  const hue = stableHash(category || "uncategorized") % 360;
+  const lightness = 58 + (stableHash(tag) % 10);
+  return {
+    hue,
+    lightness,
+    textColor: `hsl(${hue} 92% 88%)`,
+    backgroundColor: `hsl(${hue} 72% 34% / 0.28)`,
+    borderColor: `hsl(${hue} 78% 64% / 0.72)`,
+  };
 }
 
 function stableHash(value: string): number {

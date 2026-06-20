@@ -426,8 +426,7 @@ function renderTags(metadata?: TableMetadataOverlay): string {
 
   const chips = createCategoryTagChips("", metadata.tags);
   const spans = chips.map((chip, index) => {
-    const color = `hsl(${chip.hue} 68% ${chip.lightness}%)`;
-    return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${color}">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
+    return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
   }).join("");
   return `<text class="tags" x="14" y="106">${spans}</text>`;
 }

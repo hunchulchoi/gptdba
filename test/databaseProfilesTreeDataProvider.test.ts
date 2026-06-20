@@ -513,8 +513,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
         id: `table:${profile.id}:table:orders`,
-        description: "주문 헤더 · 임시 · 1,280",
-        tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280",
+        description: "주문 헤더 · 임시 · 1,280 · #기능:portal #상태:임시",
+        tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280\nTags: 기능:portal, 상태:임시",
         iconPath: { id: "star-full", color: "charts.yellow" },
         command: {
           command: "gptdba.openTableDetails",

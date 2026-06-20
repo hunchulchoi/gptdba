@@ -88,7 +88,7 @@ describe("createTableDetailsPresentationModel", () => {
     expect(model.tableMetadata.tagOptions.map((option) => option.label)).toEqual(["기능:sales", "상태:core"]);
     expect(model.tableMetadata.tagChips.map((chip) => chip.label)).toEqual(["기능:sales", "상태:core"]);
     expect(model.tableMetadata.tagChips[0].hue).not.toBe(model.tableMetadata.tagChips[1].hue);
-    expect(model.tableMetadata.tagChips[0].lightness).not.toBe(model.tableMetadata.tagChips[1].lightness);
+    expect(model.tableMetadata.tagChips[0].backgroundColor).not.toBe(model.tableMetadata.tagChips[1].backgroundColor);
     expect(model.columns.map((column) => [column.name, column.nullableText, column.keyRole, column.comment, column.userComment])).toEqual([
       ["id", "NN", "PK", "", ""],
       ["customer_id", "NN", "FK", "", "Buyer"],

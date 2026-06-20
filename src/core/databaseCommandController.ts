@@ -9,6 +9,7 @@ export const TREE_FILTER_STATE_KEY = "gptdba.databaseProfiles.treeFilters";
 export interface TreeFilterState {
   hideUnusedTables: boolean;
   showFavoriteTablesOnly: boolean;
+  showTablesByTagView: boolean;
 }
 
 export interface DatabaseCommandNotifications {
@@ -27,6 +28,8 @@ export interface DatabaseCommandTree {
   isUnusedTablesFilterActive(): boolean;
   setFavoriteTablesFilter(visible: boolean): boolean;
   isFavoriteTablesFilterActive(): boolean;
+  setTablesByTagView(visible: boolean): boolean;
+  isTablesByTagViewActive(): boolean;
 }
 
 export interface DatabaseCommandIndexer {
@@ -84,6 +87,7 @@ export async function loadTreeFilterState(state: Pick<KeyValueStore, "get">): Pr
   return {
     hideUnusedTables: stored?.hideUnusedTables === true,
     showFavoriteTablesOnly: stored?.showFavoriteTablesOnly === true,
+    showTablesByTagView: stored?.showTablesByTagView === true,
   };
 }
 
@@ -126,6 +130,7 @@ async function setUnusedTablesFilter(
     await persistTreeFilterState(options.state, {
       hideUnusedTables: hidden,
       showFavoriteTablesOnly: options.tree.isFavoriteTablesFilterActive(),
+      showTablesByTagView: options.tree.isTablesByTagViewActive(),
     });
   }
   await options.notifications.info(message);
@@ -142,6 +147,7 @@ async function setFavoriteTablesFilter(
     await persistTreeFilterState(options.state, {
       hideUnusedTables: options.tree.isUnusedTablesFilterActive(),
       showFavoriteTablesOnly: visible,
+      showTablesByTagView: options.tree.isTablesByTagViewActive(),
     });
   }
   await options.notifications.info(message);
@@ -155,8 +161,10 @@ async function restoreTreeFilterState(options: DatabaseCommandControllerOptions)
   const filters = await loadTreeFilterState(options.state);
   options.tree.setUnusedTablesFilter(filters.hideUnusedTables);
   options.tree.setFavoriteTablesFilter(filters.showFavoriteTablesOnly);
+  options.tree.setTablesByTagView(filters.showTablesByTagView);
   await options.context.set("gptdba.unusedTableFilterActive", filters.hideUnusedTables);
   await options.context.set("gptdba.favoriteTableFilterActive", filters.showFavoriteTablesOnly);
+  await options.context.set("gptdba.tablesByTagViewActive", filters.showTablesByTagView);
 }
 
 async function setSchemaObjectFavorite(

@@ -953,10 +953,12 @@ function pluralize(label: string, count: number): string {
 }
 
 function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
+  const tagSummary = formatTreeTagSummary(metadata?.tags);
   const parts = [
     metadata?.comment ?? table.comment,
     metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
     formatRowCount(schemaObjectRowCount(table)),
+    tagSummary,
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -972,8 +974,26 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
     formatRowCount(schemaObjectRowCount(table)),
+    formatTreeTagTooltipLine(metadata?.tags),
   ];
   return details.filter(Boolean).join("\n");
+}
+
+function formatTreeTagSummary(tags?: string[]): string | undefined {
+  const visibleTags = tags?.map((tag) => tag.trim()).filter(Boolean) ?? [];
+  if (visibleTags.length === 0) {
+    return undefined;
+  }
+
+  // 2026-06-20: tree row에서도 object 태그를 바로 볼 수 있게 요약 표시를 추가함.
+  const summary = visibleTags.slice(0, 3).map((tag) => `#${tag}`).join(" ");
+  const hiddenCount = visibleTags.length - 3;
+  return hiddenCount > 0 ? `${summary} +${hiddenCount}` : summary;
+}
+
+function formatTreeTagTooltipLine(tags?: string[]): string | undefined {
+  const visibleTags = tags?.map((tag) => tag.trim()).filter(Boolean) ?? [];
+  return visibleTags.length > 0 ? `Tags: ${visibleTags.join(", ")}` : undefined;
 }
 
 function schemaObjectRowCount(table: TableMetadata): number | undefined {

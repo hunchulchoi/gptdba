@@ -78,7 +78,7 @@ describe("createCommandHandlers", () => {
 
   it("loads and persists database tree filter state including favorites", async () => {
     const values = new Map<string, unknown>([
-      ["gptdba.databaseProfiles.treeFilters", { hideUnusedTables: true, showFavoriteTablesOnly: true }],
+      ["gptdba.databaseProfiles.treeFilters", { hideUnusedTables: true, showFavoriteTablesOnly: true, showTablesByTagView: true }],
     ]);
     const state = {
       get<T>(key: string): T | undefined {
@@ -92,13 +92,15 @@ describe("createCommandHandlers", () => {
     await expect(loadTreeFilterState(state)).resolves.toEqual({
       hideUnusedTables: true,
       showFavoriteTablesOnly: true,
+      showTablesByTagView: true,
     });
 
-    await persistTreeFilterState(state, { hideUnusedTables: false, showFavoriteTablesOnly: true });
+    await persistTreeFilterState(state, { hideUnusedTables: false, showFavoriteTablesOnly: true, showTablesByTagView: false });
 
     expect(values.get("gptdba.databaseProfiles.treeFilters")).toEqual({
       hideUnusedTables: false,
       showFavoriteTablesOnly: true,
+      showTablesByTagView: false,
     });
   });
 

@@ -336,10 +336,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscodeApi.commands.registerCommand("gptdba.showTablesByTag", async () => {
-      await setTablesByTagView(vscodeApi, profilesTreeProvider, true);
+      await setTablesByTagView(vscodeApi, profilesTreeProvider, true, context.globalState);
     }),
     vscodeApi.commands.registerCommand("gptdba.showTablesAsList", async () => {
-      await setTablesByTagView(vscodeApi, profilesTreeProvider, false);
+      await setTablesByTagView(vscodeApi, profilesTreeProvider, false, context.globalState);
     }),
     vscodeApi.commands.registerCommand("gptdba.searchTablesAndColumns", async () => {
       const query = await vscodeApi.window.showInputBox({ prompt: "Search tables and columns" });
@@ -485,6 +485,7 @@ async function setUnusedTablesFilter(
     await persistTreeFilterState(state, {
       hideUnusedTables: hidden,
       showFavoriteTablesOnly: provider.isFavoriteTablesFilterActive(),
+      showTablesByTagView: provider.isTablesByTagViewActive(),
     });
   }
 }
@@ -493,9 +494,17 @@ async function setTablesByTagView(
   vscodeApi: Pick<typeof vscode, "commands">,
   provider: DatabaseProfilesTreeDataProvider,
   visible: boolean,
+  state?: KeyValueStore,
 ): Promise<void> {
   provider.setTablesByTagView(visible);
   await vscodeApi.commands.executeCommand("setContext", "gptdba.tablesByTagViewActive", visible);
+  if (state) {
+    await persistTreeFilterState(state, {
+      hideUnusedTables: provider.isUnusedTablesFilterActive(),
+      showFavoriteTablesOnly: provider.isFavoriteTablesFilterActive(),
+      showTablesByTagView: visible,
+    });
+  }
 }
 
 async function setTableFavorite(

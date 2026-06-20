@@ -26,16 +26,22 @@ describe("renderTableDetailsWebviewHtml", () => {
             tag: "sales",
             label: "기능:sales",
             hue: 210,
-            lightness: 40,
-            style: "--tag-hue: 210; --tag-lightness: 40%;",
+            lightness: 58,
+            textColor: "#cffafe",
+            backgroundColor: "rgba(8, 145, 178, 0.28)",
+            borderColor: "rgba(34, 211, 238, 0.76)",
+            style: "--tag-hue: 210; --tag-lightness: 58%; --tag-fg: #cffafe; --tag-bg: rgba(8, 145, 178, 0.28); --tag-border: rgba(34, 211, 238, 0.76);",
           },
           {
             category: "상태",
             tag: "core",
             label: "상태:core",
-            hue: 120,
-            lightness: 54,
-            style: "--tag-hue: 120; --tag-lightness: 54%;",
+            hue: 328,
+            lightness: 64,
+            textColor: "#fce7f3",
+            backgroundColor: "rgba(219, 39, 119, 0.27)",
+            borderColor: "rgba(244, 114, 182, 0.76)",
+            style: "--tag-hue: 328; --tag-lightness: 64%; --tag-fg: #fce7f3; --tag-bg: rgba(219, 39, 119, 0.27); --tag-border: rgba(244, 114, 182, 0.76);",
           },
         ],
         favorite: true,
@@ -109,7 +115,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('<option value="기능:sales"></option>');
     expect(html).toContain('<option value="catalog:display"></option>');
     expect(html).toContain('class="tag-chip"');
-    expect(html).toContain('style="--tag-hue: 210; --tag-lightness: 40%;"');
+    expect(html).toContain('class="tag-chips header-tag-chips"');
+    expect(html).toContain('style="--tag-hue: 210; --tag-lightness: 58%; --tag-fg: #cffafe; --tag-bg: rgba(8, 145, 178, 0.28); --tag-border: rgba(34, 211, 238, 0.76);"');
     expect(html).toContain("기능:sales");
     expect(html).toContain("상태:core");
     expect(html).toContain("confirmNewCategoryTags");
