@@ -159,7 +159,7 @@
         },
         {
           "command": "gptdba.openTableDetails",
-          "when": "view == gptdba.databaseProfiles && viewItem =~ /databaseTable/",
+          "when": "view == gptdba.databaseProfiles && viewItem =~ /^databaseTable( |$)/",
           "group": "inline@1"
         },
         {

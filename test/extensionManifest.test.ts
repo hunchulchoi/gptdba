@@ -49,7 +49,7 @@ describe("extension manifest", () => {
     );
   });
 
-  it("shows search, refresh, ERD, and unused-filter inline actions on the Tables group", () => {
+  it("shows search, refresh, ERD, favorite, and unused-filter inline actions on the Tables group", () => {
     const manifest = readManifest();
 
     expect(manifest.contributes?.menus?.["view/item/context"] ?? []).toEqual(
@@ -163,7 +163,7 @@ describe("extension manifest", () => {
       expect.arrayContaining([
         {
           command: "gptdba.openTableDetails",
-          when: "view == gptdba.databaseProfiles && viewItem =~ /databaseTable/",
+          when: "view == gptdba.databaseProfiles && viewItem =~ /^databaseTable( |$)/",
           group: "inline@1",
         },
         {
@@ -191,6 +191,14 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles",
           group: "navigation@5",
         },
+      ]),
+    );
+    expect(treeContextMenus).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "gptdba.openTableDetails",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
+        }),
       ]),
     );
     expect(treeContextMenus).not.toEqual(
