@@ -10,6 +10,8 @@ export interface ErdPresentationNode {
   table: TableMetadata;
   x: number;
   y: number;
+  width: number;
+  height: number;
   center: boolean;
   columns: ColumnMetadata[];
   columnMetadata: ColumnMetadataOverlay[];
@@ -55,8 +57,13 @@ export interface ErdPresentationOptions {
 
 const MIN_WIDTH = 980;
 const MIN_HEIGHT = 640;
-const NODE_WIDTH = 190;
-const NODE_HEIGHT = 142;
+const NODE_WIDTH = 372;
+const NODE_MIN_HEIGHT = 92;
+const NODE_HEADER_HEIGHT = 32;
+const NODE_COLUMN_START_Y = 54;
+const NODE_COLUMN_ROW_HEIGHT = 22;
+const NODE_VERTICAL_PADDING = 14;
+const MAX_COLUMNS_PER_NODE = 26;
 const GRID_GAP_X = 72;
 const GRID_GAP_Y = 56;
 const CANVAS_PADDING = 48;
@@ -86,6 +93,8 @@ export function createErdPresentationModel(
       table: item.table,
       x: item.point.x,
       y: item.point.y,
+      width: item.width,
+      height: item.height,
       center: item.center,
       columns: item.columns,
       columnMetadata: item.columnMetadata,
@@ -104,8 +113,8 @@ function buildEdge(edge: ForeignKeyMetadata, byId: Map<string, PositionedTable>)
     return [];
   }
 
-  const sourcePoint = nodeAnchor(source.point);
-  const targetPoint = nodeAnchor(target.point);
+  const sourcePoint = nodeAnchor(source);
+  const targetPoint = nodeAnchor(target);
   return [
     {
       x1: sourcePoint.x,
@@ -127,8 +136,8 @@ function buildSemanticRelation(
     return [];
   }
 
-  const sourcePoint = nodeAnchor(source.point);
-  const targetPoint = nodeAnchor(target.point);
+  const sourcePoint = nodeAnchor(source);
+  const targetPoint = nodeAnchor(target);
   return [
     {
       x1: sourcePoint.x,
@@ -144,6 +153,8 @@ function buildSemanticRelation(
 interface PositionedTable {
   table: TableMetadata;
   point: Point;
+  width: number;
+  height: number;
   center: boolean;
   columns: ColumnMetadata[];
   columnMetadata: ColumnMetadataOverlay[];
@@ -173,10 +184,14 @@ function layoutTables(
     centerTable,
     ...graph.nodes.filter((table) => table.id !== centerTable.id).sort((a, b) => a.name.localeCompare(b.name)),
   ];
+  const dimensionsByTableId = new Map(
+    orderedTables.map((table) => [table.id, nodeDimensions((columnsByTableId[table.id] ?? []).length)]),
+  );
+  const maxNodeHeight = Math.max(...[...dimensionsByTableId.values()].map((dimensions) => dimensions.height));
   const columnCount = Math.max(1, Math.ceil(Math.sqrt(orderedTables.length)));
   const rowCount = Math.ceil(orderedTables.length / columnCount);
   const gridWidth = columnCount * NODE_WIDTH + (columnCount - 1) * GRID_GAP_X;
-  const gridHeight = rowCount * NODE_HEIGHT + (rowCount - 1) * GRID_GAP_Y;
+  const gridHeight = rowCount * maxNodeHeight + (rowCount - 1) * GRID_GAP_Y;
   const width = Math.max(MIN_WIDTH, gridWidth + CANVAS_PADDING * 2);
   const height = Math.max(MIN_HEIGHT, gridHeight + CANVAS_PADDING * 2);
   const startX = Math.max(CANVAS_PADDING, (width - gridWidth) / 2);
@@ -188,12 +203,15 @@ function layoutTables(
     tables: orderedTables.map((table, index) => {
       const row = Math.floor(index / columnCount);
       const column = index % columnCount;
+      const dimensions = dimensionsByTableId.get(table.id) ?? nodeDimensions(0);
       return {
         table,
+        width: dimensions.width,
+        height: dimensions.height,
         center: table.id === centerTable.id,
         point: {
           x: startX + column * (NODE_WIDTH + GRID_GAP_X),
-          y: startY + row * (NODE_HEIGHT + GRID_GAP_Y),
+          y: startY + row * (maxNodeHeight + GRID_GAP_Y),
         },
         columns: columnsByTableId[table.id] ?? [],
         columnMetadata: (columnsByTableId[table.id] ?? []).flatMap((column) => {
@@ -204,6 +222,17 @@ function layoutTables(
         metadata: metadataByTableId.get(table.id),
       };
     }),
+  };
+}
+
+function nodeDimensions(columnCount: number): { width: number; height: number } {
+  const visibleColumnCount = Math.min(Math.max(columnCount, 1), MAX_COLUMNS_PER_NODE);
+  return {
+    width: NODE_WIDTH,
+    height: Math.max(
+      NODE_MIN_HEIGHT,
+      NODE_COLUMN_START_Y + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + NODE_VERTICAL_PADDING,
+    ),
   };
 }
 
@@ -219,9 +248,9 @@ function tableMetadataToNote(metadata?: TableMetadataOverlay): TableNote | undef
   };
 }
 
-function nodeAnchor(point: Point): Point {
+function nodeAnchor(table: PositionedTable): Point {
   return {
-    x: point.x + NODE_WIDTH / 2,
-    y: point.y + NODE_HEIGHT / 2,
+    x: table.point.x + table.width / 2,
+    y: table.point.y + table.height / 2,
   };
 }

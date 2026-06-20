@@ -75,9 +75,11 @@ describe("erdPresentationModel", () => {
     expect(model.nodes[0]?.metadata?.usageStatus).toBe("temporary");
     expect(model.nodes[0]?.metadata?.comment).toBe("Order header");
     expect(model.nodes[0]?.columns[0]?.name).toBe("id");
+    expect(model.nodes[0]?.width).toBeGreaterThan(320);
+    expect(model.nodes[0]?.height).toBeGreaterThan(80);
   });
 
-  it("lays out larger schema ERDs without overlapping nodes", () => {
+  it("lays out larger schema ERDs without overlapping variable-height nodes", () => {
     const graph: ErdGraph = {
       centerTableId: "table:table_1",
       nodes: Array.from({ length: 18 }, (_, index) => ({
@@ -90,14 +92,28 @@ describe("erdPresentationModel", () => {
       edges: [],
     };
 
-    const model = createErdPresentationModel(graph, { depth: 2 });
-    const boxes = model.nodes.map((node) => ({ x: node.x, y: node.y, width: 190, height: 142 }));
+    const model = createErdPresentationModel(graph, {
+      depth: 2,
+      columnsByTableId: {
+        "table:table_1": Array.from({ length: 24 }, (_, index) => ({
+          id: `column:table_1.column_${index + 1}`,
+          tableId: "table:table_1",
+          name: `column_${index + 1}`,
+          dataType: "varchar2(10)",
+          nullable: true,
+          ordinal: index + 1,
+          searchText: `column_${index + 1}`,
+        })),
+      },
+    });
+    const boxes = model.nodes.map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height }));
 
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) {
         expect(overlaps(boxes[i], boxes[j])).toBe(false);
       }
     }
+    expect(model.nodes[0]?.height).toBeGreaterThan(560);
     expect(model.width).toBeGreaterThan(980);
     expect(model.height).toBeGreaterThan(640);
   });

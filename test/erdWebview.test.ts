@@ -86,6 +86,7 @@ describe("renderErdWebviewHtml", () => {
             ordinal: 1,
             dataType: "integer",
             nullable: false,
+            comment: "Order id",
             searchText: "orders id",
           },
           {
@@ -102,6 +103,12 @@ describe("renderErdWebviewHtml", () => {
     });
 
     expect(html).toContain("<svg");
+    expect(html).toContain("erd-node-table");
+    expect(html).toContain("erd-node-header");
+    expect(html).toContain("erd-column-icon");
+    expect(html).toContain("erd-column-comment");
+    expect(html).toContain("erd-column-type");
+    expect(html).toContain("text-anchor=\"end\"");
     expect(html).toContain("orders");
     expect(html).toContain("customers");
     expect(html).toContain("orders_customer_id_fkey");
@@ -114,6 +121,7 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("changeDepth");
     expect(html).toContain("2-hop");
     expect(html).toContain("id");
+    expect(html).toContain("/* Order id */");
     expect(html).toContain("integer");
     expect(html).toContain("total_amount");
     expect(html).toContain("numeric");
@@ -131,6 +139,7 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("addTableNote");
     expect(html).toContain("editTableMetadata");
     expect(html).toContain("addSemanticRelation");
+    expect(html).not.toContain("+1 more");
   });
 
   it("escapes table and relationship labels", () => {

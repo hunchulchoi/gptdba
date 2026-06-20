@@ -35,9 +35,10 @@ export interface ErdWebviewOptions {
   overlay?: SemanticOverlay;
 }
 
-const NODE_WIDTH = 190;
-const NODE_HEIGHT = 142;
-const MAX_COLUMNS_PER_NODE = 4;
+const NODE_HEADER_HEIGHT = 32;
+const NODE_COLUMN_START_Y = 54;
+const NODE_COLUMN_ROW_HEIGHT = 22;
+const MAX_COLUMNS_PER_NODE = 26;
 
 export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions = { depth: 1 }): string {
   const model = createErdPresentationModel(graph, options);
@@ -166,24 +167,38 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       font-weight: 600;
     }
 
-    .node rect {
-      fill: var(--node);
+    .erd-node-table {
+      fill: color-mix(in srgb, var(--node), var(--vscode-charts-blue) 18%);
       stroke: var(--border);
       stroke-width: 1;
-      rx: 6;
+      rx: 0;
+    }
+
+    .erd-node-header {
+      fill: color-mix(in srgb, var(--node-active), var(--node) 35%);
+      stroke: var(--border);
+      stroke-width: 1;
+      rx: 0;
     }
 
     .node[data-table-id] {
       cursor: pointer;
     }
 
-    .node[data-table-id]:hover rect {
+    .node[data-table-id]:hover .erd-node-table,
+    .node[data-table-id]:hover .erd-node-header {
       stroke: var(--accent);
       stroke-width: 2;
     }
 
-    .node.center rect {
-      fill: var(--node-active);
+    .node.center .erd-node-table {
+      fill: color-mix(in srgb, var(--node-active), var(--node) 55%);
+      stroke: var(--accent);
+      stroke-width: 1.5;
+    }
+
+    .node.center .erd-node-header {
+      fill: color-mix(in srgb, var(--node-active), var(--accent) 16%);
       stroke: var(--accent);
       stroke-width: 1.5;
     }
@@ -196,23 +211,48 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       fill: var(--node-active-text);
     }
 
-    .node-kind {
+    .node-title {
+      font-size: 16px;
+      font-weight: 650;
+    }
+
+    .node-table-comment {
       font-size: 11px;
-      opacity: 0.75;
-      text-transform: uppercase;
+      fill: var(--muted);
     }
 
     .columns {
-      font-size: 11px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .erd-column-icon {
+      fill: none;
+      stroke: var(--muted);
+      stroke-width: 1.2;
     }
 
     .column-type {
       fill: var(--muted);
+      font-weight: 500;
     }
 
     .column-badge {
-      fill: var(--accent);
+      fill: var(--vscode-charts-yellow);
       font-size: 10px;
+    }
+
+    .erd-column-comment {
+      fill: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .erd-table-icon {
+      fill: none;
+      stroke: var(--text);
+      stroke-width: 1.1;
+      opacity: 0.9;
     }
 
     .node.center .column-type {
@@ -354,33 +394,47 @@ function renderSemanticRelation(
 function renderNode(positioned: ErdPresentationNode): string {
   const { table, x, y, center, columns } = positioned;
   const className = center ? "node center" : "node";
+  const tableComment = positioned.metadata?.comment ?? table.comment;
+  const title = [
+    formatKindAndUsage(table.kind, positioned.metadata?.usageStatus),
+    positioned.note?.note,
+    positioned.note?.note ? truncate(positioned.note.note, 30) : undefined,
+    positioned.metadata?.note,
+  ].filter(Boolean).join("\n");
   return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" transform="translate(${x}, ${y})">
-    <rect width="${NODE_WIDTH}" height="${NODE_HEIGHT}" />
-    <text x="14" y="28" font-weight="600">${escapeHtml(table.name)}</text>
-    <text class="node-kind" x="14" y="52">${escapeHtml(formatKindAndUsage(table.kind, positioned.metadata?.usageStatus))}</text>
-    ${renderColumns(columns, positioned.columnMetadata)}
-    ${renderTags(positioned.metadata)}
-    ${renderMetadata(positioned.metadata)}
-    ${renderNote(positioned.note)}
+    ${title ? `<title>${escapeHtml(title)}</title>` : ""}
+    <rect class="erd-node-table" width="${positioned.width}" height="${positioned.height}" />
+    <rect class="erd-node-header" width="${positioned.width}" height="${NODE_HEADER_HEIGHT}" />
+    ${renderTableIcon(30, 10)}
+    <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
+    ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
+    ${renderColumns(columns, positioned.columnMetadata, positioned.width)}
+    ${renderTags(positioned.metadata, positioned.height - 8)}
   </g>`;
 }
 
-function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadataOverlay[]): string {
+function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadataOverlay[], nodeWidth: number): string {
   if (columns.length === 0) {
-    return `<text class="columns column-type" x="14" y="78">No indexed columns</text>`;
+    return `<text class="columns column-type" x="22" y="${NODE_COLUMN_START_Y}">No indexed columns</text>`;
   }
 
   const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const visibleColumns = columns.slice(0, MAX_COLUMNS_PER_NODE);
   const rows = visibleColumns
     .map((column, index) => {
-      const y = 76 + index * 15;
-      const badges = formatColumnBadges(metadataByColumnId.get(column.id));
-      return `<text class="columns" x="14" y="${y}">
-        <tspan>${escapeHtml(column.name)}</tspan>
-        <tspan class="column-type"> ${escapeHtml(column.dataType)}${column.nullable ? "" : " not null"}</tspan>
-        ${badges ? `<tspan class="column-badge"> ${escapeHtml(badges)}</tspan>` : ""}
-      </text>`;
+      const y = NODE_COLUMN_START_Y + index * NODE_COLUMN_ROW_HEIGHT;
+      const metadata = metadataByColumnId.get(column.id);
+      const badges = formatColumnBadges(metadata);
+      const comment = metadata?.comment ?? column.comment;
+      return `<g class="erd-column-row">
+        ${renderColumnIcon(24, y - 12, badges)}
+        <text class="columns" x="44" y="${y}">
+          <tspan>${escapeHtml(column.name)}</tspan>
+          ${comment ? `<tspan class="erd-column-comment"> ${escapeHtml(formatInlineComment(comment, 22))}</tspan>` : ""}
+          ${badges ? `<tspan class="column-badge"> ${escapeHtml(badges)}</tspan>` : ""}
+        </text>
+        <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${y}" text-anchor="end">${escapeHtml(column.dataType)}</text>
+      </g>`;
     })
     .join("\n");
 
@@ -389,7 +443,25 @@ function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadata
   }
 
   return `${rows}
-    <text class="columns column-type" x="14" y="${76 + MAX_COLUMNS_PER_NODE * 15}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+    <text class="columns column-type" x="44" y="${NODE_COLUMN_START_Y + MAX_COLUMNS_PER_NODE * NODE_COLUMN_ROW_HEIGHT}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+}
+
+function renderTableIcon(x: number, y: number): string {
+  return `<g class="erd-table-icon" transform="translate(${x}, ${y})">
+    <rect width="14" height="14" rx="1" />
+    <line x1="0" y1="5" x2="14" y2="5" />
+    <line x1="5" y1="0" x2="5" y2="14" />
+    <line x1="10" y1="0" x2="10" y2="14" />
+  </g>`;
+}
+
+function renderColumnIcon(x: number, y: number, badges: string): string {
+  const keyClass = badges ? " column-key-icon" : "";
+  const keyMark = badges ? `<circle cx="14" cy="13" r="2.3" /><line x1="16" y1="13" x2="21" y2="13" /><line x1="19" y1="13" x2="19" y2="16" />` : "";
+  return `<g class="erd-column-icon${keyClass}" transform="translate(${x}, ${y})">
+    <rect width="14" height="14" rx="2" />
+    ${keyMark}
+  </g>`;
 }
 
 function formatColumnBadges(metadata?: ColumnMetadataOverlay): string {
@@ -419,7 +491,7 @@ function renderMetadata(metadata?: TableMetadataOverlay): string {
   return `<text class="metadata" x="14" y="119">${escapeHtml(truncate(metadata.comment, 30))}</text>`;
 }
 
-function renderTags(metadata?: TableMetadataOverlay): string {
+function renderTags(metadata?: TableMetadataOverlay, y = 106): string {
   if (!metadata?.tags?.length) {
     return "";
   }
@@ -428,7 +500,7 @@ function renderTags(metadata?: TableMetadataOverlay): string {
   const spans = chips.map((chip, index) => {
     return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
   }).join("");
-  return `<text class="tags" x="14" y="106">${spans}</text>`;
+  return `<text class="tags" x="44" y="${y}">${spans}</text>`;
 }
 
 function formatKindAndUsage(kind: TableMetadata["kind"], usageStatus?: TableUsageStatus): string {
@@ -451,6 +523,10 @@ function renderEmptyState(): string {
 
 function truncate(value: string, length: number): string {
   return value.length <= length ? value : `${value.slice(0, length - 1)}...`;
+}
+
+function formatInlineComment(value: string, length: number): string {
+  return `/* ${truncate(value, length)} */`;
 }
 
 function escapeHtml(value: string): string {
