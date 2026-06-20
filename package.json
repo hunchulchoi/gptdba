@@ -27,6 +27,7 @@
     "onCommand:gptdba.openMetadataJsonl",
     "onCommand:gptdba.searchTables",
     "onCommand:gptdba.showTablesByTag",
+    "onCommand:gptdba.showTablesAsList",
     "onCommand:gptdba.searchTablesAndColumns",
     "onCommand:gptdba.openErdAroundTable",
     "onCommand:gptdba.openErdFromTablesGroup",
@@ -79,11 +80,6 @@
           "command": "gptdba.openMetadataJsonl",
           "when": "view == gptdba.databaseProfiles",
           "group": "navigation@4"
-        },
-        {
-          "command": "gptdba.showTablesByTag",
-          "when": "view == gptdba.databaseProfiles",
-          "group": "navigation@5"
         }
       ],
       "view/item/context": [
@@ -158,6 +154,16 @@
           "group": "inline@5"
         },
         {
+          "command": "gptdba.showTablesByTag",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.tablesByTagViewActive",
+          "group": "inline@6"
+        },
+        {
+          "command": "gptdba.showTablesAsList",
+          "when": "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.tablesByTagViewActive",
+          "group": "inline@6"
+        },
+        {
           "command": "gptdba.openTableDetails",
           "when": "view == gptdba.databaseProfiles && viewItem =~ /^databaseTable( |$)/",
           "group": "inline@1"
@@ -181,11 +187,6 @@
           "command": "gptdba.openMetadataJsonl",
           "when": "view == gptdba.databaseProfiles",
           "group": "navigation@4"
-        },
-        {
-          "command": "gptdba.showTablesByTag",
-          "when": "view == gptdba.databaseProfiles",
-          "group": "navigation@5"
         }
       ]
     },
@@ -239,7 +240,13 @@
       },
       {
         "command": "gptdba.showTablesByTag",
-        "title": "GPTDBA: Show Tables by Tag"
+        "title": "GPTDBA: Show Tables by Tag",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "gptdba.showTablesAsList",
+        "title": "GPTDBA: Show Tables as List",
+        "icon": "$(list-tree)"
       },
       {
         "command": "gptdba.indexDatabaseMetadata",

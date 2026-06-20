@@ -89,6 +89,16 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
           group: "inline@5",
         },
+        {
+          command: "gptdba.showTablesByTag",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.tablesByTagViewActive",
+          group: "inline@6",
+        },
+        {
+          command: "gptdba.showTablesAsList",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.tablesByTagViewActive",
+          group: "inline@6",
+        },
       ]),
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
@@ -127,6 +137,16 @@ describe("extension manifest", () => {
           command: "gptdba.showUnusedTables",
           title: "GPTDBA: Show Unused Tables",
           icon: "$(filter-filled)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.showTablesByTag",
+          title: "GPTDBA: Show Tables by Tag",
+          icon: "$(tag)",
+        }),
+        expect.objectContaining({
+          command: "gptdba.showTablesAsList",
+          title: "GPTDBA: Show Tables as List",
+          icon: "$(list-tree)",
         }),
       ]),
     );
@@ -186,11 +206,6 @@ describe("extension manifest", () => {
           when: "view == gptdba.databaseProfiles",
           group: "navigation@4",
         },
-        {
-          command: "gptdba.showTablesByTag",
-          when: "view == gptdba.databaseProfiles",
-          group: "navigation@5",
-        },
       ]),
     );
     expect(treeContextMenus).not.toEqual(
@@ -217,7 +232,6 @@ describe("extension manifest", () => {
         expect.objectContaining({ command: "gptdba.addFavoriteTable", title: "GPTDBA: Add Favorite" }),
         expect.objectContaining({ command: "gptdba.removeFavoriteTable", title: "GPTDBA: Remove Favorite" }),
         expect.objectContaining({ command: "gptdba.openMetadataJsonl", title: "GPTDBA: Open Metadata JSONL" }),
-        expect.objectContaining({ command: "gptdba.showTablesByTag", title: "GPTDBA: Show Tables by Tag" }),
       ]),
     );
   });

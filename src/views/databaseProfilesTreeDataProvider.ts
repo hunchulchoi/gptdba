@@ -13,6 +13,8 @@ const TREE_ITEM_NONE = 0;
 const TREE_ITEM_COLLAPSED = 1;
 const UNCATEGORIZED_LABEL = "미분류";
 const UNTAGGED_LABEL = "미태그";
+const UNQUALIFIED_TAG_CATEGORY_LABEL = "태그";
+const TAG_CATEGORY_ORDER = ["기능", "상태", "업무", "역할", "역활", UNQUALIFIED_TAG_CATEGORY_LABEL, UNCATEGORIZED_LABEL];
 
 interface TreeCommand {
   command: string;
@@ -142,6 +144,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private readonly commandIds: DatabaseProfilesTreeCommandIds;
   private hideUnusedTables = false;
   private showFavoriteTablesOnly = false;
+  private showTablesByTag = false;
 
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
@@ -182,6 +185,16 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   isFavoriteTablesFilterActive(): boolean {
     return this.showFavoriteTablesOnly;
+  }
+
+  setTablesByTagView(visible: boolean): boolean {
+    this.showTablesByTag = visible;
+    this.refresh();
+    return this.showTablesByTag;
+  }
+
+  isTablesByTagViewActive(): boolean {
+    return this.showTablesByTag;
   }
 
   getTreeItem(element: DatabaseProfilesTreeItem): DatabaseProfilesTreeItem {
@@ -390,14 +403,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const visibleTables = tables
       .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
       .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
-    if (group.objectKind !== "table" || !hasTaggedTables(tables, metadataByTableId, (table, metadata) => !this.shouldHideTable(table, metadata))) {
+    if (group.objectKind !== "table" || !this.showTablesByTag) {
       return visibleTables;
     }
 
-    return [
-      this.toTagViewTreeItem(group.profileId, group.schemaId),
-      ...visibleTables,
-    ];
+    return this.getTagViewChildren({ ...group, nodeType: "tagView" });
   }
 
   private async getTagViewChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -417,11 +427,13 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         continue;
       }
 
-      categories.add(tableTagCategory(metadata));
+      for (const group of tableTagGroups(metadata)) {
+        categories.add(group.category);
+      }
     }
 
     return [...categories]
-      .sort((a, b) => a.localeCompare(b))
+      .sort(compareTagCategories)
       .map((category) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category));
   }
 
@@ -441,14 +453,16 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       if (
         table.schemaId !== parent.schemaId ||
         table.kind !== "table" ||
-        tableTagCategory(metadata) !== parent.category ||
+        !tableTagGroups(metadata).some((group) => group.category === parent.category) ||
         this.shouldHideTable(table, metadata)
       ) {
         continue;
       }
 
-      for (const tag of tableTags(metadata)) {
-        tags.add(tag);
+      for (const group of tableTagGroups(metadata)) {
+        if (group.category === parent.category) {
+          tags.add(group.tag);
+        }
       }
     }
 
@@ -470,12 +484,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     return tables
       .filter((table) => {
         const metadata = metadataByTableId.get(table.id);
-        const tags = tableTags(metadata);
         return (
           table.schemaId === parent.schemaId &&
           table.kind === "table" &&
-          tableTagCategory(metadata) === parent.category &&
-          tags.includes(parent.tag ?? "") &&
+          tableTagGroups(metadata).some((group) => group.category === parent.category && group.tag === parent.tag) &&
           !this.shouldHideTable(table, metadata)
         );
       })
@@ -776,24 +788,33 @@ function countTablesByUsage(
   };
 }
 
-function hasTaggedTables(
-  tables: TableMetadata[],
-  metadataByTableId: Map<string, TableMetadataOverlay>,
-  isVisible: (table: TableMetadata, metadata?: TableMetadataOverlay) => boolean,
-): boolean {
-  return tables.some((table) => {
-    const metadata = metadataByTableId.get(table.id);
-    return table.kind === "table" && isVisible(table, metadata);
+function tableTagGroups(metadata?: TableMetadataOverlay): Array<{ category: string; tag: string }> {
+  const tags = metadata?.tags?.filter((tag) => tag.trim().length > 0) ?? [];
+  if (tags.length === 0) {
+    return [{ category: UNCATEGORIZED_LABEL, tag: UNTAGGED_LABEL }];
+  }
+
+  const fallbackCategory = metadata?.category?.trim() || UNQUALIFIED_TAG_CATEGORY_LABEL;
+  return tags.map((tag) => {
+    const separatorIndex = tag.indexOf(":");
+    if (separatorIndex < 0) {
+      return { category: fallbackCategory, tag: tag.trim() };
+    }
+
+    const category = tag.slice(0, separatorIndex).trim() || fallbackCategory;
+    const value = tag.slice(separatorIndex + 1).trim();
+    return { category, tag: value || UNTAGGED_LABEL };
   });
 }
 
-function tableTagCategory(metadata?: TableMetadataOverlay): string {
-  return metadata?.category?.trim() || UNCATEGORIZED_LABEL;
-}
+function compareTagCategories(left: string, right: string): number {
+  const leftIndex = TAG_CATEGORY_ORDER.indexOf(left);
+  const rightIndex = TAG_CATEGORY_ORDER.indexOf(right);
+  if (leftIndex >= 0 || rightIndex >= 0) {
+    return (leftIndex >= 0 ? leftIndex : TAG_CATEGORY_ORDER.length) - (rightIndex >= 0 ? rightIndex : TAG_CATEGORY_ORDER.length);
+  }
 
-function tableTags(metadata?: TableMetadataOverlay): string[] {
-  const tags = metadata?.tags?.filter((tag) => tag.trim().length > 0) ?? [];
-  return tags.length > 0 ? tags : [UNTAGGED_LABEL];
+  return left.localeCompare(right);
 }
 
 function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {

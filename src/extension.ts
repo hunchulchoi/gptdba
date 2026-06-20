@@ -334,22 +334,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscodeApi.commands.registerCommand("gptdba.showTablesByTag", async () => {
-      const activeProfile = await profiles.getActiveProfile();
-      if (!activeProfile) {
-        await vscodeApi.window.showInformationMessage("No active database profile.");
-        return;
-      }
-
-      try {
-        await showTablesByTag(vscodeApi, store, overlayStore, erdService, profiles, activeProfile.id);
-      } catch (error) {
-        if (isMissingMetadataError(error)) {
-          await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
-          return;
-        }
-
-        throw error;
-      }
+      await setTablesByTagView(vscodeApi, profilesTreeProvider, true);
+    }),
+    vscodeApi.commands.registerCommand("gptdba.showTablesAsList", async () => {
+      await setTablesByTagView(vscodeApi, profilesTreeProvider, false);
     }),
     vscodeApi.commands.registerCommand("gptdba.searchTablesAndColumns", async () => {
       const query = await vscodeApi.window.showInputBox({ prompt: "Search tables and columns" });
@@ -411,6 +399,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   void refreshDatabaseStatus(statusBar, profiles, store);
   void databaseCommands.restoreTreeFilterState();
+  void vscodeApi.commands.executeCommand("setContext", "gptdba.tablesByTagViewActive", profilesTreeProvider.isTablesByTagViewActive());
 }
 
 export function resolveMetadataStorageDirectory(
@@ -496,6 +485,15 @@ async function setUnusedTablesFilter(
       showFavoriteTablesOnly: provider.isFavoriteTablesFilterActive(),
     });
   }
+}
+
+async function setTablesByTagView(
+  vscodeApi: Pick<typeof vscode, "commands">,
+  provider: DatabaseProfilesTreeDataProvider,
+  visible: boolean,
+): Promise<void> {
+  provider.setTablesByTagView(visible);
+  await vscodeApi.commands.executeCommand("setContext", "gptdba.tablesByTagViewActive", visible);
 }
 
 async function setTableFavorite(
@@ -953,50 +951,6 @@ async function activateDatabaseProfile(
 
 function messageFromError(error: unknown): string {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
-}
-
-async function showTablesByTag(
-  vscodeApi: typeof vscode,
-  store: MetadataStore,
-  overlayStore: JsonSemanticOverlayStore,
-  erdService: ErdService,
-  profiles: DatabaseProfileManager,
-  profileId: string,
-): Promise<void> {
-  const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
-  const metadataWithTags = overlay.tableMetadata.filter((metadata) => metadata.tags?.length);
-  const tags = [...new Set(metadataWithTags.flatMap((metadata) => metadata.tags ?? []))].sort((a, b) => a.localeCompare(b));
-  if (tags.length === 0) {
-    await vscodeApi.window.showInformationMessage("No table tags yet. Edit table metadata and add tags first.");
-    return;
-  }
-
-  const tag = await vscodeApi.window.showQuickPick(
-    tags.map((label) => ({
-      label,
-      description: `${metadataWithTags.filter((metadata) => metadata.tags?.includes(label)).length} tables`,
-    })),
-    { placeHolder: "Select a table tag" },
-  );
-  if (!tag) {
-    return;
-  }
-
-  const tableIds = new Set(metadataWithTags.filter((metadata) => metadata.tags?.includes(tag.label)).map((metadata) => metadata.tableId));
-  const taggedTables = tables.filter((table) => tableIds.has(table.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const table = await vscodeApi.window.showQuickPick(
-    taggedTables.map((candidate) => ({
-      label: candidate.name,
-      description: candidate.id,
-      tableId: candidate.id,
-    })),
-    { placeHolder: `${tag.label} tables` },
-  );
-  if (!table) {
-    return;
-  }
-
-  await openErdWebview(vscodeApi, profiles, store, overlayStore, erdService, table.tableId);
 }
 
 async function openTableDetailsWebview(
