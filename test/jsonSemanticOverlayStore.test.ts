@@ -64,6 +64,7 @@ describe("JsonSemanticOverlayStore", () => {
 
     await store.saveTableMetadata("profile-1", "table:orders", {
       usageStatus: "temporary",
+      category: "reservation",
       comment: "Order header",
       note: "Keep until order v2 migration finishes",
       tags: ["회원", "결제"],
@@ -83,6 +84,7 @@ describe("JsonSemanticOverlayStore", () => {
         profileId: "profile-1",
         tableId: "table:orders",
         usageStatus: "temporary",
+        category: "reservation",
         comment: "Order header",
         note: "Keep until order v2 migration finishes",
         tags: ["회원", "결제"],
@@ -104,6 +106,7 @@ describe("JsonSemanticOverlayStore", () => {
       expect.objectContaining({
         tableId: "table:orders",
         usageStatus: "temporary",
+        category: "reservation",
         comment: "Order header",
         tags: ["회원", "결제"],
         favorite: true,
@@ -123,6 +126,7 @@ describe("JsonSemanticOverlayStore", () => {
     const store = new JsonSemanticOverlayStore(dir);
 
     await store.saveSchemaObjectMetadata("profile-1", "view:APP_USER.CURRENT_ORDERS", {
+      category: "reservation",
       comment: "Current order view",
       favorite: true,
       tags: ["order"],
@@ -132,6 +136,7 @@ describe("JsonSemanticOverlayStore", () => {
     expect(overlay.tableMetadata).toEqual([
       expect.objectContaining({
         tableId: "view:APP_USER.CURRENT_ORDERS",
+        category: "reservation",
         comment: "Current order view",
         favorite: true,
         tags: ["order"],

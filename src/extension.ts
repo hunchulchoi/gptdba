@@ -816,6 +816,14 @@ async function promptForTableMetadata(
     return undefined;
   }
 
+  const category = await vscodeApi.window.showInputBox({
+    prompt: `Representative category for ${label}`,
+    placeHolder: "reservation",
+  });
+  if (category === undefined) {
+    return undefined;
+  }
+
   const comment = await vscodeApi.window.showInputBox({
     prompt: `Comment for ${label}`,
     placeHolder: "Business meaning, ownership, or short description",
@@ -842,6 +850,7 @@ async function promptForTableMetadata(
 
   return {
     usageStatus: usage.usageStatus,
+    category: category.trim() || undefined,
     comment,
     note,
     tags: parseTags(tagsText),
@@ -1138,6 +1147,7 @@ async function saveTableDetailsMetadata(
   const tableMetadata = isRecord(payload.table) ? payload.table : {};
   await overlayStore.saveTableMetadata(profileId, tableId, {
     usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
+    category: typeof tableMetadata.category === "string" ? tableMetadata.category.trim() : "",
     comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
     note: "",
     tags: typeof tableMetadata.tagsText === "string" ? parseTags(tableMetadata.tagsText) : [],

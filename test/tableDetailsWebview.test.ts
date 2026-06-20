@@ -12,6 +12,7 @@ describe("renderTableDetailsWebviewHtml", () => {
       ],
       tableMetadata: {
         usageStatus: "active",
+        category: "reservation",
         comment: "Order header",
         note: "Used by checkout",
         tagsText: "sales, core",

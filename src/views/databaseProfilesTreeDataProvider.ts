@@ -85,6 +85,9 @@ export interface DatabaseProfilesTreeItem {
     | "catalog"
     | "schema"
     | "objectGroup"
+    | "tagView"
+    | "tagCategory"
+    | "tag"
     | "table"
     | "tableSection"
     | "column"
@@ -95,6 +98,8 @@ export interface DatabaseProfilesTreeItem {
   tableId?: string;
   columnId?: string;
   objectKind?: SchemaObjectKind;
+  category?: string;
+  tag?: string;
   sectionKind?: "columns" | "indexes";
   label: string;
   description?: string;
@@ -197,6 +202,18 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
       if (element.nodeType === "objectGroup") {
         return this.getTableChildren(element);
+      }
+
+      if (element.nodeType === "tagView") {
+        return this.getTagViewChildren(element);
+      }
+
+      if (element.nodeType === "tagCategory") {
+        return this.getTagCategoryChildren(element);
+      }
+
+      if (element.nodeType === "tag") {
+        return this.getTaggedTableChildren(element);
       }
 
       if (element.nodeType === "table") {
@@ -368,9 +385,109 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       .sort((a, b) => a.name.localeCompare(b.name));
     const overlay = await this.overlayStore?.getOverlay(group.profileId);
     const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
-    return tables
+    const visibleTables = tables
       .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
       .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
+    if (group.objectKind !== "table" || !hasTaggedTables(tables, metadataByTableId, (table, metadata) => !this.shouldHideTable(table, metadata))) {
+      return visibleTables;
+    }
+
+    return [
+      this.toTagViewTreeItem(group.profileId, group.schemaId),
+      ...visibleTables,
+    ];
+  }
+
+  private async getTagViewChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !parent.profileId || !parent.schemaId) {
+      return [];
+    }
+
+    const [tables, overlay] = await Promise.all([
+      this.metadataStore.listTables(),
+      this.overlayStore?.getOverlay(parent.profileId),
+    ]);
+    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const categories = new Set<string>();
+    for (const table of tables) {
+      const metadata = metadataByTableId.get(table.id);
+      if (table.schemaId !== parent.schemaId || table.kind !== "table" || this.shouldHideTable(table, metadata)) {
+        continue;
+      }
+
+      if (metadata?.category && metadata.tags?.length) {
+        categories.add(metadata.category);
+      }
+    }
+
+    return [...categories]
+      .sort((a, b) => a.localeCompare(b))
+      .map((category) => this.toTagCategoryTreeItem(parent.profileId ?? "", parent.schemaId ?? "", category));
+  }
+
+  private async getTagCategoryChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !parent.profileId || !parent.schemaId || !parent.category) {
+      return [];
+    }
+
+    const [tables, overlay] = await Promise.all([
+      this.metadataStore.listTables(),
+      this.overlayStore?.getOverlay(parent.profileId),
+    ]);
+    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    const tags = new Set<string>();
+    for (const table of tables) {
+      const metadata = metadataByTableId.get(table.id);
+      if (
+        table.schemaId !== parent.schemaId ||
+        table.kind !== "table" ||
+        metadata?.category !== parent.category ||
+        this.shouldHideTable(table, metadata)
+      ) {
+        continue;
+      }
+
+      for (const tag of metadata.tags ?? []) {
+        tags.add(tag);
+      }
+    }
+
+    return [...tags]
+      .sort((a, b) => a.localeCompare(b))
+      .map((tag) => this.toTagTreeItem(parent.profileId ?? "", parent.schemaId ?? "", parent.category ?? "", tag));
+  }
+
+  private async getTaggedTableChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
+    if (!this.metadataStore || !parent.profileId || !parent.schemaId || !parent.category || !parent.tag) {
+      return [];
+    }
+
+    const [tables, overlay] = await Promise.all([
+      this.metadataStore.listTables(),
+      this.overlayStore?.getOverlay(parent.profileId),
+    ]);
+    const metadataByTableId = new Map((overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
+    return tables
+      .filter((table) => {
+        const metadata = metadataByTableId.get(table.id);
+        const tags = metadata?.tags ?? [];
+        return (
+          table.schemaId === parent.schemaId &&
+          table.kind === "table" &&
+          metadata?.category === parent.category &&
+          tags.includes(parent.tag ?? "") &&
+          !this.shouldHideTable(table, metadata)
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((table) =>
+        this.toTableTreeItem(
+          parent.profileId ?? "",
+          table,
+          metadataByTableId.get(table.id),
+          `tagTable:${encodeURIComponent(parent.category ?? "")}:${encodeURIComponent(parent.tag ?? "")}`,
+        ),
+      );
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -473,9 +590,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     profileId: string,
     table: TableMetadata,
     metadata?: TableMetadataOverlay,
+    idPrefix = "table",
   ): DatabaseProfilesTreeItem {
     return {
-      id: `table:${profileId}:${table.id}`,
+      id: `${idPrefix}:${profileId}:${table.id}`,
       nodeType: "table",
       profileId,
       schemaId: table.schemaId,
@@ -500,6 +618,51 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         ],
       } : undefined,
       contextValue: metadata?.favorite ? "databaseTable databaseTableFavorite" : "databaseTable",
+    };
+  }
+
+  private toTagViewTreeItem(profileId: string, schemaId: string): DatabaseProfilesTreeItem {
+    return {
+      id: `tagView:${profileId}:${schemaId}:table`,
+      nodeType: "tagView",
+      profileId,
+      schemaId,
+      label: "By Tag",
+      tooltip: "Tables grouped by representative category and tag",
+      iconPath: this.icon(TREE_ICONS.tablesGroup),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: "databaseTablesTagView",
+    };
+  }
+
+  private toTagCategoryTreeItem(profileId: string, schemaId: string, category: string): DatabaseProfilesTreeItem {
+    return {
+      id: `tagCategory:${profileId}:${schemaId}:${encodeURIComponent(category)}`,
+      nodeType: "tagCategory",
+      profileId,
+      schemaId,
+      category,
+      label: category,
+      tooltip: `Category ${category}`,
+      iconPath: this.icon(TREE_ICONS.tablesGroup),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: "databaseTablesTagCategory",
+    };
+  }
+
+  private toTagTreeItem(profileId: string, schemaId: string, category: string, tag: string): DatabaseProfilesTreeItem {
+    return {
+      id: `tag:${profileId}:${schemaId}:${encodeURIComponent(category)}:${encodeURIComponent(tag)}`,
+      nodeType: "tag",
+      profileId,
+      schemaId,
+      category,
+      tag,
+      label: tag,
+      tooltip: `${category}:${tag}`,
+      iconPath: this.icon(TREE_ICONS.tablesGroup),
+      collapsibleState: TREE_ITEM_COLLAPSED,
+      contextValue: "databaseTablesTag",
     };
   }
 
@@ -611,6 +774,17 @@ function countTablesByUsage(
     total: tables.length,
     used: tables.filter((table) => !isUnusedTable(metadataByTableId.get(table.id))).length,
   };
+}
+
+function hasTaggedTables(
+  tables: TableMetadata[],
+  metadataByTableId: Map<string, TableMetadataOverlay>,
+  isVisible: (table: TableMetadata, metadata?: TableMetadataOverlay) => boolean,
+): boolean {
+  return tables.some((table) => {
+    const metadata = metadataByTableId.get(table.id);
+    return table.kind === "table" && isVisible(table, metadata) && Boolean(metadata?.category && metadata.tags?.length);
+  });
 }
 
 function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {

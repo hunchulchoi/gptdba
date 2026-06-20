@@ -320,14 +320,18 @@ describe("DatabaseProfilesTreeDataProvider", () => {
           {
             tableId: "table:orders",
             usageStatus: "temporary",
+            category: "reservation",
             comment: "주문 헤더",
+            tags: ["portal", "selfchk"],
             favorite: true,
             updatedAt: "2026-06-09T07:20:00.000Z",
           },
           {
             tableId: "table:products",
             usageStatus: "inactive",
+            category: "catalog",
             comment: "미사용 상품",
+            tags: ["portal"],
             updatedAt: "2026-06-09T07:22:00.000Z",
           },
         ],
@@ -346,6 +350,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const schemaItems = await provider.getChildren(databaseItems[0]);
     const schemaGroupItems = await provider.getChildren(schemaItems[0]);
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    const byTagItems = await provider.getChildren(tableItems.find((item) => item.label === "By Tag"));
+    const reservationTagItems = await provider.getChildren(byTagItems.find((item) => item.label === "reservation"));
+    const portalTaggedTableItems = await provider.getChildren(reservationTagItems.find((item) => item.label === "portal"));
     provider.setUnusedTablesFilter(true);
     const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     provider.setFavoriteTablesFilter(true);
@@ -430,9 +437,12 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         contextValue: "databaseSequencesGroup",
       }),
     ]);
-    expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
-    expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
-    expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
+    expect(tableItems.map((item) => item.label)).toEqual(["By Tag", "customers", "order_items", "orders", "products"]);
+    expect(byTagItems.map((item) => item.label)).toEqual(["catalog", "reservation"]);
+    expect(reservationTagItems.map((item) => item.label)).toEqual(["portal", "selfchk"]);
+    expect(portalTaggedTableItems.map((item) => item.label)).toEqual(["orders"]);
+    expect(filteredTableItems.map((item) => item.label)).toEqual(["By Tag", "customers", "order_items", "orders"]);
+    expect(favoriteTableItems.map((item) => item.label)).toEqual(["By Tag", "orders"]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
         description: "고객 · 0",

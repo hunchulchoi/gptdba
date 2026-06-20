@@ -439,6 +439,7 @@ export function renderTableDetailsWebviewHtml(
       <h2>User Metadata</h2>
       <div class="user-metadata-grid">
         <label class="kv"><span class="label">Usage</span>${renderUsageControl(model.tableMetadata.usageStatus)}</label>
+        <label class="kv"><span class="label">Category</span><input name="table-category" value="${escapeHtml(model.tableMetadata.category)}" data-original="${escapeHtml(model.tableMetadata.category)}"></label>
         <label class="kv"><span class="label">Tags</span><input name="table-tags" value="${escapeHtml(model.tableMetadata.tagsText)}" data-original="${escapeHtml(model.tableMetadata.tagsText)}"></label>
       </div>
       <label class="kv"><span class="label">Memo</span><textarea name="table-memo" data-original="${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}">${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}</textarea></label>
@@ -509,6 +510,7 @@ export function renderTableDetailsWebviewHtml(
       return {
         table: {
           usageStatus: form.get("table-usage") || undefined,
+          category: form.get("table-category") || "",
           memo: form.get("table-memo") || "",
           tagsText: form.get("table-tags") || ""
         },

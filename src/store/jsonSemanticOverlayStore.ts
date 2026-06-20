@@ -62,6 +62,7 @@ export class JsonSemanticOverlayStore {
       profileId,
       tableId,
       usageStatus: input.usageStatus ?? existing?.usageStatus,
+      category: input.category ?? existing?.category,
       comment: input.comment ?? existing?.comment,
       note: input.note ?? existing?.note,
       tags: input.tags ?? existing?.tags,
@@ -214,6 +215,7 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
       const metadata = {
         tableId: record.tableId,
         usageStatus: record.usageStatus,
+        category: record.category,
         comment: record.comment,
         note: record.note,
         tags: record.tags,

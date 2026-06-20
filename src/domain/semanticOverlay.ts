@@ -24,6 +24,7 @@ export type TableUsageStatus = "active" | "inactive" | "temporary";
 
 export interface TableMetadataInput {
   usageStatus?: TableUsageStatus;
+  category?: string;
   comment?: string;
   note?: string;
   tags?: string[];
