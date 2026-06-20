@@ -248,7 +248,7 @@ export class JsonMetadataStore implements MetadataStore {
   async getSchemaGraph(schemaId: string): Promise<ErdGraph> {
     const { metadata } = await this.load();
     const schemaTableIds = new Set(
-      metadata.tables.filter((table) => table.schemaId === schemaId).map((table) => table.id),
+      metadata.tables.filter((table) => table.schemaId === schemaId && isRelationalErdObject(table)).map((table) => table.id),
     );
     const nodes = metadata.tables.filter((table) => schemaTableIds.has(table.id));
     const explicitEdges = metadata.foreignKeys.filter(
@@ -278,6 +278,10 @@ export class JsonMetadataStore implements MetadataStore {
   private async load(): Promise<StoredMetadata> {
     return JSON.parse(await readFile(this.filePath, "utf8")) as StoredMetadata;
   }
+}
+
+function isRelationalErdObject(table: TableMetadata): boolean {
+  return table.kind === "table" || table.kind === "view";
 }
 
 function initializeTableRecord<T>(tableIds: string[]): Record<string, T[]> {

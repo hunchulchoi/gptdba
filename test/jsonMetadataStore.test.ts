@@ -135,6 +135,40 @@ describe("JsonMetadataStore", () => {
     ]);
   });
 
+  it("keeps non-relational schema objects out of ERD graphs", async () => {
+    const store = new JsonMetadataStore(dir);
+    await store.saveMetadata(
+      { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
+      {
+        ...sampleMetadata,
+        tables: [
+          {
+            id: "procedure:public.refresh_orders",
+            schemaId: "schema:public",
+            name: "refresh_orders",
+            kind: "procedure",
+            searchText: "public refresh orders",
+          },
+          {
+            id: "sequence:public.order_seq",
+            schemaId: "schema:public",
+            name: "order_seq",
+            kind: "sequence",
+            searchText: "public order seq",
+          },
+          ...sampleMetadata.tables,
+        ],
+      },
+    );
+
+    const graph = await store.getSchemaGraph("schema:public");
+
+    expect(graph.centerTableId).toBe("table:customers");
+    expect(graph.nodes.map((node) => node.kind)).toEqual(["table", "table", "table", "table"]);
+    expect(graph.nodes.map((node) => node.name)).not.toContain("refresh_orders");
+    expect(graph.nodes.map((node) => node.name)).not.toContain("order_seq");
+  });
+
   it("infers schema ERD relationships from conventional id columns when no foreign keys exist", async () => {
     const store = new JsonMetadataStore(dir);
     await store.saveMetadata(
