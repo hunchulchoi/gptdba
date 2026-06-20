@@ -376,7 +376,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     ]);
     const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
-    const tableCounts = countTablesByUsage(tables.filter((table) => table.kind === "table"), metadataByTableId);
+    const visibleObjects = tables.filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)));
+    const tableCounts = countTablesByUsage(visibleObjects.filter((table) => table.kind === "table"), metadataByTableId);
     const groups: DatabaseProfilesTreeItem[] = [];
 
     if (tableCounts.total > 0) {
@@ -384,7 +385,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     for (const definition of SCHEMA_OBJECT_GROUPS.filter((group) => group.kind !== "table")) {
-      const count = tables.filter((table) => table.kind === definition.kind).length;
+      const count = visibleObjects.filter((table) => table.kind === definition.kind).length;
       if (count > 0) {
         groups.push(this.toObjectGroupTreeItem(schema.profileId, schema.schemaId, definition.kind, definition.label, count));
       }
@@ -747,7 +748,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   private shouldHideTable(table: TableMetadata, metadata?: TableMetadataOverlay): boolean {
     return (
       (this.hideUnusedTables && table.kind === "table" && isUnusedTable(metadata)) ||
-      (this.showFavoriteTablesOnly && table.kind === "table" && metadata?.favorite !== true)
+      (this.showFavoriteTablesOnly && metadata?.favorite !== true)
     );
   }
 }

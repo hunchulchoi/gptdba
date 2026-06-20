@@ -70,16 +70,6 @@ describe("extension manifest", () => {
           group: "inline@3",
         },
         {
-          command: "gptdba.showFavoriteTables",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.favoriteTableFilterActive",
-          group: "inline@4",
-        },
-        {
-          command: "gptdba.showAllTables",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.favoriteTableFilterActive",
-          group: "inline@4",
-        },
-        {
           command: "gptdba.hideUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && !gptdba.unusedTableFilterActive",
           group: "inline@5",
@@ -88,6 +78,16 @@ describe("extension manifest", () => {
           command: "gptdba.showUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup && gptdba.unusedTableFilterActive",
           group: "inline@5",
+        },
+        {
+          command: "gptdba.showFavoriteTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.favoriteTableFilterActive",
+          group: "inline@2",
+        },
+        {
+          command: "gptdba.showAllTables",
+          when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.favoriteTableFilterActive",
+          group: "inline@2",
         },
       ]),
     );

@@ -342,7 +342,15 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             objectId: "table:order_summary",
             objectKind: "view",
             tags: ["기능:portal"],
+            favorite: true,
             updatedAt: "2026-06-09T07:24:00.000Z",
+          },
+          {
+            tableId: "procedure:public.refresh_orders",
+            objectId: "procedure:public.refresh_orders",
+            objectKind: "procedure",
+            favorite: true,
+            updatedAt: "2026-06-09T07:24:30.000Z",
           },
           {
             tableId: "sequence:public.order_seq",
@@ -383,6 +391,10 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const filteredTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     provider.setFavoriteTablesFilter(true);
     const favoriteTableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
+    const favoriteSchemaGroupItems = await provider.getChildren(schemaItems[0]);
+    const favoriteViewItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Views"));
+    const favoriteProcedureItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Procedures"));
+    const favoriteSequenceItems = await provider.getChildren(favoriteSchemaGroupItems.find((item) => item.label === "Sequences"));
     expect(provider.isUnusedTablesFilterActive()).toBe(true);
     provider.setUnusedTablesFilter(false);
     expect(provider.isUnusedTablesFilterActive()).toBe(false);
@@ -474,6 +486,10 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers", "order_pkg", "order_seq", "order_total", "refresh_orders"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
+    expect(favoriteSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Sequences"]);
+    expect(favoriteViewItems.map((item) => item.label)).toEqual(["order_summary"]);
+    expect(favoriteProcedureItems.map((item) => item.label)).toEqual(["refresh_orders"]);
+    expect(favoriteSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
       description: "임시 · 0",
       iconPath: { id: "star-full", color: "charts.yellow" },
