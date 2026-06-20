@@ -191,6 +191,11 @@ describe("extension manifest", () => {
           group: "inline@1",
         },
         {
+          command: "gptdba.editTableMetadata",
+          when: "view == gptdba.databaseProfiles && viewItem =~ /^databaseTable( |$)/",
+          group: "inline@2",
+        },
+        {
           command: "gptdba.editColumnMetadata",
           when: "view == gptdba.databaseProfiles && viewItem == databaseColumn",
           group: "inline@1",
@@ -217,14 +222,6 @@ describe("extension manifest", () => {
         expect.objectContaining({
           command: "gptdba.openTableDetails",
           when: "view == gptdba.databaseProfiles && viewItem == databaseTablesGroup",
-        }),
-      ]),
-    );
-    expect(treeContextMenus).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          command: "gptdba.editTableMetadata",
-          when: "view == gptdba.databaseProfiles && viewItem == databaseTable",
         }),
       ]),
     );

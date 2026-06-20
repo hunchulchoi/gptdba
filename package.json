@@ -169,6 +169,11 @@
           "group": "inline@1"
         },
         {
+          "command": "gptdba.editTableMetadata",
+          "when": "view == gptdba.databaseProfiles && viewItem =~ /^databaseTable( |$)/",
+          "group": "inline@2"
+        },
+        {
           "command": "gptdba.addFavoriteTable",
           "when": "view == gptdba.databaseProfiles && viewItem == databaseTable",
           "group": "2_favorite@1"

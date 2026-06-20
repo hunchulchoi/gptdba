@@ -344,6 +344,14 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             tags: ["기능:portal"],
             updatedAt: "2026-06-09T07:24:00.000Z",
           },
+          {
+            tableId: "sequence:public.order_seq",
+            objectId: "sequence:public.order_seq",
+            objectKind: "sequence",
+            usageStatus: "temporary",
+            favorite: true,
+            updatedAt: "2026-06-09T07:25:00.000Z",
+          },
         ],
         columnMetadata: [
           {
@@ -385,6 +393,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
     const indexItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Index"));
+    const sequenceItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Sequences"));
 
     expect(profileItem?.collapsibleState).toBe(1);
     expect(profileItem).toEqual(
@@ -465,6 +474,11 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers", "order_pkg", "order_seq", "order_total", "refresh_orders"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
+    expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
+      description: "임시 · 0",
+      iconPath: { id: "star-full", color: "charts.yellow" },
+      contextValue: "databaseTable databaseTableFavorite",
+    }));
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
         description: "고객 · 0",
@@ -473,7 +487,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
         id: `table:${profile.id}:table:orders`,
-        description: "주문 헤더 · 1,280",
+        description: "주문 헤더 · 임시 · 1,280",
         tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280",
         iconPath: { id: "star-full", color: "charts.yellow" },
         command: {

@@ -934,6 +934,7 @@ function pluralize(label: string, count: number): string {
 function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const parts = [
     metadata?.comment ?? table.comment,
+    metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
     formatRowCount(schemaObjectRowCount(table)),
   ];
   return parts.filter(Boolean).join(" · ");
@@ -1056,12 +1057,12 @@ function formatIndexColumnNames(index: IndexMetadata, columnNamesById: Map<strin
 }
 
 function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): string {
-  if (table.kind !== "table") {
-    return TREE_ICONS.view;
-  }
-
   if (metadata?.favorite) {
     return TREE_ICONS.favoriteTable;
+  }
+
+  if (table.kind !== "table") {
+    return TREE_ICONS.view;
   }
 
   if (metadata?.usageStatus === "inactive") {

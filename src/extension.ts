@@ -20,7 +20,7 @@ import { TextToSqlService } from "./services/textToSqlService";
 import { DbAdapter, TableDataPreview } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
-import { ConnectionProfile, ConnectionTestResult } from "./domain/types";
+import { ConnectionProfile, ConnectionTestResult, TableMetadata } from "./domain/types";
 import { JsonMetadataStore } from "./store/jsonMetadataStore";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
 import { MetadataStore } from "./store/metadataStore";
@@ -263,7 +263,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
-      await overlayStore.saveTableMetadata(item.profileId, item.tableId, metadata);
+      await overlayStore.saveSchemaObjectMetadata(item.profileId, item.tableId, item.objectKind ?? "table", metadata);
       profilesTreeProvider.refresh();
       await vscodeApi.window.showInformationMessage(`Updated metadata for ${item.label}.`);
     }),
@@ -503,9 +503,10 @@ async function setTableFavorite(
   profilesTreeProvider: DatabaseProfilesTreeDataProvider,
   profileId: string,
   tableId: string,
+  objectKind: TableMetadata["kind"],
   favorite: boolean,
 ): Promise<void> {
-  await overlayStore.saveTableMetadata(profileId, tableId, { favorite });
+  await overlayStore.saveSchemaObjectMetadata(profileId, tableId, objectKind, { favorite });
   profilesTreeProvider.refresh();
 }
 
@@ -985,7 +986,7 @@ async function openTableDetailsWebview(
   await render();
   panel.webview.onDidReceiveMessage(async (message: TableDetailsWebviewMessage) => {
     if (message.type === "saveTableDetailsMetadata") {
-      await saveTableDetailsMetadata(overlayStore, profileId, tableId, message);
+      await saveTableDetailsMetadata(overlayStore, profileId, tableId, table.kind, message);
       hasUnsavedChanges = false;
       pendingSavePayload = undefined;
       profilesTreeProvider.refresh();
@@ -1001,7 +1002,7 @@ async function openTableDetailsWebview(
     }
 
     if (message.type === "toggleTableFavorite") {
-      await setTableFavorite(overlayStore, profilesTreeProvider, profileId, tableId, message.favorite === true);
+      await setTableFavorite(overlayStore, profilesTreeProvider, profileId, tableId, table.kind, message.favorite === true);
       await render();
       return;
     }
@@ -1035,7 +1036,7 @@ async function openTableDetailsWebview(
         return;
       }
 
-      await saveTableDetailsMetadata(overlayStore, profileId, tableId, pendingSavePayload);
+      await saveTableDetailsMetadata(overlayStore, profileId, tableId, table.kind, pendingSavePayload);
       profilesTreeProvider.refresh();
       await vscodeApi.window.showInformationMessage(`Saved metadata for ${table.name}.`);
     });
@@ -1091,13 +1092,14 @@ async function saveTableDetailsMetadata(
   overlayStore: JsonSemanticOverlayStore,
   profileId: string,
   tableId: string,
+  objectKind: TableMetadata["kind"],
   payload: TableDetailsSavePayload,
 ): Promise<void> {
   const tableMetadata = isRecord(payload.table) ? payload.table : {};
   const parsedTags = typeof tableMetadata.tagsText === "string"
     ? parseCategoryTagText(tableMetadata.tagsText, "")
     : { tags: [] };
-  await overlayStore.saveTableMetadata(profileId, tableId, {
+  await overlayStore.saveSchemaObjectMetadata(profileId, tableId, objectKind, {
     usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
     comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
     note: "",
@@ -1274,6 +1276,7 @@ async function openErdPanel(
   let depth = initialDepth;
   const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
   const overlay = await overlayStore.getOverlay(overlayProfileId);
+  const objectKindById = new Map(graph.nodes.map((node) => [node.id, node.kind]));
   const panel = vscodeApi.window.createWebviewPanel(
     "gptdba.erd",
     title,
@@ -1296,7 +1299,7 @@ async function openErdPanel(
       if (!metadata) {
         return;
       }
-      await overlayStore.saveTableMetadata(overlayProfileId, message.tableId, metadata);
+      await overlayStore.saveSchemaObjectMetadata(overlayProfileId, message.tableId, objectKindById.get(message.tableId) ?? "table", metadata);
     } else if (message.type === "addTableNote") {
       const note = await vscodeApi.window.showInputBox({
         prompt: `Note for ${message.tableId}`,
