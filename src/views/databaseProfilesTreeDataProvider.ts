@@ -11,6 +11,8 @@ import {
 
 const TREE_ITEM_NONE = 0;
 const TREE_ITEM_COLLAPSED = 1;
+const UNCATEGORIZED_LABEL = "미분류";
+const UNTAGGED_LABEL = "미태그";
 
 interface TreeCommand {
   command: string;
@@ -415,9 +417,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         continue;
       }
 
-      if (metadata?.category && metadata.tags?.length) {
-        categories.add(metadata.category);
-      }
+      categories.add(tableTagCategory(metadata));
     }
 
     return [...categories]
@@ -441,13 +441,13 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       if (
         table.schemaId !== parent.schemaId ||
         table.kind !== "table" ||
-        metadata?.category !== parent.category ||
+        tableTagCategory(metadata) !== parent.category ||
         this.shouldHideTable(table, metadata)
       ) {
         continue;
       }
 
-      for (const tag of metadata.tags ?? []) {
+      for (const tag of tableTags(metadata)) {
         tags.add(tag);
       }
     }
@@ -470,11 +470,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     return tables
       .filter((table) => {
         const metadata = metadataByTableId.get(table.id);
-        const tags = metadata?.tags ?? [];
+        const tags = tableTags(metadata);
         return (
           table.schemaId === parent.schemaId &&
           table.kind === "table" &&
-          metadata?.category === parent.category &&
+          tableTagCategory(metadata) === parent.category &&
           tags.includes(parent.tag ?? "") &&
           !this.shouldHideTable(table, metadata)
         );
@@ -783,8 +783,17 @@ function hasTaggedTables(
 ): boolean {
   return tables.some((table) => {
     const metadata = metadataByTableId.get(table.id);
-    return table.kind === "table" && isVisible(table, metadata) && Boolean(metadata?.category && metadata.tags?.length);
+    return table.kind === "table" && isVisible(table, metadata);
   });
+}
+
+function tableTagCategory(metadata?: TableMetadataOverlay): string {
+  return metadata?.category?.trim() || UNCATEGORIZED_LABEL;
+}
+
+function tableTags(metadata?: TableMetadataOverlay): string[] {
+  const tags = metadata?.tags?.filter((tag) => tag.trim().length > 0) ?? [];
+  return tags.length > 0 ? tags : [UNTAGGED_LABEL];
 }
 
 function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {

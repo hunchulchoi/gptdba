@@ -334,6 +334,11 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             tags: ["portal"],
             updatedAt: "2026-06-09T07:22:00.000Z",
           },
+          {
+            tableId: "table:order_items",
+            tags: ["portal"],
+            updatedAt: "2026-06-09T07:23:00.000Z",
+          },
         ],
         columnMetadata: [
           {
@@ -351,6 +356,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const schemaGroupItems = await provider.getChildren(schemaItems[0]);
     const tableItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Tables"));
     const byTagItems = await provider.getChildren(tableItems.find((item) => item.label === "By Tag"));
+    const uncategorizedTagItems = await provider.getChildren(byTagItems.find((item) => item.label === "미분류"));
+    const uncategorizedPortalTableItems = await provider.getChildren(uncategorizedTagItems.find((item) => item.label === "portal"));
+    const untaggedTableItems = await provider.getChildren(uncategorizedTagItems.find((item) => item.label === "미태그"));
     const reservationTagItems = await provider.getChildren(byTagItems.find((item) => item.label === "reservation"));
     const portalTaggedTableItems = await provider.getChildren(reservationTagItems.find((item) => item.label === "portal"));
     provider.setUnusedTablesFilter(true);
@@ -438,7 +446,10 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["By Tag", "customers", "order_items", "orders", "products"]);
-    expect(byTagItems.map((item) => item.label)).toEqual(["catalog", "reservation"]);
+    expect(byTagItems.map((item) => item.label)).toEqual(["catalog", "reservation", "미분류"]);
+    expect(uncategorizedTagItems.map((item) => item.label)).toEqual(["portal", "미태그"]);
+    expect(uncategorizedPortalTableItems.map((item) => item.label)).toEqual(["order_items"]);
+    expect(untaggedTableItems.map((item) => item.label)).toEqual(["customers"]);
     expect(reservationTagItems.map((item) => item.label)).toEqual(["portal", "selfchk"]);
     expect(portalTaggedTableItems.map((item) => item.label)).toEqual(["orders"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["By Tag", "customers", "order_items", "orders"]);
