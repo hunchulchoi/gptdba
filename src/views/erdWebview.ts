@@ -44,6 +44,7 @@ export interface ErdWebviewOptions {
 const NODE_HEADER_HEIGHT = 54;
 const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
+const NODE_COLUMN_COMMENT_EXTRA_HEIGHT = 14;
 const MAX_COLUMNS_PER_NODE = 26;
 const TAG_LINE_HEIGHT = 14;
 const TAG_MAX_LINE_CHARS = 32;
@@ -257,6 +258,14 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       fill: none;
       stroke: var(--muted);
       stroke-width: 1.2;
+    }
+
+    .erd-key-icon {
+      fill: none;
+      stroke: var(--vscode-charts-yellow);
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 1.8;
     }
 
     .column-type {
@@ -486,7 +495,7 @@ function renderNode(positioned: ErdPresentationNode): string {
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
     ${renderTags(tagLines)}
     ${renderColumns(columns, positioned.columnMetadata, positioned.width, columnStartY, keyColumns.length === 0)}
-    ${renderKeyColumns(keyColumns, positioned.columnMetadata, positioned.width, keySectionY(columnStartY, columns.length))}
+    ${renderKeyColumns(keyColumns, positioned.columnMetadata, positioned.width, keySectionY(columnStartY, columns, positioned.columnMetadata))}
   </g>`;
 }
 
@@ -506,19 +515,21 @@ function renderColumns(
 
   const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const visibleColumns = columns.slice(0, MAX_COLUMNS_PER_NODE);
+  let nextY = columnStartY;
   const rows = visibleColumns
-    .map((column, index) => {
-      const y = columnStartY + index * NODE_COLUMN_ROW_HEIGHT;
+    .map((column) => {
+      const y = nextY;
       const metadata = metadataByColumnId.get(column.id);
       const badges = formatColumnBadges(metadata);
       const comment = metadata?.comment ?? column.comment;
+      nextY += columnRowHeight(comment);
       return `<g class="erd-column-row">
-        ${renderColumnIcon(24, y - 12, badges)}
+        ${renderColumnIcon(24, y - 12)}
         <text class="columns" x="44" y="${y}">
           <tspan>${escapeHtml(column.name)}</tspan>
-          ${comment ? `<tspan class="erd-column-comment"> ${escapeHtml(formatInlineComment(comment, 22))}</tspan>` : ""}
           ${badges ? `<tspan class="column-badge"> ${escapeHtml(badges)}</tspan>` : ""}
         </text>
+        ${comment ? `<text class="erd-column-comment" x="44" y="${y + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
         <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${y}" text-anchor="end">${escapeHtml(column.dataType)}</text>
       </g>`;
     })
@@ -529,7 +540,7 @@ function renderColumns(
   }
 
   return `${rows}
-    <text class="columns column-type" x="44" y="${columnStartY + MAX_COLUMNS_PER_NODE * NODE_COLUMN_ROW_HEIGHT}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+    <text class="columns column-type" x="44" y="${nextY}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
 }
 
 function renderKeyColumns(
@@ -543,18 +554,20 @@ function renderKeyColumns(
   }
 
   const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
-  const rows = keyColumns.slice(0, MAX_COLUMNS_PER_NODE).map((keyColumn, index) => {
-    const rowY = y + NODE_COLUMN_ROW_HEIGHT + index * NODE_COLUMN_ROW_HEIGHT;
+  let nextY = y + NODE_COLUMN_ROW_HEIGHT;
+  const rows = keyColumns.slice(0, MAX_COLUMNS_PER_NODE).map((keyColumn) => {
+    const rowY = nextY;
     const metadata = metadataByColumnId.get(keyColumn.column.id);
     const badges = [keyColumn.role, formatColumnBadges(metadata)].filter(Boolean).join(" ");
     const comment = metadata?.comment ?? keyColumn.column.comment;
+    nextY += columnRowHeight(comment);
     return `<g class="erd-column-row erd-key-column-row">
-        ${renderColumnIcon(24, rowY - 12, badges)}
+        ${renderKeyColumnIcon(22, rowY - 14)}
         <text class="columns" x="44" y="${rowY}">
           <tspan>${escapeHtml(keyColumn.column.name)}</tspan>
-          ${comment ? `<tspan class="erd-column-comment"> ${escapeHtml(formatInlineComment(comment, 22))}</tspan>` : ""}
           <tspan class="column-badge"> ${escapeHtml(badges)}</tspan>
         </text>
+        ${comment ? `<text class="erd-column-comment" x="44" y="${rowY + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
         <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${rowY}" text-anchor="end">${escapeHtml(keyColumn.column.dataType)}</text>
       </g>`;
   }).join("\n");
@@ -563,8 +576,17 @@ function renderKeyColumns(
     ${rows}`;
 }
 
-function keySectionY(columnStartY: number, columnCount: number): number {
-  return columnStartY + Math.min(columnCount, MAX_COLUMNS_PER_NODE) * NODE_COLUMN_ROW_HEIGHT + NODE_COLUMN_ROW_HEIGHT;
+function keySectionY(
+  columnStartY: number,
+  columns: ColumnMetadata[],
+  columnMetadata: ColumnMetadataOverlay[],
+): number {
+  const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
+  const regularColumnsHeight = columns.slice(0, MAX_COLUMNS_PER_NODE).reduce((sum, column) => {
+    const comment = metadataByColumnId.get(column.id)?.comment ?? column.comment;
+    return sum + columnRowHeight(comment);
+  }, 0);
+  return columnStartY + regularColumnsHeight + NODE_COLUMN_ROW_HEIGHT;
 }
 
 function renderTableIcon(x: number, y: number): string {
@@ -576,13 +598,23 @@ function renderTableIcon(x: number, y: number): string {
   </g>`;
 }
 
-function renderColumnIcon(x: number, y: number, badges: string): string {
-  const keyClass = badges ? " column-key-icon" : "";
-  const keyMark = badges ? `<circle cx="14" cy="13" r="2.3" /><line x1="16" y1="13" x2="21" y2="13" /><line x1="19" y1="13" x2="19" y2="16" />` : "";
-  return `<g class="erd-column-icon${keyClass}" transform="translate(${x}, ${y})">
+function renderColumnIcon(x: number, y: number): string {
+  return `<g class="erd-column-icon" transform="translate(${x}, ${y})">
     <rect width="14" height="14" rx="2" />
-    ${keyMark}
   </g>`;
+}
+
+function renderKeyColumnIcon(x: number, y: number): string {
+  return `<g class="erd-key-icon" transform="translate(${x}, ${y})">
+    <circle cx="7" cy="9" r="4.2" />
+    <line x1="11.2" y1="9" x2="23" y2="9" />
+    <line x1="18" y1="9" x2="18" y2="13" />
+    <line x1="22" y1="9" x2="22" y2="13" />
+  </g>`;
+}
+
+function columnRowHeight(comment?: string): number {
+  return NODE_COLUMN_ROW_HEIGHT + (comment ? NODE_COLUMN_COMMENT_EXTRA_HEIGHT : 0);
 }
 
 function formatColumnBadges(metadata?: ColumnMetadataOverlay): string {

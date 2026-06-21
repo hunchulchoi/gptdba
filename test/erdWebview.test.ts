@@ -127,7 +127,9 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("erd-zoom-layer");
     expect(html).toContain("applyZoom");
     expect(html).toContain("id");
-    expect(html).toContain("/* Order id */");
+    expect(html).toContain('class="erd-column-comment" x="44"');
+    expect(html).toContain(">Order id<");
+    expect(html).not.toContain("/* Order id */");
     expect(html).toContain("integer");
     expect(html).toContain("total_amount");
     expect(html).toContain("numeric");
@@ -298,6 +300,7 @@ describe("renderErdWebviewHtml", () => {
     });
 
     expect(html).toContain("Key columns");
+    expect(html).toContain("erd-key-icon");
     expect(html).toContain('<tspan class="column-badge"> PK</tspan>');
     expect(html).toContain('<tspan class="column-badge"> FK</tspan>');
     expect(html.indexOf(">total_amount<")).toBeLessThan(html.indexOf("Key columns"));

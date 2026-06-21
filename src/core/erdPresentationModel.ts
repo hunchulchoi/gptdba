@@ -92,6 +92,7 @@ const NODE_MIN_HEIGHT = 92;
 const NODE_HEADER_HEIGHT = 54;
 const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
+const NODE_COLUMN_COMMENT_EXTRA_HEIGHT = 14;
 const NODE_VERTICAL_PADDING = 14;
 const MAX_COLUMNS_PER_NODE = 26;
 const TAG_LINE_HEIGHT = 14;
@@ -255,10 +256,12 @@ function layoutTables(
   const dimensionsByTableId = new Map(
     orderedTables.map((table) => {
       const splitColumns = splitKeyColumns(columnsByTableId[table.id] ?? [], keyColumnsByTableId[table.id]);
-      return [
-        table.id,
-        nodeDimensions(splitColumns.columns.length, tagLineCount(metadataByTableId.get(table.id)), splitColumns.keyColumns.length),
-      ];
+      return [table.id, nodeDimensions(
+        splitColumns.columns,
+        tagLineCount(metadataByTableId.get(table.id)),
+        splitColumns.keyColumns,
+        columnMetadataById,
+      )];
     }),
   );
   const rowHeights = tableRows.map((row) =>
@@ -308,18 +311,67 @@ function layoutTables(
   };
 }
 
-function nodeDimensions(columnCount: number, tagLines = 0, keyColumnCount = 0): { width: number; height: number } {
-  const visibleColumnCount = Math.min(Math.max(columnCount, keyColumnCount > 0 ? 0 : 1), MAX_COLUMNS_PER_NODE);
-  const visibleKeyColumnCount = Math.min(keyColumnCount, MAX_COLUMNS_PER_NODE);
-  const keySectionHeight = visibleKeyColumnCount > 0 ? NODE_COLUMN_ROW_HEIGHT + visibleKeyColumnCount * NODE_COLUMN_ROW_HEIGHT : 0;
+function nodeDimensions(
+  columnsOrCount: ColumnMetadata[] | number,
+  tagLines = 0,
+  keyColumns: ErdPresentationKeyColumn[] = [],
+  columnMetadataById = new Map<string, ColumnMetadataOverlay>(),
+): { width: number; height: number } {
+  const columns = Array.isArray(columnsOrCount)
+    ? columnsOrCount
+    : Array.from({ length: columnsOrCount }, (_, index) => ({
+      id: `synthetic:${index}`,
+      tableId: "",
+      name: "",
+      ordinal: index,
+      dataType: "",
+      nullable: true,
+      searchText: "",
+    }));
+  const visibleColumnHeight = visibleColumnsHeight(columns, columnMetadataById, keyColumns.length > 0);
+  const visibleKeyColumnHeight = visibleKeyColumnsHeight(keyColumns, columnMetadataById);
+  const keySectionHeight = visibleKeyColumnHeight > 0 ? NODE_COLUMN_ROW_HEIGHT + visibleKeyColumnHeight : 0;
   const columnStartY = columnStartYForTagLines(tagLines);
   return {
     width: NODE_WIDTH,
     height: Math.max(
       NODE_MIN_HEIGHT,
-      columnStartY + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + keySectionHeight + NODE_VERTICAL_PADDING,
+      columnStartY + visibleColumnHeight + keySectionHeight + NODE_VERTICAL_PADDING,
     ),
   };
+}
+
+function visibleColumnsHeight(
+  columns: ColumnMetadata[],
+  columnMetadataById: Map<string, ColumnMetadataOverlay>,
+  hasKeyColumns: boolean,
+): number {
+  if (columns.length === 0) {
+    return hasKeyColumns ? 0 : NODE_COLUMN_ROW_HEIGHT;
+  }
+
+  return columns.slice(0, MAX_COLUMNS_PER_NODE).reduce(
+    (sum, column) => sum + columnRowHeight(column, columnMetadataById),
+    0,
+  );
+}
+
+function visibleKeyColumnsHeight(
+  keyColumns: ErdPresentationKeyColumn[],
+  columnMetadataById: Map<string, ColumnMetadataOverlay>,
+): number {
+  return keyColumns.slice(0, MAX_COLUMNS_PER_NODE).reduce(
+    (sum, keyColumn) => sum + columnRowHeight(keyColumn.column, columnMetadataById),
+    0,
+  );
+}
+
+function columnRowHeight(
+  column: ColumnMetadata,
+  columnMetadataById: Map<string, ColumnMetadataOverlay>,
+): number {
+  const comment = columnMetadataById.get(column.id)?.comment ?? column.comment;
+  return NODE_COLUMN_ROW_HEIGHT + (comment ? NODE_COLUMN_COMMENT_EXTRA_HEIGHT : 0);
 }
 
 function splitKeyColumns(
