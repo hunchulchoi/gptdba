@@ -237,4 +237,65 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("<h1>기능:앱</h1>");
     expect(html).not.toContain("<h1>ERD Around WEB_BOARD</h1>");
   });
+
+  it("renders key columns in a separate section below regular columns", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        {
+          id: "table:orders",
+          schemaId: "schema:public",
+          name: "orders",
+          kind: "table",
+          searchText: "orders",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 1,
+      columnsByTableId: {
+        "table:orders": [
+          {
+            id: "column:orders.id",
+            tableId: "table:orders",
+            name: "id",
+            ordinal: 1,
+            dataType: "integer",
+            nullable: false,
+          },
+          {
+            id: "column:orders.customer_id",
+            tableId: "table:orders",
+            name: "customer_id",
+            ordinal: 2,
+            dataType: "integer",
+            nullable: false,
+          },
+          {
+            id: "column:orders.total_amount",
+            tableId: "table:orders",
+            name: "total_amount",
+            ordinal: 3,
+            dataType: "numeric",
+            nullable: false,
+          },
+        ],
+      },
+      keyColumnsByTableId: {
+        "table:orders": {
+          primaryKeyColumnIds: ["column:orders.id"],
+          foreignKeyColumnIds: ["column:orders.customer_id"],
+        },
+      },
+    });
+
+    expect(html).toContain("Key columns");
+    expect(html).toContain('<tspan class="column-badge"> PK</tspan>');
+    expect(html).toContain('<tspan class="column-badge"> FK</tspan>');
+    expect(html.indexOf(">total_amount<")).toBeLessThan(html.indexOf("Key columns"));
+    expect(html.indexOf("Key columns")).toBeLessThan(html.indexOf(">id<"));
+    expect(html.indexOf("Key columns")).toBeLessThan(html.indexOf(">customer_id<"));
+  });
 });

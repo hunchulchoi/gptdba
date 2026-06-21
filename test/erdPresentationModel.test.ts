@@ -187,6 +187,60 @@ describe("erdPresentationModel", () => {
     expect(child.y).toBe(260);
     expect(model.edges[0]?.y1).toBeGreaterThan(model.edges[0]?.y2 ?? 0);
   });
+
+  it("separates primary and foreign key columns from regular ERD columns", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        { id: "table:orders", schemaId: "schema:public", name: "orders", kind: "table", searchText: "orders" },
+      ],
+      edges: [],
+    };
+
+    const model = createErdPresentationModel(graph, {
+      depth: 1,
+      columnsByTableId: {
+        "table:orders": [
+          {
+            id: "column:orders.id",
+            tableId: "table:orders",
+            name: "id",
+            dataType: "integer",
+            nullable: false,
+            ordinal: 1,
+          },
+          {
+            id: "column:orders.customer_id",
+            tableId: "table:orders",
+            name: "customer_id",
+            dataType: "integer",
+            nullable: false,
+            ordinal: 2,
+          },
+          {
+            id: "column:orders.total_amount",
+            tableId: "table:orders",
+            name: "total_amount",
+            dataType: "numeric",
+            nullable: false,
+            ordinal: 3,
+          },
+        ],
+      },
+      keyColumnsByTableId: {
+        "table:orders": {
+          primaryKeyColumnIds: ["column:orders.id"],
+          foreignKeyColumnIds: ["column:orders.customer_id"],
+        },
+      },
+    });
+
+    expect(model.nodes[0]?.columns.map((column) => column.name)).toEqual(["total_amount"]);
+    expect(model.nodes[0]?.keyColumns.map((column) => [column.column.name, column.role])).toEqual([
+      ["id", "PK"],
+      ["customer_id", "FK"],
+    ]);
+  });
 });
 
 function overlaps(

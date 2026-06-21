@@ -1357,6 +1357,7 @@ async function openErdPanel(
 ): Promise<void> {
   let depth = initialDepth;
   const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
+  const keyColumnsByTableId = await store.getKeyColumnsForTables(graph.nodes.map((node) => node.id));
   const overlay = await overlayStore.getOverlay(overlayProfileId);
   const objectKindById = new Map(graph.nodes.map((node) => [node.id, node.kind]));
   const panel = vscodeApi.window.createWebviewPanel(
@@ -1368,7 +1369,13 @@ async function openErdPanel(
       retainContextWhenHidden: true,
     },
   );
-  panel.webview.html = await renderErdWebviewHtmlWithGraphviz(graph, { depth, displayTitle, columnsByTableId, overlay });
+  panel.webview.html = await renderErdWebviewHtmlWithGraphviz(graph, {
+    depth,
+    displayTitle,
+    columnsByTableId,
+    keyColumnsByTableId,
+    overlay,
+  });
   panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
     if (!message.tableId) {
       return;
@@ -1403,11 +1410,13 @@ async function openErdPanel(
 
     const nextGraph = await erdService.aroundTable(message.tableId, depth);
     const nextColumnsByTableId = await store.getColumnsForTables(nextGraph.nodes.map((node) => node.id));
+    const nextKeyColumnsByTableId = await store.getKeyColumnsForTables(nextGraph.nodes.map((node) => node.id));
     const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
     panel.title = `GPTDBA ERD: ${message.tableId}`;
     panel.webview.html = await renderErdWebviewHtmlWithGraphviz(nextGraph, {
       depth,
       columnsByTableId: nextColumnsByTableId,
+      keyColumnsByTableId: nextKeyColumnsByTableId,
       overlay: nextOverlay,
     });
   });

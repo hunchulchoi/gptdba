@@ -15,9 +15,17 @@ export interface ErdPresentationNode {
   height: number;
   center: boolean;
   columns: ColumnMetadata[];
+  keyColumns: ErdPresentationKeyColumn[];
   columnMetadata: ColumnMetadataOverlay[];
   note?: TableNote;
   metadata?: TableMetadataOverlay;
+}
+
+export type ErdPresentationKeyColumnRole = "PK" | "FK" | "PK FK";
+
+export interface ErdPresentationKeyColumn {
+  column: ColumnMetadata;
+  role: ErdPresentationKeyColumnRole;
 }
 
 export interface ErdPresentationEdge {
@@ -64,9 +72,15 @@ export interface ErdPresentationLayout {
   nodes: ErdPresentationLayoutNode[];
 }
 
+export interface ErdKeyColumnsForTable {
+  primaryKeyColumnIds: string[];
+  foreignKeyColumnIds: string[];
+}
+
 export interface ErdPresentationOptions {
   depth: 1 | 2;
   columnsByTableId?: Record<string, ColumnMetadata[]>;
+  keyColumnsByTableId?: Record<string, ErdKeyColumnsForTable>;
   overlay?: SemanticOverlay;
   layout?: ErdPresentationLayout;
 }
@@ -96,7 +110,14 @@ export function createErdPresentationModel(
   const metadataByTableId = new Map((options.overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
   const columnMetadataById = new Map((options.overlay?.columnMetadata ?? []).map((metadata) => [metadata.columnId, metadata]));
   const layout = applyExternalLayout(
-    layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId, columnMetadataById),
+    layoutTables(
+      graph,
+      options.columnsByTableId ?? {},
+      options.keyColumnsByTableId ?? {},
+      notesByTableId,
+      metadataByTableId,
+      columnMetadataById,
+    ),
     options.layout,
   );
   const positioned = layout.tables;
@@ -118,6 +139,7 @@ export function createErdPresentationModel(
       height: item.height,
       center: item.center,
       columns: item.columns,
+      keyColumns: item.keyColumns,
       columnMetadata: item.columnMetadata,
       note: item.note,
       metadata: item.metadata,
@@ -203,6 +225,7 @@ interface PositionedTable {
   height: number;
   center: boolean;
   columns: ColumnMetadata[];
+  keyColumns: ErdPresentationKeyColumn[];
   columnMetadata: ColumnMetadataOverlay[];
   note?: TableNote;
   metadata?: TableMetadataOverlay;
@@ -217,6 +240,7 @@ interface ErdLayout {
 function layoutTables(
   graph: ErdGraph,
   columnsByTableId: Record<string, ColumnMetadata[]>,
+  keyColumnsByTableId: Record<string, ErdKeyColumnsForTable>,
   notesByTableId: Map<string, TableNote>,
   metadataByTableId: Map<string, TableMetadataOverlay>,
   columnMetadataById: Map<string, ColumnMetadataOverlay>,
@@ -229,10 +253,13 @@ function layoutTables(
   const tableRows = groupTablesByConnectivity(graph, centerTable);
   const orderedTables = tableRows.flat();
   const dimensionsByTableId = new Map(
-    orderedTables.map((table) => [
-      table.id,
-      nodeDimensions((columnsByTableId[table.id] ?? []).length, tagLineCount(metadataByTableId.get(table.id))),
-    ]),
+    orderedTables.map((table) => {
+      const splitColumns = splitKeyColumns(columnsByTableId[table.id] ?? [], keyColumnsByTableId[table.id]);
+      return [
+        table.id,
+        nodeDimensions(splitColumns.columns.length, tagLineCount(metadataByTableId.get(table.id)), splitColumns.keyColumns.length),
+      ];
+    }),
   );
   const rowHeights = tableRows.map((row) =>
     Math.max(...row.map((table) => dimensionsByTableId.get(table.id)?.height ?? NODE_MIN_HEIGHT)),
@@ -257,6 +284,7 @@ function layoutTables(
       const rowStartX = Math.max(CANVAS_PADDING, (width - rowWidth) / 2);
       return rowTables.map((table, column) => {
       const dimensions = dimensionsByTableId.get(table.id) ?? nodeDimensions(0);
+      const splitColumns = splitKeyColumns(columnsByTableId[table.id] ?? [], keyColumnsByTableId[table.id]);
       return {
         table,
         width: dimensions.width,
@@ -266,7 +294,8 @@ function layoutTables(
           x: rowStartX + column * (NODE_WIDTH + GRID_GAP_X),
           y: rowStartY.get(rowIndex) ?? startY,
         },
-        columns: columnsByTableId[table.id] ?? [],
+        columns: splitColumns.columns,
+        keyColumns: splitColumns.keyColumns,
         columnMetadata: (columnsByTableId[table.id] ?? []).flatMap((column) => {
           const metadata = columnMetadataById.get(column.id);
           return metadata ? [metadata] : [];
@@ -279,16 +308,57 @@ function layoutTables(
   };
 }
 
-function nodeDimensions(columnCount: number, tagLines = 0): { width: number; height: number } {
-  const visibleColumnCount = Math.min(Math.max(columnCount, 1), MAX_COLUMNS_PER_NODE);
+function nodeDimensions(columnCount: number, tagLines = 0, keyColumnCount = 0): { width: number; height: number } {
+  const visibleColumnCount = Math.min(Math.max(columnCount, keyColumnCount > 0 ? 0 : 1), MAX_COLUMNS_PER_NODE);
+  const visibleKeyColumnCount = Math.min(keyColumnCount, MAX_COLUMNS_PER_NODE);
+  const keySectionHeight = visibleKeyColumnCount > 0 ? NODE_COLUMN_ROW_HEIGHT + visibleKeyColumnCount * NODE_COLUMN_ROW_HEIGHT : 0;
   const columnStartY = columnStartYForTagLines(tagLines);
   return {
     width: NODE_WIDTH,
     height: Math.max(
       NODE_MIN_HEIGHT,
-      columnStartY + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + NODE_VERTICAL_PADDING,
+      columnStartY + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + keySectionHeight + NODE_VERTICAL_PADDING,
     ),
   };
+}
+
+function splitKeyColumns(
+  columns: ColumnMetadata[],
+  keys?: ErdKeyColumnsForTable,
+): { columns: ColumnMetadata[]; keyColumns: ErdPresentationKeyColumn[] } {
+  if (!keys) {
+    return { columns, keyColumns: [] };
+  }
+
+  const primaryKeyColumnIds = new Set(keys.primaryKeyColumnIds);
+  const foreignKeyColumnIds = new Set(keys.foreignKeyColumnIds);
+  const keyColumnIds = new Set([...primaryKeyColumnIds, ...foreignKeyColumnIds]);
+  return {
+    columns: columns.filter((column) => !keyColumnIds.has(column.id)),
+    keyColumns: columns.flatMap((column) => {
+      const role = keyColumnRole(column.id, primaryKeyColumnIds, foreignKeyColumnIds);
+      return role ? [{ column, role }] : [];
+    }),
+  };
+}
+
+function keyColumnRole(
+  columnId: string,
+  primaryKeyColumnIds: Set<string>,
+  foreignKeyColumnIds: Set<string>,
+): ErdPresentationKeyColumnRole | undefined {
+  const primary = primaryKeyColumnIds.has(columnId);
+  const foreign = foreignKeyColumnIds.has(columnId);
+  if (primary && foreign) {
+    return "PK FK";
+  }
+  if (primary) {
+    return "PK";
+  }
+  if (foreign) {
+    return "FK";
+  }
+  return undefined;
 }
 
 function columnStartYForTagLines(tagLines: number): number {

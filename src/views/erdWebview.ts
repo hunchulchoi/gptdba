@@ -12,6 +12,8 @@ import {
   ErdPresentationLayout,
   ErdPresentationModel,
   ErdPresentationNode,
+  ErdKeyColumnsForTable,
+  ErdPresentationKeyColumn,
 } from "../core/erdPresentationModel";
 import { CategoryTagChip, createCategoryTagChips } from "../core/semanticTagPresentation";
 
@@ -34,6 +36,7 @@ export interface ErdWebviewOptions {
   depth: 1 | 2;
   displayTitle?: string;
   columnsByTableId?: Record<string, ColumnMetadata[]>;
+  keyColumnsByTableId?: Record<string, ErdKeyColumnsForTable>;
   overlay?: SemanticOverlay;
   layout?: ErdPresentationLayout;
 }
@@ -248,6 +251,13 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       font-size: 10px;
     }
 
+    .key-section-title {
+      fill: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      text-transform: uppercase;
+    }
+
     .erd-column-comment {
       fill: var(--muted);
       font-size: 11px;
@@ -398,7 +408,7 @@ function renderSemanticRelation(
 }
 
 function renderNode(positioned: ErdPresentationNode): string {
-  const { table, x, y, center, columns } = positioned;
+  const { table, x, y, center, columns, keyColumns } = positioned;
   const className = center ? "node center" : "node";
   const tableComment = positioned.metadata?.comment ?? table.comment;
   const tagLines = tableTagLines(positioned.metadata);
@@ -418,7 +428,8 @@ function renderNode(positioned: ErdPresentationNode): string {
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
     ${renderTags(tagLines)}
-    ${renderColumns(columns, positioned.columnMetadata, positioned.width, columnStartY)}
+    ${renderColumns(columns, positioned.columnMetadata, positioned.width, columnStartY, keyColumns.length === 0)}
+    ${renderKeyColumns(keyColumns, positioned.columnMetadata, positioned.width, keySectionY(columnStartY, columns.length))}
   </g>`;
 }
 
@@ -427,8 +438,12 @@ function renderColumns(
   columnMetadata: ColumnMetadataOverlay[],
   nodeWidth: number,
   columnStartY = NODE_COLUMN_START_Y,
+  showEmpty = true,
 ): string {
   if (columns.length === 0) {
+    if (!showEmpty) {
+      return "";
+    }
     return `<text class="columns column-type" x="22" y="${columnStartY}">No indexed columns</text>`;
   }
 
@@ -458,6 +473,41 @@ function renderColumns(
 
   return `${rows}
     <text class="columns column-type" x="44" y="${columnStartY + MAX_COLUMNS_PER_NODE * NODE_COLUMN_ROW_HEIGHT}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+}
+
+function renderKeyColumns(
+  keyColumns: ErdPresentationKeyColumn[],
+  columnMetadata: ColumnMetadataOverlay[],
+  nodeWidth: number,
+  y: number,
+): string {
+  if (keyColumns.length === 0) {
+    return "";
+  }
+
+  const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
+  const rows = keyColumns.slice(0, MAX_COLUMNS_PER_NODE).map((keyColumn, index) => {
+    const rowY = y + NODE_COLUMN_ROW_HEIGHT + index * NODE_COLUMN_ROW_HEIGHT;
+    const metadata = metadataByColumnId.get(keyColumn.column.id);
+    const badges = [keyColumn.role, formatColumnBadges(metadata)].filter(Boolean).join(" ");
+    const comment = metadata?.comment ?? keyColumn.column.comment;
+    return `<g class="erd-column-row erd-key-column-row">
+        ${renderColumnIcon(24, rowY - 12, badges)}
+        <text class="columns" x="44" y="${rowY}">
+          <tspan>${escapeHtml(keyColumn.column.name)}</tspan>
+          ${comment ? `<tspan class="erd-column-comment"> ${escapeHtml(formatInlineComment(comment, 22))}</tspan>` : ""}
+          <tspan class="column-badge"> ${escapeHtml(badges)}</tspan>
+        </text>
+        <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${rowY}" text-anchor="end">${escapeHtml(keyColumn.column.dataType)}</text>
+      </g>`;
+  }).join("\n");
+
+  return `<text class="key-section-title" x="22" y="${y}">Key columns</text>
+    ${rows}`;
+}
+
+function keySectionY(columnStartY: number, columnCount: number): number {
+  return columnStartY + Math.min(columnCount, MAX_COLUMNS_PER_NODE) * NODE_COLUMN_ROW_HEIGHT + NODE_COLUMN_ROW_HEIGHT;
 }
 
 function renderTableIcon(x: number, y: number): string {
