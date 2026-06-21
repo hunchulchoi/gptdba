@@ -105,6 +105,9 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("<svg");
     expect(html).toContain("erd-node-table");
     expect(html).toContain("erd-node-header");
+    expect(html).toContain('data-node-drag-handle');
+    expect(html).toContain('data-node-x="');
+    expect(html).toContain('data-node-y="');
     expect(html).toContain("erd-column-icon");
     expect(html).toContain("erd-column-comment");
     expect(html).toContain("erd-column-type");
@@ -113,6 +116,8 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("orders");
     expect(html).toContain("customers");
     expect(html).toContain("orders_customer_id_fkey");
+    expect(html).toContain('data-edge-source-table-id="table:orders"');
+    expect(html).toContain('data-edge-target-table-id="table:customers"');
     expect(html).toContain("2 tables");
     expect(html).toContain("1 relationship");
     expect(html).toContain("data-table-id=\"table:customers\"");
@@ -127,6 +132,9 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("data-zoom-value");
     expect(html).toContain("erd-zoom-layer");
     expect(html).toContain("applyZoom");
+    expect(html).toContain("startNodeDrag");
+    expect(html).toContain("updateConnectedEdges");
+    expect(html).toContain("suppressNavigate");
     expect(html).toContain("id");
     expect(html).toContain('class="erd-column-comment" x="44"');
     expect(html).toContain(">Order id<");

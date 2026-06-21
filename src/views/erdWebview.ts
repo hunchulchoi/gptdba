@@ -209,6 +209,14 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       rx: 0;
     }
 
+    .erd-node-header[data-node-drag-handle] {
+      cursor: grab;
+    }
+
+    .node.is-dragging .erd-node-header {
+      cursor: grabbing;
+    }
+
     .node[data-table-id] {
       cursor: pointer;
     }
@@ -410,6 +418,10 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
     const vscode = acquireVsCodeApi();
     document.querySelectorAll("[data-table-id]").forEach((node) => {
       node.addEventListener("click", () => {
+        if (node.dataset.suppressNavigate === "true") {
+          delete node.dataset.suppressNavigate;
+          return;
+        }
         vscode.postMessage({
           type: "navigateToTable",
           tableId: node.getAttribute("data-table-id"),
@@ -417,6 +429,118 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
         });
       });
     });
+    function setNodePosition(node, x, y) {
+      const nextX = Math.round(x * 10) / 10;
+      const nextY = Math.round(y * 10) / 10;
+      node.dataset.nodeX = String(nextX);
+      node.dataset.nodeY = String(nextY);
+      node.setAttribute("transform", "translate(" + nextX + ", " + nextY + ")");
+    }
+    function nodeBounds(node) {
+      const tableRect = node.querySelector(".erd-node-table");
+      return {
+        x: Number(node.dataset.nodeX || "0"),
+        y: Number(node.dataset.nodeY || "0"),
+        width: Number(node.dataset.nodeWidth || tableRect?.getAttribute("width") || "0"),
+        height: Number(tableRect?.getAttribute("height") || node.dataset.nodeHeight || "0")
+      };
+    }
+    function nodeAnchor(sourceBounds, targetBounds) {
+      const sourceCenterX = sourceBounds.x + sourceBounds.width / 2;
+      const sourceCenterY = sourceBounds.y + sourceBounds.height / 2;
+      const targetCenterX = targetBounds.x + targetBounds.width / 2;
+      const targetCenterY = targetBounds.y + targetBounds.height / 2;
+      const dx = targetCenterX - sourceCenterX;
+      const dy = targetCenterY - sourceCenterY;
+      if (dx === 0 && dy === 0) {
+        return { x: sourceCenterX, y: sourceCenterY };
+      }
+      const scaleX = dx === 0 ? Number.POSITIVE_INFINITY : Math.abs((sourceBounds.width / 2) / dx);
+      const scaleY = dy === 0 ? Number.POSITIVE_INFINITY : Math.abs((sourceBounds.height / 2) / dy);
+      const scale = Math.min(scaleX, scaleY);
+      return {
+        x: sourceCenterX + dx * scale,
+        y: sourceCenterY + dy * scale
+      };
+    }
+    function updateConnectedEdges() {
+      document.querySelectorAll("[data-edge-source-table-id]").forEach((edge) => {
+        const source = document.querySelector('[data-table-id="' + edge.getAttribute("data-edge-source-table-id") + '"]');
+        const target = document.querySelector('[data-table-id="' + edge.getAttribute("data-edge-target-table-id") + '"]');
+        const line = edge.querySelector("line");
+        const label = edge.querySelector("[data-edge-label]");
+        if (!source || !target || !line || !label) {
+          return;
+        }
+        const sourceBounds = nodeBounds(source);
+        const targetBounds = nodeBounds(target);
+        const start = nodeAnchor(sourceBounds, targetBounds);
+        const end = nodeAnchor(targetBounds, sourceBounds);
+        const midX = (start.x + end.x) / 2;
+        const midY = (start.y + end.y) / 2;
+        line.setAttribute("x1", String(start.x));
+        line.setAttribute("y1", String(start.y));
+        line.setAttribute("x2", String(end.x));
+        line.setAttribute("y2", String(end.y));
+        label.setAttribute("x", String(midX));
+        label.setAttribute("y", String(midY + Number(edge.getAttribute("data-edge-label-offset") || "0")));
+      });
+    }
+    let activeNodeDrag;
+    function startNodeDrag(event) {
+      if (event.button !== 0) {
+        return;
+      }
+      const node = event.target.closest(".node");
+      if (!node) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      activeNodeDrag = {
+        node,
+        handle: event.target,
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startX: Number(node.dataset.nodeX || "0"),
+        startY: Number(node.dataset.nodeY || "0"),
+        moved: false
+      };
+      node.classList.add("is-dragging");
+      event.target.setPointerCapture?.(event.pointerId);
+    }
+    function dragNode(event) {
+      if (!activeNodeDrag) {
+        return;
+      }
+      const clientDeltaX = event.clientX - activeNodeDrag.startClientX;
+      const clientDeltaY = event.clientY - activeNodeDrag.startClientY;
+      if (Math.abs(clientDeltaX) > 3 || Math.abs(clientDeltaY) > 3) {
+        activeNodeDrag.moved = true;
+      }
+      setNodePosition(
+        activeNodeDrag.node,
+        activeNodeDrag.startX + clientDeltaX / zoom,
+        activeNodeDrag.startY + clientDeltaY / zoom
+      );
+      updateConnectedEdges();
+    }
+    function endNodeDrag(event) {
+      if (!activeNodeDrag) {
+        return;
+      }
+      if (activeNodeDrag.moved) {
+        activeNodeDrag.node.dataset.suppressNavigate = "true";
+      }
+      activeNodeDrag.node.classList.remove("is-dragging");
+      try {
+        activeNodeDrag.handle.releasePointerCapture?.(activeNodeDrag.pointerId);
+      } catch {
+        // Pointer capture may already be released when VS Code webview focus changes.
+      }
+      activeNodeDrag = undefined;
+    }
     document.querySelectorAll("[data-depth]").forEach((button) => {
       button.addEventListener("click", () => {
         vscode.postMessage({
@@ -435,6 +559,12 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
         });
       });
     });
+    document.querySelectorAll("[data-node-drag-handle]").forEach((handle) => {
+      handle.addEventListener("pointerdown", startNodeDrag);
+    });
+    document.addEventListener("pointermove", dragNode);
+    document.addEventListener("pointerup", endNodeDrag);
+    document.addEventListener("pointercancel", endNodeDrag);
     function toggleOverflowColumns(toggle) {
       const node = toggle.closest(".node");
       if (!node) {
@@ -530,25 +660,25 @@ function renderSvg(model: ErdPresentationModel): string {
   </section>`;
 }
 
-function renderEdge(edge: { x1: number; y1: number; x2: number; y2: number; label: string }): string {
+function renderEdge(edge: { sourceTableId: string; targetTableId: string; x1: number; y1: number; x2: number; y2: number; label: string }): string {
   const midX = (edge.x1 + edge.x2) / 2;
   const midY = (edge.y1 + edge.y2) / 2;
-  return `<g>
+  return `<g data-edge-source-table-id="${escapeHtml(edge.sourceTableId)}" data-edge-target-table-id="${escapeHtml(edge.targetTableId)}" data-edge-label-offset="-8">
     <line class="edge" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" />
-    <text class="edge-label" x="${midX}" y="${midY - 8}" text-anchor="middle">${escapeHtml(edge.label)}</text>
+    <text class="edge-label" data-edge-label x="${midX}" y="${midY - 8}" text-anchor="middle">${escapeHtml(edge.label)}</text>
   </g>`;
 }
 
 function renderSemanticRelation(
-  relation: { x1: number; y1: number; x2: number; y2: number; label: string; note?: string },
+  relation: { sourceTableId: string; targetTableId: string; x1: number; y1: number; x2: number; y2: number; label: string; note?: string },
 ): string {
   const midX = (relation.x1 + relation.x2) / 2;
   const midY = (relation.y1 + relation.y2) / 2;
   const title = relation.note ? `<title>${escapeHtml(relation.note)}</title>` : "";
-  return `<g>
+  return `<g data-edge-source-table-id="${escapeHtml(relation.sourceTableId)}" data-edge-target-table-id="${escapeHtml(relation.targetTableId)}" data-edge-label-offset="16">
     ${title}
     <line class="semantic-edge" x1="${relation.x1}" y1="${relation.y1}" x2="${relation.x2}" y2="${relation.y2}" />
-    <text class="semantic-label" x="${midX}" y="${midY + 16}" text-anchor="middle">${escapeHtml(relation.label)}</text>
+    <text class="semantic-label" data-edge-label x="${midX}" y="${midY + 16}" text-anchor="middle">${escapeHtml(relation.label)}</text>
   </g>`;
 }
 
@@ -567,10 +697,10 @@ function renderNode(positioned: ErdPresentationNode): string {
     positioned.note?.note ? truncate(positioned.note.note, 30) : undefined,
     positioned.metadata?.note,
   ].filter(Boolean).join("\n");
-  return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" transform="translate(${x}, ${y})">
+  return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" data-node-x="${x}" data-node-y="${y}" data-node-width="${positioned.width}" data-node-height="${positioned.height}" transform="translate(${x}, ${y})">
     ${title ? `<title>${escapeHtml(title)}</title>` : ""}
     <rect class="erd-node-table" data-base-height="${positioned.height}" width="${positioned.width}" height="${positioned.height}" />
-    <rect class="erd-node-header" width="${positioned.width}" height="${headerHeight}" />
+    <rect class="erd-node-header" data-node-drag-handle width="${positioned.width}" height="${headerHeight}" />
     ${renderTableIcon(30, 10)}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}

@@ -29,6 +29,8 @@ export interface ErdPresentationKeyColumn {
 }
 
 export interface ErdPresentationEdge {
+  sourceTableId: string;
+  targetTableId: string;
   x1: number;
   y1: number;
   x2: number;
@@ -37,6 +39,8 @@ export interface ErdPresentationEdge {
 }
 
 export interface ErdPresentationSemanticRelation {
+  sourceTableId: string;
+  targetTableId: string;
   x1: number;
   y1: number;
   x2: number;
@@ -186,6 +190,8 @@ function buildEdge(edge: ForeignKeyMetadata, byId: Map<string, PositionedTable>)
   const targetPoint = nodeAnchor(target, source);
   return [
     {
+      sourceTableId: edge.sourceTableId,
+      targetTableId: edge.targetTableId,
       x1: sourcePoint.x,
       y1: sourcePoint.y,
       x2: targetPoint.x,
@@ -209,6 +215,8 @@ function buildSemanticRelation(
   const targetPoint = nodeAnchor(target, source);
   return [
     {
+      sourceTableId: relation.sourceTableId,
+      targetTableId: relation.targetTableId,
       x1: sourcePoint.x,
       y1: sourcePoint.y,
       x2: targetPoint.x,
