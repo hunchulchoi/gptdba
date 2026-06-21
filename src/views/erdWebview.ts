@@ -36,8 +36,8 @@ export interface ErdWebviewOptions {
   overlay?: SemanticOverlay;
 }
 
-const NODE_HEADER_HEIGHT = 32;
-const NODE_COLUMN_START_Y = 54;
+const NODE_HEADER_HEIGHT = 54;
+const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
 const MAX_COLUMNS_PER_NODE = 26;
 
@@ -410,8 +410,8 @@ function renderNode(positioned: ErdPresentationNode): string {
     ${renderTableIcon(30, 10)}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
+    ${renderTags(positioned.metadata)}
     ${renderColumns(columns, positioned.columnMetadata, positioned.width)}
-    ${renderTags(positioned.metadata, positioned.height - 8)}
   </g>`;
 }
 
@@ -493,7 +493,7 @@ function renderMetadata(metadata?: TableMetadataOverlay): string {
   return `<text class="metadata" x="14" y="119">${escapeHtml(truncate(metadata.comment, 30))}</text>`;
 }
 
-function renderTags(metadata?: TableMetadataOverlay, y = 106): string {
+function renderTags(metadata?: TableMetadataOverlay): string {
   if (!metadata?.tags?.length) {
     return "";
   }
@@ -502,7 +502,7 @@ function renderTags(metadata?: TableMetadataOverlay, y = 106): string {
   const spans = chips.map((chip, index) => {
     return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
   }).join("");
-  return `<text class="tags" x="44" y="${y}">${spans}</text>`;
+  return `<text class="tags" x="56" y="42">${spans}</text>`;
 }
 
 function formatKindAndUsage(kind: TableMetadata["kind"], usageStatus?: TableUsageStatus): string {

@@ -132,6 +132,7 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("Legacy order table");
     expect(html).toContain("기능:회원");
     expect(html).toContain("상태:결제");
+    expect(html).toContain('<text class="tags" x="56" y="42">');
     expect(html).toContain('fill="#cffafe"');
     expect(html).toContain('font-weight="650"');
     expect(html).toContain("business customer");
