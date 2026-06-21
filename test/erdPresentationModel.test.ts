@@ -148,6 +148,45 @@ describe("erdPresentationModel", () => {
     expect(pointInsideNode({ x: edge.x1, y: edge.y1 }, child)).toBe(false);
     expect(pointInsideNode({ x: edge.x2, y: edge.y2 }, center)).toBe(false);
   });
+
+  it("uses a supplied Graphviz-style node layout when provided", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:center",
+      nodes: [
+        { id: "table:center", schemaId: "schema:public", name: "center", kind: "table", searchText: "center" },
+        { id: "table:child", schemaId: "schema:public", name: "child", kind: "table", searchText: "child" },
+      ],
+      edges: [
+        {
+          id: "fk:child.center",
+          name: "child_center_fk",
+          sourceTableId: "table:child",
+          sourceColumnIds: ["column:child.center_id"],
+          targetTableId: "table:center",
+          targetColumnIds: ["column:center.id"],
+        },
+      ],
+    };
+
+    const model = createErdPresentationModel(graph, {
+      depth: 1,
+      layout: {
+        width: 980,
+        height: 640,
+        nodes: [
+          { tableId: "table:center", x: 300, y: 80, width: 372, height: 92 },
+          { tableId: "table:child", x: 300, y: 260, width: 372, height: 92 },
+        ],
+      },
+    });
+
+    const center = model.nodes.find((node) => node.table.id === "table:center")!;
+    const child = model.nodes.find((node) => node.table.id === "table:child")!;
+
+    expect(center.y).toBe(80);
+    expect(child.y).toBe(260);
+    expect(model.edges[0]?.y1).toBeGreaterThan(model.edges[0]?.y2 ?? 0);
+  });
 });
 
 function overlaps(

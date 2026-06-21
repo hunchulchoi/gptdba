@@ -9,6 +9,7 @@ import {
 } from "../domain/semanticOverlay";
 import {
   createErdPresentationModel,
+  ErdPresentationLayout,
   ErdPresentationModel,
   ErdPresentationNode,
 } from "../core/erdPresentationModel";
@@ -34,6 +35,7 @@ export interface ErdWebviewOptions {
   displayTitle?: string;
   columnsByTableId?: Record<string, ColumnMetadata[]>;
   overlay?: SemanticOverlay;
+  layout?: ErdPresentationLayout;
 }
 
 const NODE_HEADER_HEIGHT = 54;

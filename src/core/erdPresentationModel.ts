@@ -50,10 +50,25 @@ export interface ErdPresentationModel {
   semanticRelations: ErdPresentationSemanticRelation[];
 }
 
+export interface ErdPresentationLayoutNode {
+  tableId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ErdPresentationLayout {
+  width: number;
+  height: number;
+  nodes: ErdPresentationLayoutNode[];
+}
+
 export interface ErdPresentationOptions {
   depth: 1 | 2;
   columnsByTableId?: Record<string, ColumnMetadata[]>;
   overlay?: SemanticOverlay;
+  layout?: ErdPresentationLayout;
 }
 
 const MIN_WIDTH = 980;
@@ -80,7 +95,10 @@ export function createErdPresentationModel(
   const notesByTableId = new Map((options.overlay?.tableNotes ?? []).map((note) => [note.tableId, note]));
   const metadataByTableId = new Map((options.overlay?.tableMetadata ?? []).map((metadata) => [metadata.tableId, metadata]));
   const columnMetadataById = new Map((options.overlay?.columnMetadata ?? []).map((metadata) => [metadata.columnId, metadata]));
-  const layout = layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId, columnMetadataById);
+  const layout = applyExternalLayout(
+    layoutTables(graph, options.columnsByTableId ?? {}, notesByTableId, metadataByTableId, columnMetadataById),
+    options.layout,
+  );
   const positioned = layout.tables;
   const byId = new Map(positioned.map((item) => [item.table.id, item]));
 
@@ -106,6 +124,31 @@ export function createErdPresentationModel(
     })),
     edges: graph.edges.flatMap((edge) => buildEdge(edge, byId)),
     semanticRelations: (options.overlay?.semanticRelations ?? []).flatMap((relation) => buildSemanticRelation(relation, byId)),
+  };
+}
+
+function applyExternalLayout(layout: ErdLayout, externalLayout?: ErdPresentationLayout): ErdLayout {
+  if (!externalLayout) {
+    return layout;
+  }
+
+  const externalNodesByTableId = new Map(externalLayout.nodes.map((node) => [node.tableId, node]));
+  return {
+    width: externalLayout.width,
+    height: externalLayout.height,
+    tables: layout.tables.map((table) => {
+      const externalNode = externalNodesByTableId.get(table.table.id);
+      if (!externalNode) {
+        return table;
+      }
+
+      return {
+        ...table,
+        point: { x: externalNode.x, y: externalNode.y },
+        width: externalNode.width,
+        height: externalNode.height,
+      };
+    }),
   };
 }
 

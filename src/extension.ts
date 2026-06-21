@@ -34,6 +34,7 @@ import {
 import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
+import { createGraphvizErdLayout } from "./core/erdGraphvizLayout";
 import { parseCategoryTagText } from "./core/semanticTagPresentation";
 import {
   createDatabaseCommandController,
@@ -46,7 +47,7 @@ import {
   formatDatabaseProfileConnection,
 } from "./views/databaseProfilesTreeDataProvider";
 import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebview";
-import { renderErdWebviewHtml } from "./views/erdWebview";
+import { ErdWebviewOptions, renderErdWebviewHtml } from "./views/erdWebview";
 import { renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
 import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
 import { IdeProgressHost, resolveIdeMetadataStorageDirectory } from "./platform/ideHost";
@@ -1367,7 +1368,7 @@ async function openErdPanel(
       retainContextWhenHidden: true,
     },
   );
-  panel.webview.html = renderErdWebviewHtml(graph, { depth, displayTitle, columnsByTableId, overlay });
+  panel.webview.html = await renderErdWebviewHtmlWithGraphviz(graph, { depth, displayTitle, columnsByTableId, overlay });
   panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
     if (!message.tableId) {
       return;
@@ -1404,12 +1405,20 @@ async function openErdPanel(
     const nextColumnsByTableId = await store.getColumnsForTables(nextGraph.nodes.map((node) => node.id));
     const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
     panel.title = `GPTDBA ERD: ${message.tableId}`;
-    panel.webview.html = renderErdWebviewHtml(nextGraph, {
+    panel.webview.html = await renderErdWebviewHtmlWithGraphviz(nextGraph, {
       depth,
       columnsByTableId: nextColumnsByTableId,
       overlay: nextOverlay,
     });
   });
+}
+
+async function renderErdWebviewHtmlWithGraphviz(
+  graph: ErdGraph,
+  options: ErdWebviewOptions,
+): Promise<string> {
+  const layout = await createGraphvizErdLayout(graph, options);
+  return renderErdWebviewHtml(graph, { ...options, layout });
 }
 
 function normalizeErdDepth(value: unknown): 1 | 2 {
