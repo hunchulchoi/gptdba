@@ -108,6 +108,7 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("erd-column-icon");
     expect(html).toContain("erd-column-comment");
     expect(html).toContain("erd-column-type");
+    expect(html).toContain(".erd-column-comment {\n      fill: var(--vscode-descriptionForeground);\n      font-size: 11px;\n      font-weight: 500;\n      opacity: 0.72;\n    }");
     expect(html).toContain("text-anchor=\"end\"");
     expect(html).toContain("orders");
     expect(html).toContain("customers");
@@ -345,6 +346,9 @@ describe("renderErdWebviewHtml", () => {
 
     expect(html).toContain("Key columns");
     expect(html).toContain("erd-key-icon");
+    expect(html).toContain("stroke-width: 1.35;");
+    expect(html).toContain('<circle cx="5.5" cy="7" r="3" />');
+    expect(html).toContain('<line x1="8.5" y1="7" x2="16" y2="7" />');
     expect(html).toContain('<tspan class="column-badge"> PK</tspan>');
     expect(html).toContain('<tspan class="column-badge"> FK</tspan>');
     expect(html.indexOf(">total_amount<")).toBeLessThan(html.indexOf("Key columns"));

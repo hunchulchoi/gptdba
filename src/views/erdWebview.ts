@@ -265,7 +265,7 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       stroke: var(--vscode-charts-yellow);
       stroke-linecap: round;
       stroke-linejoin: round;
-      stroke-width: 1.8;
+      stroke-width: 1.35;
     }
 
     .erd-security-icon {
@@ -301,9 +301,10 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
     }
 
     .erd-column-comment {
-      fill: var(--muted);
+      fill: var(--vscode-descriptionForeground);
       font-size: 11px;
       font-weight: 500;
+      opacity: 0.72;
     }
 
     .erd-table-icon {
@@ -341,6 +342,11 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
     .node.center .metadata {
       fill: var(--node-active-text);
       opacity: 0.82;
+    }
+
+    .node.center .erd-column-comment {
+      fill: var(--vscode-descriptionForeground);
+      opacity: 0.72;
     }
 
     .node.center .tags {
@@ -624,10 +630,10 @@ function renderColumnIcon(x: number, y: number): string {
 
 function renderKeyColumnIcon(x: number, y: number): string {
   return `<g class="erd-key-icon" transform="translate(${x}, ${y})">
-    <circle cx="7" cy="9" r="4.2" />
-    <line x1="11.2" y1="9" x2="23" y2="9" />
-    <line x1="18" y1="9" x2="18" y2="13" />
-    <line x1="22" y1="9" x2="22" y2="13" />
+    <circle cx="5.5" cy="7" r="3" />
+    <line x1="8.5" y1="7" x2="16" y2="7" />
+    <line x1="12.5" y1="7" x2="12.5" y2="10" />
+    <line x1="15.5" y1="7" x2="15.5" y2="10" />
   </g>`;
 }
 
