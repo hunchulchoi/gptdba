@@ -120,6 +120,12 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("data-depth=\"2\"");
     expect(html).toContain("changeDepth");
     expect(html).toContain("2-hop");
+    expect(html).toContain("data-zoom-action=\"out\"");
+    expect(html).toContain("data-zoom-action=\"reset\"");
+    expect(html).toContain("data-zoom-action=\"in\"");
+    expect(html).toContain("data-zoom-value");
+    expect(html).toContain("erd-zoom-layer");
+    expect(html).toContain("applyZoom");
     expect(html).toContain("id");
     expect(html).toContain("/* Order id */");
     expect(html).toContain("integer");

@@ -120,6 +120,13 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       margin-top: 8px;
     }
 
+    .zoom-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-right: 6px;
+    }
+
     .depth-button {
       border: 1px solid var(--border);
       background: var(--node);
@@ -130,6 +137,17 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       font: inherit;
       font-size: 12px;
       cursor: pointer;
+    }
+
+    .zoom-button {
+      min-width: 34px;
+    }
+
+    .zoom-value {
+      min-width: 44px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
     }
 
     .depth-button.active {
@@ -323,6 +341,11 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
           <span>${escapeHtml(model.centerTableId)}</span>
         </div>
         <div class="controls" aria-label="ERD depth">
+          <span class="zoom-controls" aria-label="ERD zoom">
+            <button class="depth-button zoom-button" type="button" data-zoom-action="out" title="Zoom out">-</button>
+            <button class="depth-button zoom-button" type="button" data-zoom-action="reset" title="Reset zoom"><span data-zoom-value>100%</span></button>
+            <button class="depth-button zoom-button" type="button" data-zoom-action="in" title="Zoom in">+</button>
+          </span>
           ${renderDepthButton(1, model.depth)}
           ${renderDepthButton(2, model.depth)}
           <button class="depth-button" type="button" data-action="editTableMetadata">Table Metadata</button>
@@ -362,6 +385,38 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
         });
       });
     });
+    const graphSvg = document.querySelector("[data-erd-svg]");
+    const zoomLayer = document.querySelector(".erd-zoom-layer");
+    const zoomValue = document.querySelector("[data-zoom-value]");
+    let zoom = 1;
+    function applyZoom(nextZoom) {
+      if (!graphSvg || !zoomLayer || !zoomValue) {
+        return;
+      }
+      zoom = Math.max(0.4, Math.min(2.5, Math.round(nextZoom * 10) / 10));
+      const baseWidth = Number(graphSvg.getAttribute("data-base-width"));
+      const baseHeight = Number(graphSvg.getAttribute("data-base-height"));
+      zoomLayer.setAttribute("transform", "scale(" + zoom + ")");
+      graphSvg.style.minWidth = Math.round(baseWidth * zoom) + "px";
+      graphSvg.style.minHeight = Math.round(baseHeight * zoom) + "px";
+      graphSvg.setAttribute("width", String(Math.round(baseWidth * zoom)));
+      graphSvg.setAttribute("height", String(Math.round(baseHeight * zoom)));
+      graphSvg.setAttribute("viewBox", "0 0 " + Math.round(baseWidth * zoom) + " " + Math.round(baseHeight * zoom));
+      zoomValue.textContent = Math.round(zoom * 100) + "%";
+    }
+    document.querySelectorAll("[data-zoom-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const action = button.getAttribute("data-zoom-action");
+        if (action === "in") {
+          applyZoom(zoom + 0.1);
+        } else if (action === "out") {
+          applyZoom(zoom - 0.1);
+        } else {
+          applyZoom(1);
+        }
+      });
+    });
+    applyZoom(1);
   </script>
 </body>
 </html>`;
@@ -377,10 +432,12 @@ function renderSvg(model: ErdPresentationModel): string {
   const semanticEdges = model.semanticRelations.map(renderSemanticRelation).join("\n");
   const nodes = model.nodes.map(renderNode).join("\n");
   return `<section class="canvas" aria-label="ERD graph">
-    <svg viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="ERD around ${escapeHtml(model.centerTableName)}">
-      ${edges}
-      ${semanticEdges}
-      ${nodes}
+    <svg data-erd-svg data-base-width="${model.width}" data-base-height="${model.height}" width="${model.width}" height="${model.height}" viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="ERD around ${escapeHtml(model.centerTableName)}">
+      <g class="erd-zoom-layer">
+        ${edges}
+        ${semanticEdges}
+        ${nodes}
+      </g>
     </svg>
   </section>`;
 }
