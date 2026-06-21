@@ -355,4 +355,46 @@ describe("renderErdWebviewHtml", () => {
     expect(html.indexOf("Key columns")).toBeLessThan(html.indexOf(">id<"));
     expect(html.indexOf("Key columns")).toBeLessThan(html.indexOf(">customer_id<"));
   });
+
+  it("renders overflow columns behind a collapse toggle", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:wide_orders",
+      nodes: [
+        {
+          id: "table:wide_orders",
+          schemaId: "schema:public",
+          name: "wide_orders",
+          kind: "table",
+          searchText: "wide_orders",
+        },
+      ],
+      edges: [],
+    };
+    const columns = Array.from({ length: 28 }, (_, index) => ({
+      id: `column:wide_orders.col_${index + 1}`,
+      tableId: "table:wide_orders",
+      name: `col_${index + 1}`,
+      ordinal: index + 1,
+      dataType: "varchar",
+      nullable: true,
+    }));
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 1,
+      columnsByTableId: {
+        "table:wide_orders": columns,
+      },
+    });
+
+    expect(html).toContain('class="erd-column-collapse-toggle"');
+    expect(html).toContain('role="button"');
+    expect(html).toContain('data-column-toggle');
+    expect(html).toContain("Show 2 more");
+    expect(html).toContain("Collapse");
+    expect(html).toContain('data-overflow-row');
+    expect(html).toContain('class="erd-column-row erd-overflow-column-row is-hidden"');
+    expect(html).toContain(">col_28<");
+    expect(html).not.toContain("+2 more");
+    expect(html).toContain("toggleOverflowColumns");
+  });
 });

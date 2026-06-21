@@ -293,6 +293,26 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       font-size: 10px;
     }
 
+    .erd-column-collapse-toggle {
+      cursor: pointer;
+    }
+
+    .erd-column-collapse-toggle rect {
+      fill: color-mix(in srgb, var(--node), var(--accent) 12%);
+      stroke: var(--border);
+      stroke-width: 1;
+    }
+
+    .erd-column-collapse-toggle text {
+      fill: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+    }
+
+    .is-hidden {
+      display: none;
+    }
+
     .key-section-title {
       fill: var(--muted);
       font-size: 11px;
@@ -415,6 +435,44 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
         });
       });
     });
+    function toggleOverflowColumns(toggle) {
+      const node = toggle.closest(".node");
+      if (!node) {
+        return;
+      }
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      const nextExpanded = !expanded;
+      const overflowHeight = Number(toggle.getAttribute("data-overflow-height") || "0");
+      node.querySelectorAll("[data-overflow-row]").forEach((row) => {
+        row.classList.toggle("is-hidden", !nextExpanded);
+      });
+      toggle.querySelector("[data-toggle-collapsed-label]")?.classList.toggle("is-hidden", nextExpanded);
+      toggle.querySelector("[data-toggle-expanded-label]")?.classList.toggle("is-hidden", !nextExpanded);
+      toggle.setAttribute("aria-expanded", String(nextExpanded));
+      const tableRect = node.querySelector(".erd-node-table");
+      if (tableRect) {
+        const baseHeight = Number(tableRect.getAttribute("data-base-height") || tableRect.getAttribute("height") || "0");
+        tableRect.setAttribute("height", String(baseHeight + (nextExpanded ? overflowHeight : 0)));
+      }
+      const keySection = node.querySelector("[data-key-section]");
+      if (keySection) {
+        keySection.setAttribute("transform", nextExpanded ? "translate(0 " + overflowHeight + ")" : "");
+      }
+    }
+    document.querySelectorAll("[data-column-toggle]").forEach((toggle) => {
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleOverflowColumns(toggle);
+      });
+      toggle.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        toggleOverflowColumns(toggle);
+      });
+    });
     const graphSvg = document.querySelector("[data-erd-svg]");
     const zoomLayer = document.querySelector(".erd-zoom-layer");
     const zoomValue = document.querySelector("[data-zoom-value]");
@@ -511,7 +569,7 @@ function renderNode(positioned: ErdPresentationNode): string {
   ].filter(Boolean).join("\n");
   return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" transform="translate(${x}, ${y})">
     ${title ? `<title>${escapeHtml(title)}</title>` : ""}
-    <rect class="erd-node-table" width="${positioned.width}" height="${positioned.height}" />
+    <rect class="erd-node-table" data-base-height="${positioned.height}" width="${positioned.width}" height="${positioned.height}" />
     <rect class="erd-node-header" width="${positioned.width}" height="${headerHeight}" />
     ${renderTableIcon(30, 10)}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
@@ -538,15 +596,47 @@ function renderColumns(
 
   const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const visibleColumns = columns.slice(0, MAX_COLUMNS_PER_NODE);
+  const overflowColumns = columns.slice(MAX_COLUMNS_PER_NODE);
   let nextY = columnStartY;
-  const rows = visibleColumns
-    .map((column) => {
-      const y = nextY;
-      const metadata = metadataByColumnId.get(column.id);
-      const comment = metadata?.comment ?? column.comment;
-      const textX = columnTextX(metadata, 44);
-      nextY += columnRowHeight(comment);
-      return `<g class="erd-column-row">
+  const rows = visibleColumns.map((column) => {
+    const y = nextY;
+    const metadata = metadataByColumnId.get(column.id);
+    const comment = metadata?.comment ?? column.comment;
+    nextY += columnRowHeight(comment);
+    return renderColumnRow(column, metadata, nodeWidth, y);
+  }).join("\n");
+
+  if (overflowColumns.length === 0) {
+    return rows;
+  }
+
+  const toggleY = nextY;
+  nextY += NODE_COLUMN_ROW_HEIGHT;
+  let overflowHeight = 0;
+  const overflowRows = overflowColumns.map((column) => {
+    const y = nextY + overflowHeight;
+    const metadata = metadataByColumnId.get(column.id);
+    const comment = metadata?.comment ?? column.comment;
+    overflowHeight += columnRowHeight(comment);
+    return renderColumnRow(column, metadata, nodeWidth, y, "erd-column-row erd-overflow-column-row is-hidden", "data-overflow-row");
+  }).join("\n");
+
+  return `${rows}
+    ${renderColumnCollapseToggle(overflowColumns.length, toggleY, overflowHeight)}
+    ${overflowRows}`;
+}
+
+function renderColumnRow(
+  column: ColumnMetadata,
+  metadata: ColumnMetadataOverlay | undefined,
+  nodeWidth: number,
+  y: number,
+  className = "erd-column-row",
+  attributes = "",
+): string {
+  const comment = metadata?.comment ?? column.comment;
+  const textX = columnTextX(metadata, 44);
+  return `<g class="${className}"${attributes ? ` ${attributes}` : ""}>
         ${renderColumnIcon(24, y - 12)}
         ${renderSecurityIcons(metadata, 44, y - 13)}
         <text class="columns" x="${textX}" y="${y}">
@@ -555,15 +645,16 @@ function renderColumns(
         ${comment ? `<text class="erd-column-comment" x="${textX}" y="${y + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
         <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${y}" text-anchor="end">${escapeHtml(column.dataType)}</text>
       </g>`;
-    })
-    .join("\n");
+}
 
-  if (columns.length <= MAX_COLUMNS_PER_NODE) {
-    return rows;
-  }
-
-  return `${rows}
-    <text class="columns column-type" x="44" y="${nextY}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+function renderColumnCollapseToggle(count: number, y: number, overflowHeight: number): string {
+  return `<g class="erd-column-collapse-toggle" role="button" tabindex="0" data-column-toggle data-overflow-height="${overflowHeight}" aria-expanded="false" aria-label="Show ${count} more columns" transform="translate(44, ${y - 13})">
+        <rect width="104" height="18" rx="3" />
+        <text x="8" y="13">
+          <tspan data-toggle-collapsed-label>Show ${count} more</tspan>
+          <tspan class="is-hidden" data-toggle-expanded-label>Collapse</tspan>
+        </text>
+      </g>`;
 }
 
 function renderKeyColumns(
@@ -596,8 +687,10 @@ function renderKeyColumns(
       </g>`;
   }).join("\n");
 
-  return `<text class="key-section-title" x="22" y="${y}">Key columns</text>
-    ${rows}`;
+  return `<g class="erd-key-columns" data-key-section>
+    <text class="key-section-title" x="22" y="${y}">Key columns</text>
+    ${rows}
+  </g>`;
 }
 
 function keySectionY(
