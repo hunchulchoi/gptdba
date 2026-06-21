@@ -268,6 +268,21 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       stroke-width: 1.8;
     }
 
+    .erd-security-icon {
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 1.5;
+    }
+
+    .erd-pii-icon {
+      stroke: var(--vscode-charts-red);
+    }
+
+    .erd-encrypted-icon {
+      stroke: var(--vscode-charts-green);
+    }
+
     .column-type {
       fill: var(--muted);
       font-weight: 500;
@@ -477,9 +492,11 @@ function renderNode(positioned: ErdPresentationNode): string {
   const { table, x, y, center, columns, keyColumns } = positioned;
   const className = center ? "node center" : "node";
   const tableComment = positioned.metadata?.comment ?? table.comment;
+  const tableSecurity = tableSecurityIndicators(positioned.metadata);
   const tagLines = tableTagLines(positioned.metadata);
-  const headerHeight = nodeHeaderHeight(tagLines.length);
-  const columnStartY = columnStartYForTagLines(tagLines.length);
+  const headerLineCount = Math.max(tagLines.length, tableSecurity.length > 0 ? 1 : 0);
+  const headerHeight = nodeHeaderHeight(headerLineCount);
+  const columnStartY = columnStartYForTagLines(headerLineCount);
   const title = [
     formatKindAndUsage(table.kind, positioned.metadata?.usageStatus),
     positioned.note?.note,
@@ -493,7 +510,7 @@ function renderNode(positioned: ErdPresentationNode): string {
     ${renderTableIcon(30, 10)}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
-    ${renderTags(tagLines)}
+    ${renderTags(tagLines, tableSecurity)}
     ${renderColumns(columns, positioned.columnMetadata, positioned.width, columnStartY, keyColumns.length === 0)}
     ${renderKeyColumns(keyColumns, positioned.columnMetadata, positioned.width, keySectionY(columnStartY, columns, positioned.columnMetadata))}
   </g>`;
@@ -520,16 +537,16 @@ function renderColumns(
     .map((column) => {
       const y = nextY;
       const metadata = metadataByColumnId.get(column.id);
-      const badges = formatColumnBadges(metadata);
       const comment = metadata?.comment ?? column.comment;
+      const textX = columnTextX(metadata, 44);
       nextY += columnRowHeight(comment);
       return `<g class="erd-column-row">
         ${renderColumnIcon(24, y - 12)}
-        <text class="columns" x="44" y="${y}">
+        ${renderSecurityIcons(metadata, 44, y - 13)}
+        <text class="columns" x="${textX}" y="${y}">
           <tspan>${escapeHtml(column.name)}</tspan>
-          ${badges ? `<tspan class="column-badge"> ${escapeHtml(badges)}</tspan>` : ""}
         </text>
-        ${comment ? `<text class="erd-column-comment" x="44" y="${y + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
+        ${comment ? `<text class="erd-column-comment" x="${textX}" y="${y + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
         <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${y}" text-anchor="end">${escapeHtml(column.dataType)}</text>
       </g>`;
     })
@@ -558,16 +575,17 @@ function renderKeyColumns(
   const rows = keyColumns.slice(0, MAX_COLUMNS_PER_NODE).map((keyColumn) => {
     const rowY = nextY;
     const metadata = metadataByColumnId.get(keyColumn.column.id);
-    const badges = [keyColumn.role, formatColumnBadges(metadata)].filter(Boolean).join(" ");
     const comment = metadata?.comment ?? keyColumn.column.comment;
+    const textX = columnTextX(metadata, 44);
     nextY += columnRowHeight(comment);
     return `<g class="erd-column-row erd-key-column-row">
         ${renderKeyColumnIcon(22, rowY - 14)}
-        <text class="columns" x="44" y="${rowY}">
+        ${renderSecurityIcons(metadata, 50, rowY - 13)}
+        <text class="columns" x="${textX + 6}" y="${rowY}">
           <tspan>${escapeHtml(keyColumn.column.name)}</tspan>
-          <tspan class="column-badge"> ${escapeHtml(badges)}</tspan>
+          <tspan class="column-badge"> ${escapeHtml(keyColumn.role)}</tspan>
         </text>
-        ${comment ? `<text class="erd-column-comment" x="44" y="${rowY + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
+        ${comment ? `<text class="erd-column-comment" x="${textX + 6}" y="${rowY + 13}">${escapeHtml(truncate(comment, 34))}</text>` : ""}
         <text class="columns column-type erd-column-type" x="${nodeWidth - 14}" y="${rowY}" text-anchor="end">${escapeHtml(keyColumn.column.dataType)}</text>
       </g>`;
   }).join("\n");
@@ -613,19 +631,41 @@ function renderKeyColumnIcon(x: number, y: number): string {
   </g>`;
 }
 
-function columnRowHeight(comment?: string): number {
-  return NODE_COLUMN_ROW_HEIGHT + (comment ? NODE_COLUMN_COMMENT_EXTRA_HEIGHT : 0);
-}
-
-function formatColumnBadges(metadata?: ColumnMetadataOverlay): string {
-  if (!metadata) {
+function renderSecurityIcons(metadata: ColumnMetadataOverlay | undefined, x: number, y: number): string {
+  if (!metadata?.personalInfo && !metadata?.encrypted) {
     return "";
   }
 
-  return [
-    metadata.personalInfo ? "PII" : undefined,
-    metadata.encrypted ? "encrypted" : undefined,
-  ].filter(Boolean).join(" ");
+  const icons = [
+    metadata.personalInfo ? renderPiiIcon(x, y) : "",
+    metadata.encrypted ? renderEncryptedIcon(x + (metadata.personalInfo ? 18 : 0), y) : "",
+  ].filter(Boolean);
+  return icons.join("\n");
+}
+
+function renderPiiIcon(x: number, y: number): string {
+  return `<g class="erd-security-icon erd-pii-icon" transform="translate(${x}, ${y})">
+    <title>Personal information</title>
+    <circle cx="7" cy="5" r="3" />
+    <path d="M2.5 14c0-3 2-5 4.5-5s4.5 2 4.5 5" />
+  </g>`;
+}
+
+function renderEncryptedIcon(x: number, y: number): string {
+  return `<g class="erd-security-icon erd-encrypted-icon" transform="translate(${x}, ${y})">
+    <title>Encrypted</title>
+    <rect x="2" y="7" width="11" height="8" rx="1.5" />
+    <path d="M4 7V5c0-2.2 1.4-3.5 3.5-3.5S11 2.8 11 5v2" />
+  </g>`;
+}
+
+function columnTextX(metadata: ColumnMetadataOverlay | undefined, baseX: number): number {
+  const iconCount = [metadata?.personalInfo, metadata?.encrypted].filter(Boolean).length;
+  return iconCount === 0 ? baseX : baseX + iconCount * 18 + 2;
+}
+
+function columnRowHeight(comment?: string): number {
+  return NODE_COLUMN_ROW_HEIGHT + (comment ? NODE_COLUMN_COMMENT_EXTRA_HEIGHT : 0);
 }
 
 function renderNote(note?: TableNote): string {
@@ -644,11 +684,20 @@ function renderMetadata(metadata?: TableMetadataOverlay): string {
   return `<text class="metadata" x="14" y="119">${escapeHtml(truncate(metadata.comment, 30))}</text>`;
 }
 
-function renderTags(tagLines: CategoryTagChip[][]): string {
-  if (tagLines.length === 0) {
+function renderTags(tagLines: CategoryTagChip[][], security: SecurityIndicator[] = []): string {
+  if (tagLines.length === 0 && security.length === 0) {
     return "";
   }
 
+  const iconMarkup = security.map((indicator, index) => {
+    const x = 56 + index * 18;
+    return indicator === "personalInfo" ? renderPiiIcon(x, 29) : renderEncryptedIcon(x, 29);
+  }).join("\n");
+  if (tagLines.length === 0) {
+    return `<g class="erd-table-tags">${iconMarkup}</g>`;
+  }
+
+  const textX = 56 + security.length * 18 + (security.length > 0 ? 4 : 0);
   const spans = tagLines.flatMap((line, lineIndex) => {
     return line.map((chip, chipIndex) => {
       const position = lineIndex === 0 && chipIndex === 0
@@ -659,7 +708,7 @@ function renderTags(tagLines: CategoryTagChip[][]): string {
       return `<tspan${position} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
     });
   }).join("");
-  return `<text class="tags" x="56" y="42">${spans}</text>`;
+  return `<g class="erd-table-tags">${iconMarkup}<text class="tags" x="${textX}" y="42">${spans}</text></g>`;
 }
 
 function tableTagLines(metadata?: TableMetadataOverlay): CategoryTagChip[][] {
@@ -667,7 +716,26 @@ function tableTagLines(metadata?: TableMetadataOverlay): CategoryTagChip[][] {
     return [];
   }
 
-  return wrapTagChips(createCategoryTagChips("", metadata.tags));
+  return wrapTagChips(createCategoryTagChips("", metadata.tags).filter((chip) => !securityIndicatorForTag(chip)));
+}
+
+type SecurityIndicator = "personalInfo" | "encrypted";
+
+function tableSecurityIndicators(metadata?: TableMetadataOverlay): SecurityIndicator[] {
+  const chips = createCategoryTagChips("", metadata?.tags ?? []);
+  const indicators = chips.flatMap((chip) => securityIndicatorForTag(chip) ?? []);
+  return [...new Set(indicators)];
+}
+
+function securityIndicatorForTag(chip: CategoryTagChip): SecurityIndicator | undefined {
+  const tokens = [chip.category, chip.tag, chip.label].map((value) => value.trim().toLowerCase()).filter(Boolean);
+  if (tokens.some((token) => token === "개인정보" || token === "개인 정보" || token === "pii" || token === "personal info" || token === "personal information")) {
+    return "personalInfo";
+  }
+  if (tokens.some((token) => token === "암호화" || token === "encrypted" || token === "encryption")) {
+    return "encrypted";
+  }
+  return undefined;
 }
 
 function wrapTagChips(chips: CategoryTagChip[]): CategoryTagChip[][] {

@@ -133,8 +133,9 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain("integer");
     expect(html).toContain("total_amount");
     expect(html).toContain("numeric");
-    expect(html).toContain("PII");
-    expect(html).toContain("encrypted");
+    expect(html).toContain("erd-pii-icon");
+    expect(html).toContain("erd-encrypted-icon");
+    expect(html).not.toContain(">PII encrypted<");
     expect(html).toContain("Order header used by finance ...");
     expect(html).toContain("미사용");
     expect(html).toContain("Legacy order table");
@@ -220,6 +221,49 @@ describe("renderErdWebviewHtml", () => {
 
     expect(html).toContain('<tspan x="56" dy="14"');
     expect(html).toContain('<text class="columns" x="44" y="90">');
+  });
+
+  it("renders table security tags as icons", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:customers",
+      nodes: [
+        {
+          id: "table:customers",
+          schemaId: "schema:public",
+          name: "customers",
+          kind: "table",
+          searchText: "customers",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 1,
+      overlay: {
+        profileId: "profile-1",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: [
+          {
+            tableId: "table:customers",
+            tags: ["보안:개인정보", "보안:암호화", "기능:회원"],
+            updatedAt: "2026-06-21T00:00:00.000Z",
+          },
+        ],
+        columnMetadata: [],
+        virtualForeignKeys: [],
+      },
+    });
+
+    expect(html).toContain("erd-table-tags");
+    expect(html).toContain("erd-pii-icon");
+    expect(html).toContain("erd-encrypted-icon");
+    expect(html).toContain('x="96" y="42"');
+    expect(html).toContain("기능:회원");
+    expect(html).not.toContain("보안:개인정보");
+    expect(html).not.toContain("보안:암호화");
   });
 
   it("uses an explicit display title for tag and schema ERDs", () => {
