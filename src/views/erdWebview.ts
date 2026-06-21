@@ -12,7 +12,7 @@ import {
   ErdPresentationModel,
   ErdPresentationNode,
 } from "../core/erdPresentationModel";
-import { createCategoryTagChips } from "../core/semanticTagPresentation";
+import { CategoryTagChip, createCategoryTagChips } from "../core/semanticTagPresentation";
 
 interface Point {
   x: number;
@@ -40,6 +40,8 @@ const NODE_HEADER_HEIGHT = 54;
 const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
 const MAX_COLUMNS_PER_NODE = 26;
+const TAG_LINE_HEIGHT = 14;
+const TAG_MAX_LINE_CHARS = 32;
 
 export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions = { depth: 1 }): string {
   const model = createErdPresentationModel(graph, options);
@@ -397,6 +399,9 @@ function renderNode(positioned: ErdPresentationNode): string {
   const { table, x, y, center, columns } = positioned;
   const className = center ? "node center" : "node";
   const tableComment = positioned.metadata?.comment ?? table.comment;
+  const tagLines = tableTagLines(positioned.metadata);
+  const headerHeight = nodeHeaderHeight(tagLines.length);
+  const columnStartY = columnStartYForTagLines(tagLines.length);
   const title = [
     formatKindAndUsage(table.kind, positioned.metadata?.usageStatus),
     positioned.note?.note,
@@ -406,25 +411,30 @@ function renderNode(positioned: ErdPresentationNode): string {
   return `<g class="${className}" data-table-id="${escapeHtml(table.id)}" transform="translate(${x}, ${y})">
     ${title ? `<title>${escapeHtml(title)}</title>` : ""}
     <rect class="erd-node-table" width="${positioned.width}" height="${positioned.height}" />
-    <rect class="erd-node-header" width="${positioned.width}" height="${NODE_HEADER_HEIGHT}" />
+    <rect class="erd-node-header" width="${positioned.width}" height="${headerHeight}" />
     ${renderTableIcon(30, 10)}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
-    ${renderTags(positioned.metadata)}
-    ${renderColumns(columns, positioned.columnMetadata, positioned.width)}
+    ${renderTags(tagLines)}
+    ${renderColumns(columns, positioned.columnMetadata, positioned.width, columnStartY)}
   </g>`;
 }
 
-function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadataOverlay[], nodeWidth: number): string {
+function renderColumns(
+  columns: ColumnMetadata[],
+  columnMetadata: ColumnMetadataOverlay[],
+  nodeWidth: number,
+  columnStartY = NODE_COLUMN_START_Y,
+): string {
   if (columns.length === 0) {
-    return `<text class="columns column-type" x="22" y="${NODE_COLUMN_START_Y}">No indexed columns</text>`;
+    return `<text class="columns column-type" x="22" y="${columnStartY}">No indexed columns</text>`;
   }
 
   const metadataByColumnId = new Map(columnMetadata.map((metadata) => [metadata.columnId, metadata]));
   const visibleColumns = columns.slice(0, MAX_COLUMNS_PER_NODE);
   const rows = visibleColumns
     .map((column, index) => {
-      const y = NODE_COLUMN_START_Y + index * NODE_COLUMN_ROW_HEIGHT;
+      const y = columnStartY + index * NODE_COLUMN_ROW_HEIGHT;
       const metadata = metadataByColumnId.get(column.id);
       const badges = formatColumnBadges(metadata);
       const comment = metadata?.comment ?? column.comment;
@@ -445,7 +455,7 @@ function renderColumns(columns: ColumnMetadata[], columnMetadata: ColumnMetadata
   }
 
   return `${rows}
-    <text class="columns column-type" x="44" y="${NODE_COLUMN_START_Y + MAX_COLUMNS_PER_NODE * NODE_COLUMN_ROW_HEIGHT}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
+    <text class="columns column-type" x="44" y="${columnStartY + MAX_COLUMNS_PER_NODE * NODE_COLUMN_ROW_HEIGHT}">+${columns.length - MAX_COLUMNS_PER_NODE} more</text>`;
 }
 
 function renderTableIcon(x: number, y: number): string {
@@ -493,16 +503,62 @@ function renderMetadata(metadata?: TableMetadataOverlay): string {
   return `<text class="metadata" x="14" y="119">${escapeHtml(truncate(metadata.comment, 30))}</text>`;
 }
 
-function renderTags(metadata?: TableMetadataOverlay): string {
-  if (!metadata?.tags?.length) {
+function renderTags(tagLines: CategoryTagChip[][]): string {
+  if (tagLines.length === 0) {
     return "";
   }
 
-  const chips = createCategoryTagChips("", metadata.tags);
-  const spans = chips.map((chip, index) => {
-    return `<tspan${index === 0 ? "" : ' dx="6"'} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
+  const spans = tagLines.flatMap((line, lineIndex) => {
+    return line.map((chip, chipIndex) => {
+      const position = lineIndex === 0 && chipIndex === 0
+        ? ""
+        : chipIndex === 0
+          ? ` x="56" dy="${TAG_LINE_HEIGHT}"`
+          : ' dx="6"';
+      return `<tspan${position} fill="${escapeHtml(chip.textColor)}" font-weight="650">${escapeHtml(truncate(chip.label, 14))}</tspan>`;
+    });
   }).join("");
   return `<text class="tags" x="56" y="42">${spans}</text>`;
+}
+
+function tableTagLines(metadata?: TableMetadataOverlay): CategoryTagChip[][] {
+  if (!metadata?.tags?.length) {
+    return [];
+  }
+
+  return wrapTagChips(createCategoryTagChips("", metadata.tags));
+}
+
+function wrapTagChips(chips: CategoryTagChip[]): CategoryTagChip[][] {
+  const lines: CategoryTagChip[][] = [];
+  let currentLine: CategoryTagChip[] = [];
+  let currentLength = 0;
+
+  for (const chip of chips) {
+    const labelLength = truncate(chip.label, 14).length;
+    const nextLength = currentLength + (currentLine.length > 0 ? 1 : 0) + labelLength;
+    if (currentLine.length > 0 && nextLength > TAG_MAX_LINE_CHARS) {
+      lines.push(currentLine);
+      currentLine = [];
+      currentLength = 0;
+    }
+    currentLine.push(chip);
+    currentLength += (currentLine.length > 1 ? 1 : 0) + labelLength;
+  }
+
+  if (currentLine.length > 0) {
+    lines.push(currentLine);
+  }
+
+  return lines;
+}
+
+function nodeHeaderHeight(tagLineCount: number): number {
+  return NODE_HEADER_HEIGHT + Math.max(0, tagLineCount - 1) * TAG_LINE_HEIGHT;
+}
+
+function columnStartYForTagLines(tagLineCount: number): number {
+  return NODE_COLUMN_START_Y + Math.max(0, tagLineCount - 1) * TAG_LINE_HEIGHT;
 }
 
 function formatKindAndUsage(kind: TableMetadata["kind"], usageStatus?: TableUsageStatus): string {

@@ -164,6 +164,56 @@ describe("renderErdWebviewHtml", () => {
     expect(html).not.toContain("<script>alert(1)</script>");
   });
 
+  it("wraps long table tag lists onto multiple lines before columns", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        {
+          id: "table:orders",
+          schemaId: "schema:public",
+          name: "orders",
+          kind: "table",
+          searchText: "orders",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, {
+      depth: 1,
+      overlay: {
+        profileId: "profile-1",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: [
+          {
+            tableId: "table:orders",
+            tags: ["기능:공통", "기능:내콘텐츠", "기능:스코어", "기능:앱", "기능:예약", "기능:운영관리"],
+            updatedAt: "2026-06-21T00:00:00.000Z",
+          },
+        ],
+        columnMetadata: [],
+        virtualForeignKeys: [],
+      },
+      columnsByTableId: {
+        "table:orders": [
+          {
+            id: "column:orders.id",
+            tableId: "table:orders",
+            name: "id",
+            ordinal: 1,
+            dataType: "integer",
+            nullable: false,
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('<tspan x="56" dy="14"');
+    expect(html).toContain('<text class="columns" x="44" y="90">');
+  });
+
   it("uses an explicit display title for tag and schema ERDs", () => {
     const graph: ErdGraph = {
       centerTableId: "table:APP_USER.WEB_BOARD",

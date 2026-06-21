@@ -1,5 +1,6 @@
 import { ColumnMetadata, ErdGraph, ForeignKeyMetadata, TableMetadata } from "../domain/types";
 import { ColumnMetadataOverlay, SemanticOverlay, SemanticRelation, TableMetadataOverlay, TableNote } from "../domain/semanticOverlay";
+import { createCategoryTagChips } from "./semanticTagPresentation";
 
 interface Point {
   x: number;
@@ -64,6 +65,8 @@ const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
 const NODE_VERTICAL_PADDING = 14;
 const MAX_COLUMNS_PER_NODE = 26;
+const TAG_LINE_HEIGHT = 14;
+const TAG_MAX_LINE_CHARS = 32;
 const GRID_GAP_X = 72;
 const GRID_GAP_Y = 56;
 const CANVAS_PADDING = 48;
@@ -183,7 +186,10 @@ function layoutTables(
   const tableRows = groupTablesByConnectivity(graph, centerTable);
   const orderedTables = tableRows.flat();
   const dimensionsByTableId = new Map(
-    orderedTables.map((table) => [table.id, nodeDimensions((columnsByTableId[table.id] ?? []).length)]),
+    orderedTables.map((table) => [
+      table.id,
+      nodeDimensions((columnsByTableId[table.id] ?? []).length, tagLineCount(metadataByTableId.get(table.id))),
+    ]),
   );
   const rowHeights = tableRows.map((row) =>
     Math.max(...row.map((table) => dimensionsByTableId.get(table.id)?.height ?? NODE_MIN_HEIGHT)),
@@ -230,15 +236,57 @@ function layoutTables(
   };
 }
 
-function nodeDimensions(columnCount: number): { width: number; height: number } {
+function nodeDimensions(columnCount: number, tagLines = 0): { width: number; height: number } {
   const visibleColumnCount = Math.min(Math.max(columnCount, 1), MAX_COLUMNS_PER_NODE);
+  const columnStartY = columnStartYForTagLines(tagLines);
   return {
     width: NODE_WIDTH,
     height: Math.max(
       NODE_MIN_HEIGHT,
-      NODE_COLUMN_START_Y + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + NODE_VERTICAL_PADDING,
+      columnStartY + visibleColumnCount * NODE_COLUMN_ROW_HEIGHT + NODE_VERTICAL_PADDING,
     ),
   };
+}
+
+function columnStartYForTagLines(tagLines: number): number {
+  return NODE_COLUMN_START_Y + Math.max(0, tagLines - 1) * TAG_LINE_HEIGHT;
+}
+
+function tagLineCount(metadata?: TableMetadataOverlay): number {
+  if (!metadata?.tags?.length) {
+    return 0;
+  }
+
+  return wrapTagLabels(metadata.tags).length;
+}
+
+function wrapTagLabels(tags: string[]): string[][] {
+  const chips = createCategoryTagChips("", tags);
+  const lines: string[][] = [];
+  let currentLine: string[] = [];
+  let currentLength = 0;
+
+  for (const chip of chips) {
+    const label = truncate(chip.label, 14);
+    const nextLength = currentLength + (currentLine.length > 0 ? 1 : 0) + label.length;
+    if (currentLine.length > 0 && nextLength > TAG_MAX_LINE_CHARS) {
+      lines.push(currentLine);
+      currentLine = [];
+      currentLength = 0;
+    }
+    currentLine.push(label);
+    currentLength += (currentLine.length > 1 ? 1 : 0) + label.length;
+  }
+
+  if (currentLine.length > 0) {
+    lines.push(currentLine);
+  }
+
+  return lines;
+}
+
+function truncate(value: string, length: number): string {
+  return value.length <= length ? value : `${value.slice(0, length - 1)}...`;
 }
 
 function tableMetadataToNote(metadata?: TableMetadataOverlay): TableNote | undefined {
