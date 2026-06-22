@@ -56,6 +56,17 @@ describe("createTableDetailsPresentationModel", () => {
       columns,
       primaryKeys,
       foreignKeys,
+      erd: {
+        graph: {
+          centerTableId: "table:orders",
+          nodes: [
+            table!,
+            sampleMetadata.tables.find((candidate) => candidate.id === "table:customers")!,
+          ],
+          edges: sampleMetadata.foreignKeys.filter((key) => key.id === "fk:orders.customer_id"),
+        },
+        depth: 1,
+      },
       indexes: [
         {
           id: "idx:orders.customer_id",
@@ -109,6 +120,8 @@ describe("createTableDetailsPresentationModel", () => {
     });
 
     expect(model.title).toBe("orders");
+    expect(model.erd?.graph.centerTableId).toBe("table:orders");
+    expect(model.erd?.depth).toBe(1);
     expect(model.identity).toEqual([
       { label: "Schema", value: "public" },
       { label: "Table ID", value: "table:orders" },

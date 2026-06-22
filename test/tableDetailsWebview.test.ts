@@ -142,9 +142,46 @@ describe("renderTableDetailsWebviewHtml", () => {
         available: false,
         message: "Statistics are loaded on demand in a future adapter-backed checkpoint.",
       },
-    };
+    erd: {
+      graph: {
+        centerTableId: "table:orders",
+        nodes: [
+          {
+            id: "table:orders",
+            schemaId: "schema:public",
+            name: "orders",
+            kind: "table",
+            searchText: "orders",
+          },
+          {
+            id: "table:customers",
+            schemaId: "schema:public",
+            name: "customers",
+            kind: "table",
+            searchText: "customers",
+          },
+        ],
+        edges: [
+          {
+            id: "fk:orders.customer_id",
+            name: "orders_customer_id_fkey",
+            sourceTableId: "table:orders",
+            sourceColumnIds: ["column:orders.customer_id"],
+            targetTableId: "table:customers",
+            targetColumnIds: ["column:customers.id"],
+          },
+        ],
+      },
+      depth: 1,
+    },
+  };
 
-    const html = renderTableDetailsWebviewHtml(model, "vscode-resource:");
+  const html = renderTableDetailsWebviewHtml(model, "vscode-resource:", {
+    tableDataScriptUri: "vscode-resource:/dist-webview/table-data/table-data.js",
+    tableDataStyleUri: "vscode-resource:/dist-webview/table-data/table-data.css",
+    erdScriptUri: "vscode-resource:/dist-webview/erd/erd.js",
+    erdStyleUri: "vscode-resource:/dist-webview/erd/erd.css",
+  });
 
     expect(html).toContain("<title>GPTDBA Table: orders</title>");
     expect(html).toContain('class="table-details-header"');
@@ -226,6 +263,11 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="history-tab" aria-controls="history-panel" aria-selected="false">History</button>');
     expect(html).toContain('id="data-panel"');
     expect(html).toContain('id="erd-panel"');
+    expect(html).toContain('<div id="erd-root"');
+    expect(html).toContain("window.__GPTDBA_ERD_MODEL__");
+    expect(html).toContain('"centerTableId":"table:orders"');
+    expect(html).toContain('type="module" src="vscode-resource:/dist-webview/erd/erd.js"');
+    expect(html).toContain('href="vscode-resource:/dist-webview/erd/erd.css"');
     expect(html).toContain('id="history-panel"');
     expect(html).toContain('class="property-tabs"');
     expect(html).toContain('aria-label="속성 탭"');
@@ -261,8 +303,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="table-data-body"');
     expect(html).toContain('id="table-data-grid-root"');
     expect(html).toContain("window.__GPTDBA_TABLE_DATA_METADATA__");
-    expect(html).toContain('type="module" src="table-data.js"');
-    expect(html).toContain('href="table-data.css"');
+    expect(html).toContain('type="module" src="vscode-resource:/dist-webview/table-data/table-data.js"');
+    expect(html).toContain('href="vscode-resource:/dist-webview/table-data/table-data.css"');
     expect(html).toContain("dataColumnComments");
     expect(html).toContain('class="data-column-name"');
     expect(html).toContain('class="data-column-comment"');

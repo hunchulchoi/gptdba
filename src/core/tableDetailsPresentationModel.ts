@@ -1,5 +1,6 @@
 import {
   ColumnMetadata,
+  ErdGraph,
   ForeignKeyMetadata,
   IndexMetadata,
   PrimaryKeyMetadata,
@@ -7,6 +8,7 @@ import {
   TableMetadata,
 } from "../domain/types";
 import { SemanticOverlay, TableUsageStatus, VirtualForeignKey } from "../domain/semanticOverlay";
+import { ErdKeyColumnsForTable } from "./erdPresentationModel";
 import {
   CategoryTagChip,
   CategoryTagOption,
@@ -22,6 +24,7 @@ export interface TableDetailsPresentationInput {
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
+  erd?: TableDetailsErdModel;
   tablesById: Map<string, TableMetadata>;
   columnsById: Map<string, ColumnMetadata>;
   overlay: SemanticOverlay;
@@ -57,6 +60,15 @@ export interface TableDetailsPresentationModel {
   relationships: Array<{ name: string; direction: "outgoing" | "incoming"; summary: string }>;
   indexes: Array<{ name: string; unique: boolean; columnsText: string }>;
   statistics: { available: false; message: string };
+  erd?: TableDetailsErdModel;
+}
+
+export interface TableDetailsErdModel {
+  graph: ErdGraph;
+  depth: 1 | 2;
+  columnsByTableId?: Record<string, ColumnMetadata[]>;
+  keyColumnsByTableId?: Record<string, ErdKeyColumnsForTable>;
+  overlay?: SemanticOverlay;
 }
 
 export function createTableDetailsPresentationModel(
@@ -141,6 +153,7 @@ export function createTableDetailsPresentationModel(
       available: false,
       message: "Statistics are loaded on demand in a future adapter-backed checkpoint.",
     },
+    erd: input.erd,
   };
 }
 

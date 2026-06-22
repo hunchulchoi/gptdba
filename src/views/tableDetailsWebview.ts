@@ -1,4 +1,5 @@
 import { TableDetailsPresentationModel } from "../core/tableDetailsPresentationModel";
+import { createErdPresentationModel } from "../core/erdPresentationModel";
 import hljs from "highlight.js/lib/core";
 import sql from "highlight.js/lib/languages/sql";
 
@@ -15,15 +16,18 @@ export function renderTableDetailsWebviewHtml(
 ): string {
   const tableDataScriptUri = assets?.tableDataScriptUri ?? "table-data.js";
   const tableDataStyleUri = assets?.tableDataStyleUri ?? "table-data.css";
+  const erdScriptUri = assets?.erdScriptUri ?? "erd.js";
+  const erdStyleUri = assets?.erdStyleUri ?? "erd.css";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src ${cspSource} 'unsafe-inline';">
-  <title>GPTDBA Table: ${escapeHtml(model.title)}</title>
-  <link rel="stylesheet" href="${escapeHtml(tableDataStyleUri)}">
-  <style>
+<title>GPTDBA Table: ${escapeHtml(model.title)}</title>
+<link rel="stylesheet" href="${escapeHtml(tableDataStyleUri)}">
+${model.erd ? `<link rel="stylesheet" href="${escapeHtml(erdStyleUri)}">` : ""}
+<style>
     :root {
       color-scheme: light dark;
       --surface: var(--vscode-editor-background);
@@ -508,10 +512,20 @@ export function renderTableDetailsWebviewHtml(
       margin-bottom: 0;
     }
 
-    .data-table-wrap {
-      min-height: 120px;
-      border: 1px solid var(--border);
-    }
+.data-table-wrap {
+  min-height: 120px;
+  border: 1px solid var(--border);
+}
+
+.embedded-erd {
+  min-height: 560px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.embedded-erd #root {
+  min-height: 560px;
+}
 
     .data-table td,
     .data-table th {
@@ -735,7 +749,7 @@ export function renderTableDetailsWebviewHtml(
       <div class="data-table-wrap" id="table-data-body"><div id="table-data-grid-root"></div></div>
     </section>
     <section class="tab-panel" id="erd-panel" role="tabpanel" aria-labelledby="erd-tab" hidden>
-      <div class="placeholder-panel">ERD 미리보기는 아직 제공되지 않습니다.</div>
+      ${renderEmbeddedErd(model)}
     </section>
     <section class="tab-panel" id="history-panel" role="tabpanel" aria-labelledby="history-tab" hidden>
       <div class="placeholder-panel">변경 이력은 아직 제공되지 않습니다.</div>
@@ -743,6 +757,7 @@ export function renderTableDetailsWebviewHtml(
   </main>
   <script>
     const vscode = acquireVsCodeApi();
+    window.acquireVsCodeApi = () => vscode;
     const detailsForm = document.getElementById("table-details-form");
     const saveButton = document.getElementById("save-changes");
     const knownCategoryTags = new Set(${JSON.stringify(model.tableMetadata.tagOptions.map((option) => option.label))});
@@ -898,7 +913,7 @@ export function renderTableDetailsWebviewHtml(
           document.getElementById(panelId).hidden = !selected;
         }
       });
-      if (tabId === "data-tab") {
+      if (tabId === "data-tab" || tabId === "erd-tab") {
         requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
       }
       if (tabId === "data-tab" && !tableDataLoaded) {
@@ -1062,6 +1077,7 @@ export function renderTableDetailsWebviewHtml(
     document.getElementById("load-table-data").addEventListener("click", loadTableData);
   </script>
   <script type="module" src="${escapeHtml(tableDataScriptUri)}"></script>
+  ${model.erd ? `<script type="module" src="${escapeHtml(erdScriptUri)}"></script>` : ""}
 </body>
 </html>`;
 }
@@ -1069,6 +1085,34 @@ export function renderTableDetailsWebviewHtml(
 export interface TableDetailsWebviewAssets {
   tableDataScriptUri: string;
   tableDataStyleUri: string;
+  erdScriptUri?: string;
+  erdStyleUri?: string;
+}
+
+function renderEmbeddedErd(model: TableDetailsPresentationModel): string {
+  if (!model.erd) {
+    return `<div class="placeholder-panel">ERD 미리보기는 아직 제공되지 않습니다.</div>`;
+  }
+
+  const erdModel = createErdPresentationModel(model.erd.graph, {
+    depth: model.erd.depth,
+    columnsByTableId: model.erd.columnsByTableId,
+    keyColumnsByTableId: model.erd.keyColumnsByTableId,
+    overlay: model.erd.overlay,
+  });
+  const viewState = {
+    title: `ERD Around ${erdModel.centerTableName}`,
+    depth: erdModel.depth,
+    tableCountText: erdModel.tableCountText,
+    relationshipCountText: erdModel.relationshipCountText,
+    toolbarMode: "default",
+  };
+
+  return `<div id="erd-root" class="embedded-erd"><div id="root"></div></div>
+  <script>
+    window.__GPTDBA_ERD_MODEL__ = ${escapeScriptJson(erdModel)};
+    window.__GPTDBA_ERD_VIEW__ = ${escapeScriptJson(viewState)};
+  </script>`;
 }
 
 function renderPropertyTab(
@@ -1288,6 +1332,10 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function escapeScriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
 function formatMemo(comment: string, note: string): string {

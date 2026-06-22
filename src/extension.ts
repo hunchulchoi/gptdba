@@ -254,7 +254,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
-        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, item.profileId, item.tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdService, item.profileId, item.tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -337,7 +337,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, activeProfile.id, tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdService, activeProfile.id, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -993,6 +993,7 @@ async function openTableDetailsWebview(
   profilesTreeProvider: DatabaseProfilesTreeDataProvider,
   profiles: DatabaseProfileManager,
   adapters: DbAdapterRegistry,
+  erdService: ErdService,
   profileId: string,
   tableId: string,
 ): Promise<void> {
@@ -1013,10 +1014,11 @@ async function openTableDetailsWebview(
   );
   let hasUnsavedChanges = false;
   let pendingSavePayload: TableDetailsSavePayload | undefined;
+  let currentErdDepth: 1 | 2 = 1;
 
   const render = async () => {
     panel.webview.html = renderTableDetailsWebviewHtml(
-      await createTableDetailsModel(store, overlayStore, profileId, tableId),
+      await createTableDetailsModel(store, overlayStore, erdService, profileId, tableId, currentErdDepth),
       panel.webview.cspSource,
       tableDetailsWebviewAssets(vscodeApi, panel.webview, extensionUri),
     );
@@ -1067,6 +1069,52 @@ async function openTableDetailsWebview(
       } catch (error) {
         await panel.webview.postMessage({ type: "tableDdlResult", error: messageFromError(error) });
       }
+      return;
+    }
+    if (message.type === "saveErdNodePosition") {
+      return;
+    }
+    if (message.type === "changeDepth") {
+      if (hasUnsavedChanges) {
+        await vscodeApi.window.showWarningMessage("Save or discard table detail changes before changing ERD depth.");
+        return;
+      }
+      currentErdDepth = normalizeErdDepth(message.depth);
+      await render();
+      return;
+    }
+    if (message.type === "editTableMetadata" && message.tableId) {
+      const metadata = await promptForTableMetadata(vscodeApi, message.tableId);
+      if (!metadata) {
+        return;
+      }
+      const targetTable = await store.getTable(message.tableId);
+      await overlayStore.saveSchemaObjectMetadata(profileId, message.tableId, targetTable?.kind ?? "table", metadata);
+      profilesTreeProvider.refresh();
+      await render();
+      return;
+    }
+    if (message.type === "addTableNote" && message.tableId) {
+      const note = await vscodeApi.window.showInputBox({
+        prompt: `Note for ${message.tableId}`,
+        placeHolder: "Business meaning, caveat, owner, or usage hint",
+      });
+      if (!note) {
+        return;
+      }
+      await overlayStore.saveTableNote(profileId, message.tableId, note);
+      profilesTreeProvider.refresh();
+      await render();
+      return;
+    }
+    if (message.type === "addSemanticRelation" && message.tableId) {
+      const relation = await promptForSemanticRelation(vscodeApi, message.tableId);
+      if (!relation) {
+        return;
+      }
+      await overlayStore.addSemanticRelation(profileId, relation);
+      profilesTreeProvider.refresh();
+      await render();
     }
   });
   panel.onDidDispose(() => {
@@ -1177,6 +1225,8 @@ function tableDetailsWebviewAssets(vscodeApi: typeof vscode, webview: vscode.Web
   return {
     tableDataScriptUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "table-data", "table-data.js")).toString(),
     tableDataStyleUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "table-data", "table-data.css")).toString(),
+    erdScriptUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "erd", "erd.js")).toString(),
+    erdStyleUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "erd", "erd.css")).toString(),
   };
 }
 
@@ -1216,8 +1266,10 @@ async function saveTableDetailsMetadata(
 async function createTableDetailsModel(
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
+  erdService: ErdService,
   profileId: string,
   tableId: string,
+  erdDepth: 1 | 2 = 1,
 ) {
   const table = await store.getTable(tableId);
   if (!table) {
@@ -1254,6 +1306,12 @@ async function createTableDetailsModel(
     relatedTableIds.add(foreignKey.targetTableId);
   }
   const relatedColumnsByTableId = await store.getColumnsForTables([...relatedTableIds]);
+  const erdGraph = await erdService.aroundTable(tableId, erdDepth);
+  const erdTableIds = erdGraph.nodes.map((node) => node.id);
+  const [erdColumnsByTableId, erdKeyColumnsByTableId] = await Promise.all([
+    store.getColumnsForTables(erdTableIds),
+    store.getKeyColumnsForTables(erdTableIds),
+  ]);
   const columns = columnsByTableId[tableId] ?? [];
   const allColumns = [
     ...columns,
@@ -1269,6 +1327,13 @@ async function createTableDetailsModel(
     primaryKeys: primaryKeysByTableId[tableId] ?? [],
     foreignKeys: foreignKeysByTableId[tableId] ?? [],
     indexes: indexesByTableId[tableId] ?? [],
+    erd: {
+      graph: erdGraph,
+      depth: erdDepth,
+      columnsByTableId: erdColumnsByTableId,
+      keyColumnsByTableId: erdKeyColumnsByTableId,
+      overlay,
+    },
     tablesById: new Map(tables.map((candidate) => [candidate.id, candidate])),
     columnsById: new Map(allColumns.map((column) => [column.id, column])),
     overlay,
@@ -1280,6 +1345,8 @@ type TableDetailsWebviewMessage = {
   dirty?: unknown;
   payload?: unknown;
   favorite?: unknown;
+  tableId?: string;
+  depth?: unknown;
 } & TableDetailsSavePayload;
 
 type TableDetailsSavePayload = {
