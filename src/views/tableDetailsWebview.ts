@@ -443,6 +443,18 @@ export function renderTableDetailsWebviewHtml(
       padding: 14px;
     }
 
+    .ddl-source {
+      min-height: 140px;
+      max-height: 420px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      background: var(--field);
+      padding: 12px;
+      white-space: pre;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+    }
+
     .data-toolbar {
       display: flex;
       align-items: flex-start;
@@ -652,7 +664,8 @@ export function renderTableDetailsWebviewHtml(
             ${renderPropertyTab("property-checks", "체크", "CK", "#f44747")}
           </div>
           <div class="property-panel" id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab">
-            <div class="placeholder-panel">DDL 미리보기는 아직 제공되지 않습니다.</div>
+            <p class="muted" id="table-ddl-status">Loading DDL...</p>
+            <pre class="ddl-source" id="table-ddl-source"></pre>
           </div>
           <div class="property-panel" id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab" hidden>
             ${renderColumns(model)}
@@ -707,6 +720,7 @@ export function renderTableDetailsWebviewHtml(
       types: ${JSON.stringify(dataColumnTypeEntries(model))}
     };
     let tableDataLoaded = false;
+    let tableDdlLoaded = false;
 
     function escapeHtml(value) {
       return String(value)
@@ -868,6 +882,15 @@ export function renderTableDetailsWebviewHtml(
           document.getElementById(panelId).hidden = !selected;
         }
       });
+      if (tabId === "property-ddl-tab" && !tableDdlLoaded) {
+        loadTableDdl();
+      }
+    }
+
+    function loadTableDdl() {
+      tableDdlLoaded = true;
+      document.getElementById("table-ddl-status").textContent = "Loading DDL...";
+      vscode.postMessage({ type: "loadTableDdl" });
     }
 
     function loadTableData() {
@@ -971,7 +994,21 @@ export function renderTableDetailsWebviewHtml(
 
     window.addEventListener("message", (event) => {
       const message = event.data;
-      if (!message || message.type !== "tableDataResult") {
+      if (!message) {
+        return;
+      }
+      if (message.type === "tableDdlResult") {
+        if (message.error) {
+          tableDdlLoaded = false;
+          document.getElementById("table-ddl-status").textContent = message.error;
+          document.getElementById("table-ddl-source").textContent = "";
+          return;
+        }
+        document.getElementById("table-ddl-status").textContent = "DDL loaded.";
+        document.getElementById("table-ddl-source").textContent = message.source || "";
+        return;
+      }
+      if (message.type !== "tableDataResult") {
         return;
       }
       if (message.error) {
@@ -990,6 +1027,7 @@ export function renderTableDetailsWebviewHtml(
       button.addEventListener("click", () => selectPropertyTab(button.id));
     });
     document.getElementById("load-table-data").addEventListener("click", loadTableData);
+    loadTableDdl();
   </script>
   <script type="module" src="${escapeHtml(tableDataScriptUri)}"></script>
 </body>

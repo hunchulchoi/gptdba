@@ -7,6 +7,7 @@ import {
   createCommandHandlers,
   ensureMetadataIndexed,
   indexActiveDatabaseWithProgress,
+  loadTableDdlSource,
   loadTableDataPreview,
   loadTreeFilterState,
   persistTreeFilterState,
@@ -156,6 +157,66 @@ describe("createCommandHandlers", () => {
             schemaName: "public",
             tableName: "orders",
             limit: 100,
+          },
+        },
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("loads table DDL source through the active adapter", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-table-ddl-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
+      const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+      const profile = await profiles.addProfile({
+        name: "Primary",
+        adapterId: "oracle",
+        host: "localhost",
+        port: 1521,
+        database: "XEPDB1",
+        username: "app",
+        password: "secret",
+      });
+      const calls: unknown[] = [];
+
+      const source = await loadTableDdlSource(
+        profiles,
+        store,
+        {
+          get(adapterId: string) {
+            return adapterId === "oracle"
+              ? {
+                  id: "oracle",
+                  displayName: "Oracle",
+                  async testConnection() {
+                    return { ok: true, message: "ok" };
+                  },
+                  async introspect() {
+                    throw new Error("not used");
+                  },
+                  async getObjectSource(_profile: unknown, password: string, request: unknown) {
+                    calls.push({ password, request });
+                    return "CREATE TABLE orders (id NUMBER);";
+                  },
+                }
+              : undefined;
+          },
+        },
+        profile.id,
+        "table:orders",
+      );
+
+      expect(source).toBe("CREATE TABLE orders (id NUMBER);");
+      expect(calls).toEqual([
+        {
+          password: "secret",
+          request: {
+            schemaName: "public",
+            objectName: "orders",
+            objectKind: "table",
           },
         },
       ]);

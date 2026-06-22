@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
+import { DbAdapter, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface PostgresMetadataRow {
   table_schema: string;
@@ -57,6 +57,43 @@ export interface PostgresSchemaObjectRow {
 interface PostgresVersionRow {
   version: string;
 }
+
+export const POSTGRES_OBJECT_SOURCE_SQL = `
+with relation_object as (
+  select c.oid, c.relkind
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = $1 and c.relname = $2
+),
+routine_object as (
+  select p.oid
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = $1 and p.proname = $2
+  order by p.oid
+  limit 1
+),
+table_columns as (
+  select string_agg(
+    format('  %I %s%s', column_name, data_type, case when is_nullable = 'NO' then ' NOT NULL' else '' end),
+    ',\n' order by ordinal_position
+  ) as columns_sql
+  from information_schema.columns
+  where table_schema = $1 and table_name = $2
+)
+select coalesce(
+  case
+    when $3 in ('function', 'procedure') and routine_object.oid is not null then pg_get_functiondef(routine_object.oid)
+    when relation_object.relkind in ('v', 'm') then format('CREATE VIEW %I.%I AS\n%s;', $1, $2, pg_get_viewdef(relation_object.oid, true))
+    when relation_object.relkind in ('r', 'p', 'f') then format('CREATE TABLE %I.%I (\n%s\n);', $1, $2, coalesce(table_columns.columns_sql, ''))
+    when relation_object.relkind = 'S' then format('CREATE SEQUENCE %I.%I;', $1, $2)
+  end,
+  case when to_regclass(format('%I.%I', $1, $2)) is null then null end
+) as source
+from relation_object
+full join routine_object on false
+cross join table_columns
+`;
 
 export class PostgresAdapter implements DbAdapter {
   readonly id = "postgres";
@@ -249,6 +286,21 @@ export class PostgresAdapter implements DbAdapter {
         limit,
         truncated: result.rows.length > limit,
       };
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+
+  async getObjectSource(profile: ConnectionProfile, password: string, request: DbObjectSourceRequest): Promise<string> {
+    const client = createClient(profile, password);
+    try {
+      await client.connect();
+      const result = await client.query<{ source?: string | null }>(POSTGRES_OBJECT_SOURCE_SQL, [
+        request.schemaName,
+        request.objectName,
+        request.objectKind,
+      ]);
+      return result.rows[0]?.source ?? "";
     } finally {
       await client.end().catch(() => undefined);
     }

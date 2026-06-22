@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
+import { POSTGRES_OBJECT_SOURCE_SQL, normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
 
 describe("normalizePostgresMetadataRows", () => {
+  it("loads PostgreSQL object DDL through pg_get object definition functions", () => {
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("pg_get_viewdef");
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("pg_get_functiondef");
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("to_regclass");
+  });
+
   it("uses the existing public schema ID convention", () => {
     const metadata = normalizePostgresMetadataRows(
       "shop",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORACLE_SCHEMA_OBJECT_SQL, normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
+import { ORACLE_OBJECT_SOURCE_SQL, ORACLE_SCHEMA_OBJECT_SQL, normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
 
 describe("normalizeOracleMetadataRows", () => {
   it("collects Oracle triggers from all_triggers", () => {
@@ -7,6 +7,13 @@ describe("normalizeOracleMetadataRows", () => {
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("trigger_name as object_name");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("'TRIGGER' as object_type");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("status as object_status");
+  });
+
+  it("loads Oracle object DDL through DBMS_METADATA", () => {
+    expect(ORACLE_OBJECT_SOURCE_SQL).toContain("DBMS_METADATA.GET_DDL");
+    expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectType");
+    expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectName");
+    expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":schemaName");
   });
 
   it("normalizes Oracle tables, row counts, and columns", () => {

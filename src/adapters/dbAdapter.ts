@@ -1,4 +1,4 @@
-import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
+import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata, SchemaObjectKind } from "../domain/types";
 
 export interface TableDataPreviewRequest {
   schemaName: string;
@@ -13,6 +13,12 @@ export interface TableDataPreview {
   truncated: boolean;
 }
 
+export interface DbObjectSourceRequest {
+  schemaName: string;
+  objectName: string;
+  objectKind: SchemaObjectKind;
+}
+
 export interface DbAdapter {
   id: string;
   displayName: string;
@@ -23,4 +29,5 @@ export interface DbAdapter {
     password: string,
     request: TableDataPreviewRequest,
   ): Promise<TableDataPreview>;
+  getObjectSource?(profile: ConnectionProfile, password: string, request: DbObjectSourceRequest): Promise<string>;
 }

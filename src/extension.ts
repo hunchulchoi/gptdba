@@ -1058,6 +1058,15 @@ async function openTableDetailsWebview(
       } catch (error) {
         await panel.webview.postMessage({ type: "tableDataResult", error: messageFromError(error) });
       }
+      return;
+    }
+    if (message.type === "loadTableDdl") {
+      try {
+        const source = await loadTableDdlSource(profiles, store, adapters, profileId, tableId);
+        await panel.webview.postMessage({ type: "tableDdlResult", source });
+      } catch (error) {
+        await panel.webview.postMessage({ type: "tableDdlResult", error: messageFromError(error) });
+      }
     }
   });
   panel.onDidDispose(() => {
@@ -1124,6 +1133,43 @@ export async function loadTableDataPreview(
     schemaName: schema.name,
     tableName: table.name,
     limit,
+  });
+}
+
+export async function loadTableDdlSource(
+  profiles: DatabaseProfileManager,
+  store: MetadataStore,
+  adapters: DbAdapterRegistry,
+  profileId: string,
+  tableId: string,
+): Promise<string> {
+  const [profile, table, schemas] = await Promise.all([
+    profiles.listProfiles().then((profileList) => profileList.find((candidate) => candidate.id === profileId)),
+    store.getTable(tableId),
+    store.listSchemas(),
+  ]);
+  if (!profile) {
+    throw new Error("Database profile not found.");
+  }
+  if (!table) {
+    throw new Error(`Table metadata not found for ${tableId}.`);
+  }
+  const password = await profiles.getPassword(profileId);
+  if (!password) {
+    throw new Error(`No password is stored for ${profile.name}.`);
+  }
+  const adapter = adapters.get(profile.adapterId);
+  if (!adapter?.getObjectSource) {
+    throw new Error(`DDL source is not supported for ${profile.adapterId}.`);
+  }
+  const schema = schemas.find((candidate) => candidate.id === table.schemaId);
+  if (!schema) {
+    throw new Error(`Schema metadata not found for ${table.schemaId}.`);
+  }
+  return adapter.getObjectSource(toConnectionProfile(profile), password, {
+    schemaName: schema.name,
+    objectName: table.name,
+    objectKind: table.kind,
   });
 }
 

@@ -1,5 +1,5 @@
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
+import { DbAdapter, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface OracleMetadataRow {
   owner: string;
@@ -41,6 +41,11 @@ left join all_objects trigger_objects
  and trigger_objects.object_type = 'TRIGGER'
 where triggers.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
 order by owner, object_type, object_name
+`;
+
+export const ORACLE_OBJECT_SOURCE_SQL = `
+select DBMS_METADATA.GET_DDL(:objectType, :objectName, :schemaName) as source
+from dual
 `;
 
 export interface OracleForeignKeyRow {
@@ -282,6 +287,27 @@ export class OracleAdapter implements DbAdapter {
         limit,
         truncated: (result.rows ?? []).length > limit,
       };
+    } finally {
+      await connection.close().catch(() => undefined);
+    }
+  }
+
+  async getObjectSource(profile: ConnectionProfile, password: string, request: DbObjectSourceRequest): Promise<string> {
+    const driver = loadOracleDriver();
+    const connection = await driver.getConnection(createConnectionConfig(profile, password));
+    try {
+      const result = await connection.execute<Record<string, unknown>>(
+        ORACLE_OBJECT_SOURCE_SQL,
+        {
+          objectType: oracleDdlObjectType(request.objectKind),
+          objectName: request.objectName,
+          schemaName: request.schemaName,
+        },
+        { outFormat: driver.OUT_FORMAT_OBJECT },
+      );
+      const row = result.rows?.[0] ?? {};
+      const source = row.SOURCE ?? row.source;
+      return source == null ? "" : String(source);
     } finally {
       await connection.close().catch(() => undefined);
     }
@@ -535,6 +561,25 @@ function normalizeOptionalInteger(value: number | string | null | undefined): nu
 
   const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function oracleDdlObjectType(kind: DbObjectSourceRequest["objectKind"]): string {
+  switch (kind) {
+    case "view":
+      return "VIEW";
+    case "procedure":
+      return "PROCEDURE";
+    case "function":
+      return "FUNCTION";
+    case "package":
+      return "PACKAGE";
+    case "trigger":
+      return "TRIGGER";
+    case "sequence":
+      return "SEQUENCE";
+    default:
+      return "TABLE";
+  }
 }
 
 function normalizePreviewLimit(value: number): number {
