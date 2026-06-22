@@ -239,6 +239,21 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       stroke-width: 1.5;
     }
 
+    .node-muted .erd-node-table {
+      fill: color-mix(in srgb, var(--node), var(--surface) 62%);
+      stroke: color-mix(in srgb, var(--border), var(--surface) 45%);
+    }
+
+    .node-muted .erd-node-header {
+      fill: color-mix(in srgb, var(--node), var(--surface) 72%);
+      stroke: color-mix(in srgb, var(--border), var(--surface) 45%);
+    }
+
+    .node-muted text,
+    .node-muted .erd-table-icon {
+      opacity: 0.58;
+    }
+
     .node text {
       fill: var(--text);
     }
@@ -696,7 +711,8 @@ function renderSemanticRelation(
 
 function renderNode(positioned: ErdPresentationNode): string {
   const { table, x, y, center, columns, keyColumns } = positioned;
-  const className = center ? "node center" : "node";
+  const muted = positioned.metadata?.usageStatus === "inactive";
+  const className = ["node", center ? "center" : undefined, muted ? "node-muted" : undefined].filter(Boolean).join(" ");
   const tableComment = positioned.metadata?.comment ?? table.comment;
   const tableSecurity = tableSecurityIndicators(positioned.metadata);
   const tagLines = tableTagLines(positioned.metadata);

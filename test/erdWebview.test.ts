@@ -147,6 +147,8 @@ describe("renderErdWebviewHtml", () => {
     expect(html).not.toContain(">PII encrypted<");
     expect(html).toContain("Order header used by finance ...");
     expect(html).toContain("미사용");
+    expect(html).toContain('class="node center node-muted"');
+    expect(html).toContain(".node-muted .erd-node-table");
     expect(html).toContain("erd-table-icon-inactive");
     expect(html).toContain("Inactive table");
     expect(html).toContain("Legacy order table");
