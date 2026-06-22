@@ -620,7 +620,9 @@ export function renderTableDetailsWebviewHtml(
       </header>
       <div class="tabs" role="tablist" aria-label="Table details tabs">
         <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">속성</button>
-        <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">Data</button>
+        <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">데이터</button>
+        <button class="tab-button" type="button" role="tab" id="erd-tab" aria-controls="erd-panel" aria-selected="false">ERD</button>
+        <button class="tab-button" type="button" role="tab" id="history-tab" aria-controls="history-panel" aria-selected="false">History</button>
       </div>
     </div>
     <section class="tab-panel" id="details-panel" role="tabpanel" aria-labelledby="details-tab">
@@ -685,6 +687,12 @@ export function renderTableDetailsWebviewHtml(
         </div>
       </div>
       <div class="data-table-wrap" id="table-data-body"><div id="table-data-grid-root"></div></div>
+    </section>
+    <section class="tab-panel" id="erd-panel" role="tabpanel" aria-labelledby="erd-tab" hidden>
+      <div class="placeholder-panel">ERD 미리보기는 아직 제공되지 않습니다.</div>
+    </section>
+    <section class="tab-panel" id="history-panel" role="tabpanel" aria-labelledby="history-tab" hidden>
+      <div class="placeholder-panel">변경 이력은 아직 제공되지 않습니다.</div>
     </section>
   </main>
   <script>
@@ -835,15 +843,18 @@ export function renderTableDetailsWebviewHtml(
     });
 
     function selectTab(tabId) {
-      const isData = tabId === "data-tab";
-      document.getElementById("details-tab").setAttribute("aria-selected", String(!isData));
-      document.getElementById("data-tab").setAttribute("aria-selected", String(isData));
-      document.getElementById("details-panel").hidden = isData;
-      document.getElementById("data-panel").hidden = !isData;
-      if (isData) {
+      document.querySelectorAll(".tab-button").forEach((button) => {
+        const selected = button.id === tabId;
+        button.setAttribute("aria-selected", String(selected));
+        const panelId = button.getAttribute("aria-controls");
+        if (panelId) {
+          document.getElementById(panelId).hidden = !selected;
+        }
+      });
+      if (tabId === "data-tab") {
         requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
       }
-      if (isData && !tableDataLoaded) {
+      if (tabId === "data-tab" && !tableDataLoaded) {
         loadTableData();
       }
     }
@@ -972,8 +983,9 @@ export function renderTableDetailsWebviewHtml(
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     });
 
-    document.getElementById("details-tab").addEventListener("click", () => selectTab("details-tab"));
-    document.getElementById("data-tab").addEventListener("click", () => selectTab("data-tab"));
+    document.querySelectorAll(".tab-button").forEach((button) => {
+      button.addEventListener("click", () => selectTab(button.id));
+    });
     document.querySelectorAll(".property-tab-button").forEach((button) => {
       button.addEventListener("click", () => selectPropertyTab(button.id));
     });

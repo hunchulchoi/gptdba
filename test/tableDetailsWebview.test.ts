@@ -221,7 +221,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="details-tab"');
     expect(html).toContain('id="details-tab" aria-controls="details-panel" aria-selected="true">속성</button>');
     expect(html).toContain('id="data-tab"');
+    expect(html).toContain('id="data-tab" aria-controls="data-panel" aria-selected="false">데이터</button>');
+    expect(html).toContain('id="erd-tab" aria-controls="erd-panel" aria-selected="false">ERD</button>');
+    expect(html).toContain('id="history-tab" aria-controls="history-panel" aria-selected="false">History</button>');
     expect(html).toContain('id="data-panel"');
+    expect(html).toContain('id="erd-panel"');
+    expect(html).toContain('id="history-panel"');
     expect(html).toContain('class="property-tabs"');
     expect(html).toContain('aria-label="속성 탭"');
     expect(html).toContain('id="property-ddl-tab"');
