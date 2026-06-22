@@ -1,5 +1,23 @@
 import { TableDetailsPresentationModel } from "../core/tableDetailsPresentationModel";
 
+const SQL_HIGHLIGHT_PATTERN =
+  /(--.*$|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\b\d+(?:\.\d+)?\b|\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\b)/gim;
+
+export function highlightSqlForWebview(source: string): string {
+  return escapeHtml(source || "").replace(SQL_HIGHLIGHT_PATTERN, (token) => {
+    if (token.startsWith("--") || token.startsWith("/*")) {
+      return `<span class="hljs-comment">${token}</span>`;
+    }
+    if (token.startsWith("'")) {
+      return `<span class="hljs-string">${token}</span>`;
+    }
+    if (/^\d/.test(token)) {
+      return `<span class="hljs-number">${token}</span>`;
+    }
+    return `<span class="hljs-keyword">${token}</span>`;
+  });
+}
+
 export function renderTableDetailsWebviewHtml(
   model: TableDetailsPresentationModel,
   cspSource: string,
@@ -456,20 +474,20 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .hljs-keyword {
-      color: var(--vscode-symbolIcon-keywordForeground, #569cd6);
+      color: #569cd6;
       font-weight: 650;
     }
 
     .hljs-string {
-      color: var(--vscode-symbolIcon-stringForeground, #ce9178);
+      color: #ce9178;
     }
 
     .hljs-number {
-      color: var(--vscode-symbolIcon-numberForeground, #b5cea8);
+      color: #b5cea8;
     }
 
     .hljs-comment {
-      color: var(--vscode-descriptionForeground);
+      color: #6a9955;
       font-style: italic;
     }
 
@@ -919,7 +937,7 @@ export function renderTableDetailsWebviewHtml(
 
     function highlightSql(source) {
       const escaped = escapeHtml(source || "");
-      const tokenPattern = /(--.*$|\\/\\*[\\s\\S]*?\\*\\/|'(?:''|[^'])*'|\\b\\d+(?:\\.\\d+)?\\b|\\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\\b)/gim;
+      const tokenPattern = new RegExp(${JSON.stringify(SQL_HIGHLIGHT_PATTERN.source)}, "gim");
       return escaped.replace(tokenPattern, (token) => {
         if (token.startsWith("--") || token.startsWith("/*")) {
           return '<span class="hljs-comment">' + token + '</span>';

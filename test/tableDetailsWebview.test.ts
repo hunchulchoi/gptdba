@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderTableDetailsWebviewHtml } from "../src/views/tableDetailsWebview";
+import { highlightSqlForWebview, renderTableDetailsWebviewHtml } from "../src/views/tableDetailsWebview";
 import { TableDetailsPresentationModel } from "../src/core/tableDetailsPresentationModel";
 
 describe("renderTableDetailsWebviewHtml", () => {
@@ -332,5 +332,86 @@ describe("renderTableDetailsWebviewHtml", () => {
 
     expect(inlineScript).toBeDefined();
     expect(() => new Function(inlineScript ?? "")).not.toThrow();
+  });
+
+  it("highlights SQL DDL tokens", () => {
+    const html = highlightSqlForWebview('CREATE TABLE "APP"."COA101T" ("ID" NUMBER(3,0) NOT NULL, "NAME" VARCHAR2(10));');
+
+    expect(html).toContain('<span class="hljs-keyword">CREATE</span>');
+    expect(html).toContain('<span class="hljs-keyword">TABLE</span>');
+    expect(html).toContain('<span class="hljs-number">3</span>');
+    expect(html).toContain('<span class="hljs-number">0</span>');
+  });
+
+  it("highlights DDL result messages in the rendered webview script", () => {
+    const model: TableDetailsPresentationModel = {
+      title: "orders",
+      identity: [],
+      tableMetadata: {
+        usageStatus: "",
+        comment: "",
+        note: "",
+        tagsText: "",
+        tagOptions: [],
+        tagChips: [],
+        favorite: false,
+      },
+      columns: [],
+      primaryKeys: [],
+      relationships: [],
+      indexes: [],
+      statistics: {
+        available: false,
+        message: "No statistics.",
+      },
+    };
+    const html = renderTableDetailsWebviewHtml(model, "vscode-resource:");
+    const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+    const elements = new Map<string, any>();
+    const element = (id: string) => {
+      if (!elements.has(id)) {
+        elements.set(id, {
+          id,
+          dataset: {},
+          classList: { contains: () => false, toggle: () => undefined },
+          addEventListener: () => undefined,
+          setAttribute: () => undefined,
+          getAttribute: () => undefined,
+          querySelector: () => ({ value: "", checked: false }),
+          querySelectorAll: () => [],
+          textContent: "",
+          innerHTML: "",
+          hidden: false,
+        });
+      }
+      return elements.get(id);
+    };
+    let onMessage: ((event: { data: unknown }) => void) | undefined;
+    const documentStub = {
+      getElementById: element,
+      querySelectorAll: () => [],
+      activeElement: undefined,
+    };
+    const windowStub = {
+      addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+        if (type === "message") {
+          onMessage = listener;
+        }
+      },
+      dispatchEvent: () => undefined,
+    };
+
+    new Function("document", "window", "acquireVsCodeApi", "FormData", "requestAnimationFrame", "Event", inlineScript)(
+      documentStub,
+      windowStub,
+      () => ({ postMessage: () => undefined }),
+      class {},
+      (callback: () => void) => callback(),
+      class {},
+    );
+    onMessage?.({ data: { type: "tableDdlResult", source: 'CREATE TABLE "APP"."COA101T" ("ID" NUMBER(3,0));' } });
+
+    expect(element("table-ddl-source").innerHTML).toContain('<span class="hljs-keyword">CREATE</span>');
+    expect(element("table-ddl-source").innerHTML).toContain('<span class="hljs-keyword">TABLE</span>');
   });
 });
