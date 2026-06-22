@@ -56,7 +56,7 @@ import {
 } from "./views/databaseProfilesTreeDataProvider";
 import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebview";
 import { ErdWebviewOptions, renderErdWebviewHtml } from "./views/erdWebview";
-import { renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
+import { highlightSqlForWebview, renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
 import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
 import { IdeProgressHost, resolveIdeMetadataStorageDirectory } from "./platform/ideHost";
 
@@ -1063,7 +1063,7 @@ async function openTableDetailsWebview(
     if (message.type === "loadTableDdl") {
       try {
         const source = await loadTableDdlSource(profiles, store, adapters, profileId, tableId);
-        await panel.webview.postMessage({ type: "tableDdlResult", source });
+        await panel.webview.postMessage({ type: "tableDdlResult", source, highlightedSource: highlightSqlForWebview(source) });
       } catch (error) {
         await panel.webview.postMessage({ type: "tableDdlResult", error: messageFromError(error) });
       }

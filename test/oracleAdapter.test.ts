@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ORACLE_DEPENDENT_COMMENT_SOURCE_SQL,
+  ORACLE_DEPENDENT_INDEX_SOURCE_SQL,
   ORACLE_OBJECT_SOURCE_SQL,
   ORACLE_SCHEMA_OBJECT_SQL,
   normalizeOracleMetadataRows,
@@ -19,6 +21,8 @@ describe("normalizeOracleMetadataRows", () => {
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectType");
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectName");
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":schemaName");
+    expect(ORACLE_DEPENDENT_COMMENT_SOURCE_SQL).toContain("DBMS_METADATA.GET_DEPENDENT_DDL('COMMENT'");
+    expect(ORACLE_DEPENDENT_INDEX_SOURCE_SQL).toContain("DBMS_METADATA.GET_DEPENDENT_DDL('INDEX'");
   });
 
   it("normalizes Oracle object source values returned as objects", async () => {

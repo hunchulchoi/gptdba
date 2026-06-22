@@ -238,7 +238,7 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="ddl-source hljs language-sql" id="table-ddl-source"');
     expect(html).toContain(".hljs-keyword");
     expect(html).toContain(".hljs-string");
-    expect(html).toContain("function highlightSql");
+    expect(html).toContain("highlightedSource");
     expect(html).toContain('type: "loadTableDdl"');
     expect(html).toContain('message.type === "tableDdlResult"');
     expect(html).toContain('id="property-foreign-keys-tab"');
@@ -337,8 +337,7 @@ describe("renderTableDetailsWebviewHtml", () => {
   it("highlights SQL DDL tokens", () => {
     const html = highlightSqlForWebview('CREATE TABLE "APP"."COA101T" ("ID" NUMBER(3,0) NOT NULL, "NAME" VARCHAR2(10));');
 
-    expect(html).toContain('<span class="hljs-keyword">CREATE</span>');
-    expect(html).toContain('<span class="hljs-keyword">TABLE</span>');
+    expect(html).toContain('<span class="hljs-keyword">CREATE TABLE</span>');
     expect(html).toContain('<span class="hljs-number">3</span>');
     expect(html).toContain('<span class="hljs-number">0</span>');
   });
@@ -409,9 +408,14 @@ describe("renderTableDetailsWebviewHtml", () => {
       (callback: () => void) => callback(),
       class {},
     );
-    onMessage?.({ data: { type: "tableDdlResult", source: 'CREATE TABLE "APP"."COA101T" ("ID" NUMBER(3,0));' } });
+    onMessage?.({
+      data: {
+        type: "tableDdlResult",
+        source: 'CREATE TABLE "APP"."COA101T" ("ID" NUMBER(3,0));',
+        highlightedSource: '<span class="hljs-keyword">CREATE TABLE</span> &quot;APP&quot;.&quot;COA101T&quot;',
+      },
+    });
 
-    expect(element("table-ddl-source").innerHTML).toContain('<span class="hljs-keyword">CREATE</span>');
-    expect(element("table-ddl-source").innerHTML).toContain('<span class="hljs-keyword">TABLE</span>');
+    expect(element("table-ddl-source").innerHTML).toContain('<span class="hljs-keyword">CREATE TABLE</span>');
   });
 });

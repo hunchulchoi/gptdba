@@ -1,21 +1,11 @@
 import { TableDetailsPresentationModel } from "../core/tableDetailsPresentationModel";
+import hljs from "highlight.js/lib/core";
+import sql from "highlight.js/lib/languages/sql";
 
-const SQL_HIGHLIGHT_PATTERN =
-  /(--.*$|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\b\d+(?:\.\d+)?\b|\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\b)/gim;
+hljs.registerLanguage("sql", sql);
 
 export function highlightSqlForWebview(source: string): string {
-  return escapeHtml(source || "").replace(SQL_HIGHLIGHT_PATTERN, (token) => {
-    if (token.startsWith("--") || token.startsWith("/*")) {
-      return `<span class="hljs-comment">${token}</span>`;
-    }
-    if (token.startsWith("'")) {
-      return `<span class="hljs-string">${token}</span>`;
-    }
-    if (/^\d/.test(token)) {
-      return `<span class="hljs-number">${token}</span>`;
-    }
-    return `<span class="hljs-keyword">${token}</span>`;
-  });
+  return hljs.highlight(source || "", { language: "sql", ignoreIllegals: true }).value;
 }
 
 export function renderTableDetailsWebviewHtml(
@@ -474,21 +464,28 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .hljs-keyword {
-      color: #569cd6;
+      color: #ff7b72;
       font-weight: 650;
     }
 
     .hljs-string {
-      color: #ce9178;
+      color: #a5d6ff;
     }
 
     .hljs-number {
-      color: #b5cea8;
+      color: #79c0ff;
     }
 
     .hljs-comment {
-      color: #6a9955;
+      color: #8b949e;
       font-style: italic;
+    }
+
+    .hljs-title,
+    .hljs-built_in,
+    .hljs-type,
+    .hljs-literal {
+      color: #d2a8ff;
     }
 
     .data-toolbar {
@@ -935,23 +932,6 @@ export function renderTableDetailsWebviewHtml(
       vscode.postMessage({ type: "loadTableData" });
     }
 
-    function highlightSql(source) {
-      const escaped = escapeHtml(source || "");
-      const tokenPattern = new RegExp(${JSON.stringify(SQL_HIGHLIGHT_PATTERN.source)}, "gim");
-      return escaped.replace(tokenPattern, (token) => {
-        if (token.startsWith("--") || token.startsWith("/*")) {
-          return '<span class="hljs-comment">' + token + '</span>';
-        }
-        if (token.startsWith("'")) {
-          return '<span class="hljs-string">' + token + '</span>';
-        }
-        if (/^\d/.test(token)) {
-          return '<span class="hljs-number">' + token + '</span>';
-        }
-        return '<span class="hljs-keyword">' + token + '</span>';
-      });
-    }
-
     function dataColumnComment(column) {
       const key = String(column);
       return dataColumnComments.get(key) || dataColumnComments.get(key.toLowerCase()) || "";
@@ -1058,7 +1038,7 @@ export function renderTableDetailsWebviewHtml(
           return;
         }
         document.getElementById("table-ddl-status").textContent = "DDL loaded.";
-        document.getElementById("table-ddl-source").innerHTML = highlightSql(message.source || "");
+        document.getElementById("table-ddl-source").innerHTML = message.highlightedSource || escapeHtml(message.source || "");
         return;
       }
       if (message.type !== "tableDataResult") {

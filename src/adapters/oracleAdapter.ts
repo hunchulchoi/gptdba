@@ -48,6 +48,16 @@ select DBMS_METADATA.GET_DDL(:objectType, :objectName, :schemaName) as source
 from dual
 `;
 
+export const ORACLE_DEPENDENT_COMMENT_SOURCE_SQL = `
+select DBMS_METADATA.GET_DEPENDENT_DDL('COMMENT', :objectName, :schemaName) as source
+from dual
+`;
+
+export const ORACLE_DEPENDENT_INDEX_SOURCE_SQL = `
+select DBMS_METADATA.GET_DEPENDENT_DDL('INDEX', :objectName, :schemaName) as source
+from dual
+`;
+
 export interface OracleForeignKeyRow {
   owner: string;
   constraint_name: string;
@@ -307,9 +317,37 @@ export class OracleAdapter implements DbAdapter {
       );
       const row = result.rows?.[0] ?? {};
       const source = row.SOURCE ?? row.source;
-      return await normalizeOracleObjectSource(source);
+      const sections = [await normalizeOracleObjectSource(source)];
+      if (request.objectKind === "table") {
+        const dependentComments = await this.tryGetDependentObjectSource(connection, driver, ORACLE_DEPENDENT_COMMENT_SOURCE_SQL, request);
+        const dependentIndexes = await this.tryGetDependentObjectSource(connection, driver, ORACLE_DEPENDENT_INDEX_SOURCE_SQL, request);
+        sections.push(dependentComments, dependentIndexes);
+      }
+      return sections.map((section) => section.trim()).filter(Boolean).join("\n\n");
     } finally {
       await connection.close().catch(() => undefined);
+    }
+  }
+
+  private async tryGetDependentObjectSource(
+    connection: OracleConnection,
+    driver: OracleDriver,
+    sql: string,
+    request: DbObjectSourceRequest,
+  ): Promise<string> {
+    try {
+      const result = await connection.execute<Record<string, unknown>>(
+        sql,
+        {
+          objectName: request.objectName,
+          schemaName: request.schemaName,
+        },
+        { outFormat: driver.OUT_FORMAT_OBJECT },
+      );
+      const row = result.rows?.[0] ?? {};
+      return await normalizeOracleObjectSource(row.SOURCE ?? row.source);
+    } catch {
+      return "";
     }
   }
 }
