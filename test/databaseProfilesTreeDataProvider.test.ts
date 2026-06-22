@@ -293,6 +293,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
           schemaId: "schema:public",
           name: "orders_audit_trg",
           kind: "trigger",
+          objectStatus: "invalid",
           searchText: "public orders audit trigger",
         },
         {
@@ -533,8 +534,9 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(favoriteSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
     expect(triggerItems.map((item) => item.label)).toEqual(["orders_audit_trg"]);
     expect(triggerItems[0]).toEqual(expect.objectContaining({
-      description: "0",
-      iconPath: { id: "zap" },
+      description: "INVALID · 0",
+      iconPath: { id: "error", color: "charts.red" },
+      tooltip: expect.stringContaining("Status: INVALID"),
       collapsibleState: 0,
       contextValue: "databaseTable",
     }));

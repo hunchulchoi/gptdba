@@ -6,6 +6,7 @@ describe("normalizeOracleMetadataRows", () => {
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("from all_triggers");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("trigger_name as object_name");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("'TRIGGER' as object_type");
+    expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("status as object_status");
   });
 
   it("normalizes Oracle tables, row counts, and columns", () => {
@@ -46,7 +47,7 @@ describe("normalizeOracleMetadataRows", () => {
       [],
       [],
       [
-        { owner: "APP", object_name: "REFRESH_ORDERS", object_type: "PROCEDURE" },
+        { owner: "APP", object_name: "REFRESH_ORDERS", object_type: "PROCEDURE", object_status: "INVALID" },
         { owner: "APP", object_name: "ORDER_API", object_type: "PACKAGE" },
         { owner: "APP", object_name: "CUSTOMERS_AUDIT_TRG", object_type: "TRIGGER" },
         { owner: "APP", object_name: "ORDER_SEQ", object_type: "SEQUENCE" },
@@ -75,6 +76,7 @@ describe("normalizeOracleMetadataRows", () => {
         schemaId: "schema:APP",
         name: "REFRESH_ORDERS",
         kind: "procedure",
+        objectStatus: "invalid",
         searchText: "APP REFRESH_ORDERS",
       },
       {

@@ -50,6 +50,7 @@ export interface BaseSchemaObjectMetadata {
   kind: SchemaObjectKind;
   searchText: string;
   comment?: string;
+  objectStatus?: "valid" | "invalid";
 }
 
 export interface RelationalSchemaObjectMetadata extends BaseSchemaObjectMetadata {

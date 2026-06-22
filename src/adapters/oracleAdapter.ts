@@ -16,24 +16,30 @@ export interface OracleMetadataRow {
   row_count?: number | string | null;
   table_comment?: string | null;
   column_comment?: string | null;
+  object_status?: string | null;
 }
 
 export interface OracleSchemaObjectRow {
   owner: string;
   object_name: string;
   object_type: "PROCEDURE" | "FUNCTION" | "PACKAGE" | "TRIGGER" | "SEQUENCE";
+  object_status?: string | null;
 }
 
 export const ORACLE_SCHEMA_OBJECT_SQL = `
-select owner, object_name, object_type
+select owner, object_name, object_type, status as object_status
 from all_objects
 where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'SEQUENCE')
   and owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
   and generated = 'N'
 union all
-select owner, trigger_name as object_name, 'TRIGGER' as object_type
-from all_triggers
-where owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+select triggers.owner, triggers.trigger_name as object_name, 'TRIGGER' as object_type, trigger_objects.status as object_status
+from all_triggers triggers
+left join all_objects trigger_objects
+  on trigger_objects.owner = triggers.owner
+ and trigger_objects.object_name = triggers.trigger_name
+ and trigger_objects.object_type = 'TRIGGER'
+where triggers.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
 order by owner, object_type, object_name
 `;
 
@@ -132,7 +138,8 @@ export class OracleAdapter implements DbAdapter {
           c.nullable,
           t.num_rows as row_count,
           table_comments.comments as table_comment,
-          column_comments.comments as column_comment
+          column_comments.comments as column_comment,
+          objects.status as object_status
         from all_tab_columns c
         left join all_tables t
           on t.owner = c.owner
@@ -140,6 +147,10 @@ export class OracleAdapter implements DbAdapter {
         left join all_views v
           on v.owner = c.owner
          and v.view_name = c.table_name
+        left join all_objects objects
+          on objects.owner = c.owner
+         and objects.object_name = c.table_name
+         and objects.object_type = case when v.view_name is not null then 'VIEW' else 'TABLE' end
         left join all_tab_comments table_comments
           on table_comments.owner = c.owner
          and table_comments.table_name = c.table_name
@@ -301,6 +312,7 @@ export function normalizeOracleMetadataRows(
     if (!tableMap.has(tableId)) {
       const rowCount = normalizeRowCount(row.row_count);
       const tableComment = normalizeComment(row.table_comment);
+      const objectStatus = normalizeOracleObjectStatus(row.object_status);
       tableMap.set(tableId, {
         id: tableId,
         schemaId,
@@ -309,6 +321,7 @@ export function normalizeOracleMetadataRows(
         searchText: `${row.owner} ${row.table_name} ${tableComment ?? ""}`.trim(),
         ...(rowCount === undefined ? {} : { rowCount }),
         ...(tableComment === undefined ? {} : { comment: tableComment }),
+        ...(objectStatus === undefined ? {} : { objectStatus }),
       });
     }
 
@@ -336,12 +349,14 @@ export function normalizeOracleMetadataRows(
 
     const kind = oracleSchemaObjectKind(row.object_type);
     const id = schemaObjectMetadataId(kind, row.owner, row.object_name);
+    const objectStatus = normalizeOracleObjectStatus(row.object_status);
     if (!tableMap.has(id)) {
       tableMap.set(id, {
         id,
         schemaId,
         name: row.object_name,
         kind,
+        ...(objectStatus === undefined ? {} : { objectStatus }),
         searchText: `${row.owner} ${row.object_name}`.trim(),
       });
     }
@@ -493,6 +508,19 @@ function normalizeRowCount(value: number | string | null | undefined): number | 
 function normalizeComment(value: string | null | undefined): string | undefined {
   const comment = value?.trim();
   return comment ? comment : undefined;
+}
+
+function normalizeOracleObjectStatus(value: string | null | undefined): "valid" | "invalid" | undefined {
+  const status = value?.trim().toUpperCase();
+  if (status === "INVALID") {
+    return "invalid";
+  }
+
+  if (status === "VALID") {
+    return "valid";
+  }
+
+  return undefined;
 }
 
 function normalizeDefaultValue(value: string | null | undefined): string | undefined {

@@ -80,6 +80,7 @@ const TREE_ICONS = {
   favoriteTable: "star-full",
   view: "preview",
   trigger: "zap",
+  invalidObject: "error",
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
   column: "symbol-field",
@@ -648,7 +649,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       label: table.name,
       description: formatTableDescription(table, metadata),
       tooltip: formatTableTooltip(table, metadata),
-      iconPath: this.icon(tableIconId(table, metadata), metadata?.favorite ? "charts.yellow" : undefined),
+      iconPath: this.icon(tableIconId(table, metadata), tableIconColor(table, metadata)),
       collapsibleState: isExpandableSchemaObject(table.kind, metadata) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
       command: isColumnBearingObjectKind(table.kind) ? {
         command: this.commandIds.openTableDetails,
@@ -1017,6 +1018,7 @@ function pluralize(label: string, count: number): string {
 function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const tagSummary = isTaggableObjectKind(table.kind) ? formatTreeTagSummary(metadata?.tags) : undefined;
   const parts = [
+    table.objectStatus === "invalid" ? "INVALID" : undefined,
     metadata?.comment ?? table.comment,
     metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
     formatRowCount(schemaObjectRowCount(table)),
@@ -1032,6 +1034,7 @@ function isUnusedTable(metadata?: TableMetadataOverlay): boolean {
 function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverlay): string {
   const details = [
     `${table.kind} ${table.name}`,
+    table.objectStatus === "invalid" ? "Status: INVALID" : undefined,
     metadata?.favorite ? "Favorite" : undefined,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
@@ -1186,6 +1189,10 @@ function formatIndexColumnNames(index: IndexMetadata, columnNamesById: Map<strin
 }
 
 function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): string {
+  if (table.objectStatus === "invalid") {
+    return TREE_ICONS.invalidObject;
+  }
+
   if (metadata?.favorite) {
     return TREE_ICONS.favoriteTable;
   }
@@ -1206,6 +1213,14 @@ function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): str
   }
 
   return TREE_ICONS.table;
+}
+
+function tableIconColor(table: TableMetadata, metadata?: TableMetadataOverlay): string | undefined {
+  if (table.objectStatus === "invalid") {
+    return "charts.red";
+  }
+
+  return metadata?.favorite ? "charts.yellow" : undefined;
 }
 
 function usageStatusLabel(status: TableUsageStatus): string {
