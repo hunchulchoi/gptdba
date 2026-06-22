@@ -1,6 +1,13 @@
 export const EN_MESSAGES = {
   "status.noActiveDatabase.text": "GPTDBA: No active database",
   "status.noActiveDatabase.tooltip": "No active database profile selected",
+  "status.activeDatabase.text": "GPTDBA: {name} · {indexedText}",
+  "status.activeDatabase.tooltip": "Active database profile: {name}",
+  "status.indexedAt": "Indexed {time}",
+  "status.notIndexedYet": "Not indexed yet",
+  "results.search.title": "Search Results",
+  "results.sqlDraft.title": "SQL Draft",
+  "results.impact.title": "Impact Analysis",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;
