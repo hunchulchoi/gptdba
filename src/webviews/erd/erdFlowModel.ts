@@ -73,3 +73,13 @@ export function toErdFlowModel(model: ErdPresentationModel): ErdFlowModel {
     ],
   };
 }
+
+export function filterInactiveErdFlowModel(flow: ErdFlowModel): ErdFlowModel {
+  const nodes = flow.nodes.filter((node) => !node.data.muted);
+  const visibleNodeIds = new Set(nodes.map((node) => node.id));
+
+  return {
+    nodes,
+    edges: flow.edges.filter((edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)),
+  };
+}

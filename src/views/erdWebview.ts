@@ -35,6 +35,7 @@ interface PositionedTable {
 export interface ErdWebviewOptions {
   depth: 1 | 2;
   displayTitle?: string;
+  toolbarMode?: "default" | "tag";
   columnsByTableId?: Record<string, ColumnMetadata[]>;
   keyColumnsByTableId?: Record<string, ErdKeyColumnsForTable>;
   overlay?: SemanticOverlay;
@@ -64,6 +65,7 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
     depth: model.depth,
     tableCountText: model.tableCountText,
     relationshipCountText: model.relationshipCountText,
+    toolbarMode: options.toolbarMode ?? "default",
   };
 
   return `<!doctype html>

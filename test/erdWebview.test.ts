@@ -79,6 +79,7 @@ describe("renderErdWebviewHtml", () => {
     expect(html).toContain('"tableCountText":"2 tables"');
     expect(html).toContain('"relationshipCountText":"1 relationship"');
     expect(html).toContain('"title":"주문 ERD"');
+    expect(html).toContain('"toolbarMode":"default"');
     expect(html).toContain('"usageStatus":"inactive"');
     expect(html).toContain('"business customer"');
     expect(html).not.toContain("<svg");
@@ -106,5 +107,26 @@ describe("renderErdWebviewHtml", () => {
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain('src="erd.js"');
     expect(html).toContain('href="erd.css"');
+  });
+
+  it("marks tag ERDs with tag toolbar mode", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        {
+          id: "table:orders",
+          schemaId: "schema:public",
+          name: "orders",
+          kind: "table",
+          searchText: "orders",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, { depth: 2, displayTitle: "기능:주문", toolbarMode: "tag" });
+
+    expect(html).toContain('"title":"기능:주문"');
+    expect(html).toContain('"toolbarMode":"tag"');
   });
 });

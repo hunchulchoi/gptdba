@@ -1336,7 +1336,7 @@ async function openTagErdWebview(
     return;
   }
 
-  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`, "tag");
 }
 
 function objectHasTag(metadata: { tags?: string[] } | undefined, category: string, tag: string): boolean {
@@ -1371,6 +1371,7 @@ async function openErdPanel(
   initialDepth: 1 | 2,
   title: string,
   displayTitle?: string,
+  toolbarMode: ErdWebviewOptions["toolbarMode"] = "default",
 ): Promise<void> {
   let depth = initialDepth;
   const columnsByTableId = await store.getColumnsForTables(graph.nodes.map((node) => node.id));
@@ -1390,6 +1391,7 @@ async function openErdPanel(
   panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, state, currentPositionStorageKey, graph, {
     depth,
     displayTitle,
+    toolbarMode,
     columnsByTableId,
     keyColumnsByTableId,
     overlay,
@@ -1444,6 +1446,7 @@ async function openErdPanel(
     currentPositionStorageKey = createErdNodePositionsKey(overlayProfileId, nextGraph, depth);
     panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, state, currentPositionStorageKey, nextGraph, {
       depth,
+      toolbarMode,
       columnsByTableId: nextColumnsByTableId,
       keyColumnsByTableId: nextKeyColumnsByTableId,
       overlay: nextOverlay,
