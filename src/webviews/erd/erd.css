@@ -176,11 +176,57 @@ button.active {
   opacity: 0.72;
 }
 
-.erd-security-label,
 .erd-key-role {
   color: var(--vscode-charts-yellow);
   font-size: 10px;
   font-weight: 700;
+}
+
+.erd-security-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+.erd-pii-icon {
+  color: var(--vscode-charts-yellow);
+}
+
+.erd-pii-icon::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 5px 0 -1px currentColor;
+}
+
+.erd-encrypted-icon {
+  color: var(--vscode-charts-blue);
+}
+
+.erd-encrypted-icon::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 7px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+
+.erd-column-collapse-toggle {
+  width: 100%;
+  margin: 6px 0 8px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
 }
 
 .erd-key-columns h3 {
