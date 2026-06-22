@@ -619,6 +619,7 @@ export function renderTableDetailsWebviewHtml(
     const saveButton = document.getElementById("save-changes");
     const knownCategoryTags = new Set(${JSON.stringify(model.tableMetadata.tagOptions.map((option) => option.label))});
     const dataColumnComments = new Map(${JSON.stringify(dataColumnCommentEntries(model))});
+    const dataColumnTypes = new Map(${JSON.stringify(dataColumnTypeEntries(model))});
     let tableDataLoaded = false;
 
     function escapeHtml(value) {
@@ -777,6 +778,11 @@ export function renderTableDetailsWebviewHtml(
       return dataColumnComments.get(key) || dataColumnComments.get(key.toLowerCase()) || "";
     }
 
+    function dataColumnType(column) {
+      const key = String(column);
+      return dataColumnTypes.get(key) || dataColumnTypes.get(key.toLowerCase()) || "";
+    }
+
     function renderDataColumnHeader(column) {
       const name = String(column);
       const comment = dataColumnComment(name);
@@ -786,7 +792,14 @@ export function renderTableDetailsWebviewHtml(
         '</th>';
     }
 
-    function isNumericDataCell(value) {
+    function isNumericDataColumn(column) {
+      return /\\b(number|numeric|decimal|dec|integer|int|bigint|smallint|float|double|real|binary_float|binary_double)\\b/i.test(dataColumnType(column));
+    }
+
+    function isNumericDataCell(value, column) {
+      if (!isNumericDataColumn(column)) {
+        return false;
+      }
       if (typeof value === "number") {
         return Number.isFinite(value);
       }
@@ -794,17 +807,17 @@ export function renderTableDetailsWebviewHtml(
       return /^[-+]?\\d+(\\.\\d+)?$/.test(text);
     }
 
-    function formatDataCellValue(value) {
-      if (!isNumericDataCell(value)) {
+    function formatDataCellValue(value, column) {
+      if (!isNumericDataCell(value, column)) {
         return String(value ?? "");
       }
       const numericValue = typeof value === "number" ? value : Number(String(value).trim().replace(/,/g, ""));
       return new Intl.NumberFormat(undefined, { maximumFractionDigits: 20 }).format(numericValue);
     }
 
-    function renderDataCell(value) {
-      const formattedValue = formatDataCellValue(value);
-      const className = isNumericDataCell(value) ? ' class="data-cell-number"' : "";
+    function renderDataCell(value, column) {
+      const formattedValue = formatDataCellValue(value, column);
+      const className = isNumericDataCell(value, column) ? ' class="data-cell-number"' : "";
       return '<td' + className + ' title="' + escapeHtml(value) + '">' + escapeHtml(formattedValue) + '</td>';
     }
 
@@ -815,7 +828,7 @@ export function renderTableDetailsWebviewHtml(
         return;
       }
       const header = preview.columns.map(renderDataColumnHeader).join("");
-      const rows = preview.rows.map((row) => '<tr>' + row.map(renderDataCell).join("") + '</tr>').join("");
+      const rows = preview.rows.map((row) => '<tr>' + row.map((value, index) => renderDataCell(value, preview.columns[index])).join("") + '</tr>').join("");
       document.getElementById("table-data-body").innerHTML = '<table class="metadata-table data-table"><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
       document.getElementById("table-data-status").textContent = preview.truncated ? 'Showing first ' + preview.limit + ' rows.' : preview.rows.length + ' rows loaded.';
     }
@@ -895,6 +908,15 @@ function dataColumnCommentEntries(model: TableDetailsPresentationModel): Array<[
     return normalizedName === column.name
       ? [[column.name, comment]]
       : [[column.name, comment], [normalizedName, comment]];
+  });
+}
+
+function dataColumnTypeEntries(model: TableDetailsPresentationModel): Array<[string, string]> {
+  return model.columns.flatMap((column) => {
+    const normalizedName = column.name.toLowerCase();
+    return normalizedName === column.name
+      ? [[column.name, column.dataType]]
+      : [[column.name, column.dataType], [normalizedName, column.dataType]];
   });
 }
 
