@@ -919,7 +919,7 @@ export function renderTableDetailsWebviewHtml(
 
     function highlightSql(source) {
       const escaped = escapeHtml(source || "");
-      const tokenPattern = /(--.*$|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\b\d+(?:\.\d+)?\b|\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\b)/gim;
+      const tokenPattern = /(--.*$|\\/\\*[\\s\\S]*?\\*\\/|'(?:''|[^'])*'|\\b\\d+(?:\\.\\d+)?\\b|\\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\\b)/gim;
       return escaped.replace(tokenPattern, (token) => {
         if (token.startsWith("--") || token.startsWith("/*")) {
           return '<span class="hljs-comment">' + token + '</span>';

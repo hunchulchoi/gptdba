@@ -304,4 +304,33 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).not.toContain("saveTableMetadata");
     expect(html).not.toContain("saveColumnMetadata");
   });
+
+  it("renders parseable inline script for tab interactions", () => {
+    const model: TableDetailsPresentationModel = {
+      title: "orders",
+      identity: [],
+      tableMetadata: {
+        usageStatus: "",
+        comment: "",
+        note: "",
+        tagsText: "",
+        tagOptions: [],
+        tagChips: [],
+        favorite: false,
+      },
+      columns: [],
+      primaryKeys: [],
+      relationships: [],
+      indexes: [],
+      statistics: {
+        available: false,
+        message: "No statistics.",
+      },
+    };
+    const html = renderTableDetailsWebviewHtml(model, "vscode-resource:");
+    const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+
+    expect(inlineScript).toBeDefined();
+    expect(() => new Function(inlineScript ?? "")).not.toThrow();
+  });
 });
