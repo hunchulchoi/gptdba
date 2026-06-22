@@ -541,7 +541,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       contextValue: "databaseTable",
     }));
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
-      description: "미사용 · 0",
+      description: "0",
       iconPath: { id: "star-full", color: "charts.yellow" },
       collapsibleState: 1,
       contextValue: "databaseTable databaseTableFavorite",
@@ -574,7 +574,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
         id: `table:${profile.id}:table:orders`,
-        description: "주문 헤더 · 임시 · 1,280 · #기능:portal #상태:임시",
+        description: "주문 헤더 · 1,280 · #기능:portal #상태:임시",
         tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280\nTags: 기능:portal, 상태:임시",
         iconPath: { id: "star-full", color: "charts.yellow" },
         command: {

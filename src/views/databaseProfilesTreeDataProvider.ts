@@ -1020,7 +1020,6 @@ function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOv
   const parts = [
     table.objectStatus === "invalid" ? "INVALID" : undefined,
     metadata?.comment ?? table.comment,
-    metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
     formatRowCount(schemaObjectRowCount(table)),
     tagSummary,
   ];

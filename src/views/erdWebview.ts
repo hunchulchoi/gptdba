@@ -342,6 +342,18 @@ export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions
       opacity: 0.9;
     }
 
+    .erd-table-icon-inactive .erd-inactive-table-marker circle {
+      fill: var(--vscode-charts-red);
+      stroke: var(--node);
+      stroke-width: 1.2;
+    }
+
+    .erd-table-icon-inactive .erd-inactive-table-marker line {
+      stroke: var(--vscode-editor-background);
+      stroke-width: 1.35;
+      stroke-linecap: round;
+    }
+
     .node.center .column-type {
       fill: var(--node-active-text);
       opacity: 0.78;
@@ -701,7 +713,7 @@ function renderNode(positioned: ErdPresentationNode): string {
     ${title ? `<title>${escapeHtml(title)}</title>` : ""}
     <rect class="erd-node-table" data-base-height="${positioned.height}" width="${positioned.width}" height="${positioned.height}" />
     <rect class="erd-node-header" data-node-drag-handle width="${positioned.width}" height="${headerHeight}" />
-    ${renderTableIcon(30, 10)}
+    ${renderTableIcon(30, 10, positioned.metadata?.usageStatus === "inactive")}
     <text class="node-title" x="56" y="22">${escapeHtml(table.name)}</text>
     ${tableComment ? `<text class="node-table-comment" x="${Math.min(positioned.width - 20, 56 + table.name.length * 9 + 10)}" y="22">${escapeHtml(formatInlineComment(tableComment, 28))}</text>` : ""}
     ${renderTags(tagLines, tableSecurity)}
@@ -836,12 +848,21 @@ function keySectionY(
   return columnStartY + regularColumnsHeight + NODE_COLUMN_ROW_HEIGHT;
 }
 
-function renderTableIcon(x: number, y: number): string {
-  return `<g class="erd-table-icon" transform="translate(${x}, ${y})">
+function renderTableIcon(x: number, y: number, inactive = false): string {
+  const inactiveMarker = inactive
+    ? `<g class="erd-inactive-table-marker">
+      <title>Inactive table</title>
+      <circle cx="13" cy="13" r="4.6" />
+      <line x1="11.2" y1="11.2" x2="14.8" y2="14.8" />
+      <line x1="14.8" y1="11.2" x2="11.2" y2="14.8" />
+    </g>`
+    : "";
+  return `<g class="erd-table-icon${inactive ? " erd-table-icon-inactive" : ""}" transform="translate(${x}, ${y})">
     <rect width="14" height="14" rx="1" />
     <line x1="0" y1="5" x2="14" y2="5" />
     <line x1="5" y1="0" x2="5" y2="14" />
     <line x1="10" y1="0" x2="10" y2="14" />
+    ${inactiveMarker}
   </g>`;
 }
 
