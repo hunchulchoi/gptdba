@@ -230,6 +230,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("loadTableData");
     expect(html).toContain("tableDataResult");
     expect(html).toContain('id="table-data-body"');
+    expect(html).toContain("dataColumnComments");
+    expect(html).toContain('class="data-column-name"');
+    expect(html).toContain('class="data-column-comment"');
+    expect(html).toContain('["id","Order id"]');
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");
     expect(html).toContain('id="toggle-favorite"');

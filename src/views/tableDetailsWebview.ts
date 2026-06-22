@@ -424,6 +424,20 @@ export function renderTableDetailsWebviewHtml(
       text-overflow: ellipsis;
     }
 
+    .data-column-name {
+      display: block;
+    }
+
+    .data-column-comment {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.25;
+      text-transform: none;
+    }
+
     .muted {
       color: var(--muted);
     }
@@ -598,6 +612,7 @@ export function renderTableDetailsWebviewHtml(
     const detailsForm = document.getElementById("table-details-form");
     const saveButton = document.getElementById("save-changes");
     const knownCategoryTags = new Set(${JSON.stringify(model.tableMetadata.tagOptions.map((option) => option.label))});
+    const dataColumnComments = new Map(${JSON.stringify(dataColumnCommentEntries(model))});
     let tableDataLoaded = false;
 
     function escapeHtml(value) {
@@ -751,13 +766,27 @@ export function renderTableDetailsWebviewHtml(
       vscode.postMessage({ type: "loadTableData" });
     }
 
+    function dataColumnComment(column) {
+      const key = String(column);
+      return dataColumnComments.get(key) || dataColumnComments.get(key.toLowerCase()) || "";
+    }
+
+    function renderDataColumnHeader(column) {
+      const name = String(column);
+      const comment = dataColumnComment(name);
+      const title = comment ? name + "\\n" + comment : name;
+      return '<th title="' + escapeHtml(title) + '"><span class="data-column-name">' + escapeHtml(name) + '</span>' +
+        (comment ? '<span class="data-column-comment">' + escapeHtml(comment) + '</span>' : '') +
+        '</th>';
+    }
+
     function renderTableData(preview) {
       if (!preview || !preview.columns || preview.columns.length === 0) {
         document.getElementById("table-data-body").innerHTML = '<p class="muted">No rows returned.</p>';
         document.getElementById("table-data-status").textContent = "No rows returned.";
         return;
       }
-      const header = preview.columns.map((column) => '<th>' + escapeHtml(column) + '</th>').join("");
+      const header = preview.columns.map(renderDataColumnHeader).join("");
       const rows = preview.rows.map((row) => '<tr>' + row.map((value) => '<td title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</td>').join("") + '</tr>').join("");
       document.getElementById("table-data-body").innerHTML = '<table class="metadata-table data-table"><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
       document.getElementById("table-data-status").textContent = preview.truncated ? 'Showing first ' + preview.limit + ' rows.' : preview.rows.length + ' rows loaded.';
@@ -825,6 +854,20 @@ function renderTagChips(model: TableDetailsPresentationModel): string {
 function renderHeaderTagChips(model: TableDetailsPresentationModel): string {
   // 2026-06-20: sticky header에서도 object tags를 바로 확인할 수 있도록 제목 아래 chip 행을 추가함.
   return renderTagChipList(model, "tag-chips header-tag-chips");
+}
+
+function dataColumnCommentEntries(model: TableDetailsPresentationModel): Array<[string, string]> {
+  return model.columns.flatMap((column) => {
+    const comment = column.comment.trim();
+    if (!comment) {
+      return [];
+    }
+
+    const normalizedName = column.name.toLowerCase();
+    return normalizedName === column.name
+      ? [[column.name, comment]]
+      : [[column.name, comment], [normalizedName, comment]];
+  });
 }
 
 function renderTagChipList(model: TableDetailsPresentationModel, className: string): string {
