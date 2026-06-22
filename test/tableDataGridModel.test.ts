@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   createTableDataGridColumns,
   createTableDataGridMetadata,
+  createTableDataGridTheme,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
-  TABLE_DATA_GRID_THEME,
 } from "../src/webviews/tableDataGrid/tableDataGridModel";
 
 describe("tableDataGridModel", () => {
@@ -46,14 +46,22 @@ describe("tableDataGridModel", () => {
     expect(metadata.AMOUNT).toEqual({ comment: "Amount comment", dataType: "NUMBER(10)" });
   });
 
-  it("uses VS Code theme colors for grid cells and text", () => {
-    expect(TABLE_DATA_GRID_THEME).toMatchObject({
-      bgCell: "var(--vscode-editor-background)",
-      bgHeader: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",
-      textDark: "var(--vscode-editor-foreground)",
-      textMedium: "var(--vscode-editor-foreground)",
-      textHeader: "var(--vscode-editor-foreground)",
-      borderColor: "var(--vscode-panel-border)",
+  it("resolves VS Code theme tokens to canvas-safe colors", () => {
+    const theme = createTableDataGridTheme((name) => {
+      return {
+        "--vscode-editor-background": "rgb(30, 30, 30)",
+        "--vscode-editor-foreground": "rgb(212, 212, 212)",
+        "--vscode-panel-border": "rgb(60, 60, 60)",
+      }[name];
     });
+
+    expect(theme).toMatchObject({
+      bgCell: "rgb(30, 30, 30)",
+      textDark: "rgb(212, 212, 212)",
+      textMedium: "rgb(212, 212, 212)",
+      textHeader: "rgb(212, 212, 212)",
+      borderColor: "rgb(60, 60, 60)",
+    });
+    expect(Object.values(theme)).not.toContain("var(--vscode-editor-background)");
   });
 });

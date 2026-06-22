@@ -16,24 +16,41 @@ export interface TableDataGridColumnMetadata {
 
 export type TableDataGridMetadata = Record<string, TableDataGridColumnMetadata>;
 
-export const TABLE_DATA_GRID_THEME = {
-  accentColor: "var(--vscode-focusBorder)",
-  accentFg: "var(--vscode-editor-foreground)",
-  accentLight: "color-mix(in srgb, var(--vscode-focusBorder) 22%, transparent)",
-  bgCell: "var(--vscode-editor-background)",
-  bgCellMedium: "var(--vscode-sideBar-background, var(--vscode-editor-background))",
-  bgHeader: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",
-  bgHeaderHasFocus: "var(--vscode-list-focusBackground)",
-  bgHeaderHovered: "var(--vscode-list-hoverBackground)",
-  borderColor: "var(--vscode-panel-border)",
-  drilldownBorder: "var(--vscode-focusBorder)",
-  horizontalBorderColor: "var(--vscode-panel-border)",
-  textDark: "var(--vscode-editor-foreground)",
-  textMedium: "var(--vscode-editor-foreground)",
-  textLight: "var(--vscode-descriptionForeground)",
-  textHeader: "var(--vscode-editor-foreground)",
-  textHeaderSelected: "var(--vscode-editor-foreground)",
-};
+export function createTableDataGridTheme(readToken: (name: string) => string | undefined) {
+  const editorBackground = colorToken(readToken, "--vscode-editor-background", "#1e1e1e");
+  const editorForeground = colorToken(readToken, "--vscode-editor-foreground", "#d4d4d4");
+  const widgetBackground = colorToken(readToken, "--vscode-editorWidget-background", editorBackground);
+  const sideBarBackground = colorToken(readToken, "--vscode-sideBar-background", editorBackground);
+  const focusBorder = colorToken(readToken, "--vscode-focusBorder", "#007fd4");
+  const panelBorder = colorToken(readToken, "--vscode-panel-border", "#3c3c3c");
+  const focusBackground = colorToken(readToken, "--vscode-list-focusBackground", "#094771");
+  const hoverBackground = colorToken(readToken, "--vscode-list-hoverBackground", "#2a2d2e");
+  const descriptionForeground = colorToken(readToken, "--vscode-descriptionForeground", "#9d9d9d");
+
+  return {
+    accentColor: focusBorder,
+    accentFg: editorForeground,
+    accentLight: focusBackground,
+    bgCell: editorBackground,
+    bgCellMedium: sideBarBackground,
+    bgHeader: widgetBackground,
+    bgHeaderHasFocus: focusBackground,
+    bgHeaderHovered: hoverBackground,
+    borderColor: panelBorder,
+    drilldownBorder: focusBorder,
+    horizontalBorderColor: panelBorder,
+    textDark: editorForeground,
+    textMedium: editorForeground,
+    textLight: descriptionForeground,
+    textHeader: editorForeground,
+    textHeaderSelected: editorForeground,
+  };
+}
+
+function colorToken(readToken: (name: string) => string | undefined, name: string, fallback: string): string {
+  const value = readToken(name)?.trim();
+  return value && !value.startsWith("var(") ? value : fallback;
+}
 
 export function createTableDataGridColumns(
   columns: string[],

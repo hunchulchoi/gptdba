@@ -9,9 +9,9 @@ import DataEditor, {
 import {
   createTableDataGridColumns,
   createTableDataGridMetadata,
+  createTableDataGridTheme,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
-  TABLE_DATA_GRID_THEME,
   TableDataGridColumn,
 } from "./tableDataGridModel";
 
@@ -68,6 +68,15 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
     })),
     [tableColumns],
   );
+  const gridTheme = useMemo(
+    () =>
+      createTableDataGridTheme((name) =>
+        typeof window === "undefined"
+          ? undefined
+          : getComputedStyle(document.documentElement).getPropertyValue(name),
+      ),
+    [],
+  );
 
   const getCellContent = useCallback((cell: Item): GridCell => {
     const [col, row] = cell;
@@ -94,7 +103,7 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
       columns={gridColumns}
       getCellContent={getCellContent}
       rows={preview.rows.length}
-      theme={TABLE_DATA_GRID_THEME}
+      theme={gridTheme}
       rowMarkers="none"
       freezeColumns={1}
       smoothScrollX
