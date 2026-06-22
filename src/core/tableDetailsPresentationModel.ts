@@ -172,8 +172,8 @@ function formatForeignKeySummary(
   tablesById: Map<string, TableMetadata>,
   columnsById: Map<string, ColumnMetadata>,
 ): string {
-  const sourceTable = tablesById.get(foreignKey.sourceTableId)?.name ?? foreignKey.sourceTableId;
-  const targetTable = tablesById.get(foreignKey.targetTableId)?.name ?? foreignKey.targetTableId;
+  const sourceTable = formatTableReference(foreignKey.sourceTableId, tablesById);
+  const targetTable = formatTableReference(foreignKey.targetTableId, tablesById);
   return `${sourceTable}.${formatColumnList(foreignKey.sourceColumnIds, columnsById)} -> ${targetTable}.${formatColumnList(foreignKey.targetColumnIds, columnsById)}`;
 }
 
@@ -182,15 +182,27 @@ function formatVirtualForeignKeySummary(
   tablesById: Map<string, TableMetadata>,
   columnsById: Map<string, ColumnMetadata>,
 ): string {
-  const sourceTable = tablesById.get(foreignKey.sourceTableId)?.name ?? foreignKey.sourceTableId;
-  const targetTable = tablesById.get(foreignKey.targetTableId)?.name ?? foreignKey.targetTableId;
+  const sourceTable = formatTableReference(foreignKey.sourceTableId, tablesById);
+  const targetTable = formatTableReference(foreignKey.targetTableId, tablesById);
   const sourceColumn = foreignKey.sourceColumnId ? formatColumnList([foreignKey.sourceColumnId], columnsById) : "";
   const targetColumn = foreignKey.targetColumnId ? formatColumnList([foreignKey.targetColumnId], columnsById) : "";
   return `${sourceTable}${sourceColumn ? `.${sourceColumn}` : ""} -> ${targetTable}${targetColumn ? `.${targetColumn}` : ""}`;
 }
 
 function formatColumnList(columnIds: string[], columnsById: Map<string, ColumnMetadata>): string {
-  return columnIds.map((columnId) => columnsById.get(columnId)?.name ?? columnId).join(", ");
+  return columnIds.map((columnId) => {
+    const column = columnsById.get(columnId);
+    return formatCommentedName(column?.name ?? columnId, column?.comment);
+  }).join(", ");
+}
+
+function formatTableReference(tableId: string, tablesById: Map<string, TableMetadata>): string {
+  const table = tablesById.get(tableId);
+  return formatCommentedName(table?.name ?? tableId, table?.comment);
+}
+
+function formatCommentedName(name: string, comment: string | undefined): string {
+  return comment ? `${name} (${comment})` : name;
 }
 
 function formatRowCount(rowCount: number | undefined): string {

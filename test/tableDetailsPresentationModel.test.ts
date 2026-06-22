@@ -23,6 +23,32 @@ describe("createTableDetailsPresentationModel", () => {
     const foreignKeys = sampleMetadata.foreignKeys.filter(
       (key) => key.sourceTableId === "table:orders" || key.targetTableId === "table:orders",
     );
+    const tablesWithComments = new Map(
+      sampleMetadata.tables.map((candidate) => [
+        candidate.id,
+        candidate.id === "table:orders"
+          ? { ...candidate, comment: "Order header" }
+          : candidate.id === "table:customers"
+            ? { ...candidate, comment: "Customer master" }
+            : candidate.id === "table:products"
+              ? { ...candidate, comment: "Product catalog" }
+              : candidate,
+      ]),
+    );
+    const columnsWithComments = new Map(
+      sampleMetadata.columns.map((column) => [
+        column.id,
+        column.id === "column:orders.customer_id"
+          ? { ...column, comment: "Customer reference" }
+          : column.id === "column:orders.total_amount"
+            ? { ...column, comment: "Order total" }
+            : column.id === "column:customers.id"
+              ? { ...column, comment: "Customer identifier" }
+              : column.id === "column:products.id"
+                ? { ...column, comment: "Product identifier" }
+                : column,
+      ]),
+    );
 
     const model = createTableDetailsPresentationModel({
       table: table!,
@@ -39,8 +65,8 @@ describe("createTableDetailsPresentationModel", () => {
           columnIds: ["column:orders.customer_id"],
         },
       ],
-      tablesById: new Map(sampleMetadata.tables.map((candidate) => [candidate.id, candidate])),
-      columnsById: new Map(sampleMetadata.columns.map((column) => [column.id, column])),
+      tablesById: tablesWithComments,
+      columnsById: columnsWithComments,
       overlay: {
         profileId: "profile:shop",
         tableNotes: [],
@@ -108,15 +134,28 @@ describe("createTableDetailsPresentationModel", () => {
       ["optional_note", "", "", "'new'::text", "", ""],
     ]);
     expect(model.relationships).toEqual([
-      { name: "orders_customer_id_fkey", direction: "outgoing", summary: "orders.customer_id -> customers.id" },
-      { name: "order_items_order_id_fkey", direction: "incoming", summary: "order_items.order_id -> orders.id" },
-      { name: "Virtual FK: amount maps to product", direction: "outgoing", summary: "orders.total_amount -> products.id" },
+      {
+        name: "orders_customer_id_fkey",
+        direction: "outgoing",
+        summary:
+          "orders (Order header).customer_id (Customer reference) -> customers (Customer master).id (Customer identifier)",
+      },
+      {
+        name: "order_items_order_id_fkey",
+        direction: "incoming",
+        summary: "order_items.order_id -> orders (Order header).id",
+      },
+      {
+        name: "Virtual FK: amount maps to product",
+        direction: "outgoing",
+        summary: "orders (Order header).total_amount (Order total) -> products (Product catalog).id (Product identifier)",
+      },
     ]);
     expect(model.indexes).toEqual([
       {
         name: "orders_customer_id_idx",
         unique: false,
-        columnsText: "customer_id",
+        columnsText: "customer_id (Customer reference)",
       },
     ]);
     expect(model.statistics.available).toBe(false);
