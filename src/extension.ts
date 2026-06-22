@@ -35,6 +35,7 @@ import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
 import { createElkErdLayout } from "./core/erdElkLayout";
+import { createLocalizerFromLookup, Localizer } from "./core/i18n";
 import {
   applySavedErdNodePositions,
   createErdNodePositionsKey,
@@ -84,11 +85,12 @@ const TREE_ICON_FILES: Record<string, string> = {
 };
 export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
+  const localizer = createLocalizerFromLookup((key) => vscodeApi.l10n.t(key));
   const metadataDirectory = resolveMetadataStorageDirectory(vscodeApi, context);
   const store = new JsonMetadataStore(metadataDirectory);
   const overlayStore = new JsonSemanticOverlayStore(metadataDirectory);
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
-  const handlers = createCommandHandlers(store, new MockAiProvider());
+  const handlers = createCommandHandlers(store, new MockAiProvider(), localizer);
   const erdService = new ErdService(store);
   const adapterRegistry = new AdapterRegistry([new PostgresAdapter(), new OracleAdapter()]);
   const indexingService = new DatabaseIndexingService(
@@ -120,7 +122,7 @@ export function activate(context: vscode.ExtensionContext): void {
     notifications: createVsCodeNotifications(vscodeApi),
     context: createVsCodeCommandContext(vscodeApi),
     tree: profilesTreeProvider,
-    refreshStatus: () => refreshDatabaseStatus(statusBar, profiles, store),
+    refreshStatus: () => refreshDatabaseStatus(statusBar, profiles, store, localizer),
     state: context.globalState,
     overlayStore,
     formatError: messageFromError,
@@ -143,7 +145,7 @@ export function activate(context: vscode.ExtensionContext): void {
           }
         }
         profilesTreeProvider.refresh();
-        await refreshDatabaseStatus(statusBar, profiles, store);
+        await refreshDatabaseStatus(statusBar, profiles, store, localizer);
         await vscodeApi.window.showInformationMessage(
           `${added.name} saved as a global database profile${added.active ? " and set as active" : ""}.`,
         );
@@ -158,11 +160,11 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       profilesTreeProvider.refresh();
-      await refreshDatabaseStatus(statusBar, profiles, store);
+      await refreshDatabaseStatus(statusBar, profiles, store, localizer);
       await vscodeApi.window.showInformationMessage(`Active database set to ${activated.name}.`);
     }),
     vscodeApi.commands.registerCommand("gptdba.setActiveDatabase", async () => {
-      const profile = await chooseDatabaseProfile(vscodeApi, profiles);
+      const profile = await chooseDatabaseProfile(vscodeApi, profiles, localizer);
       if (!profile) {
         return;
       }
@@ -173,7 +175,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       profilesTreeProvider.refresh();
-      await refreshDatabaseStatus(statusBar, profiles, store);
+      await refreshDatabaseStatus(statusBar, profiles, store, localizer);
       await vscodeApi.window.showInformationMessage(`Active database set to ${activated.name}.`);
     }),
     vscodeApi.commands.registerCommand("gptdba.listDatabaseProfiles", async () => {
@@ -417,7 +419,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  void refreshDatabaseStatus(statusBar, profiles, store);
+  void refreshDatabaseStatus(statusBar, profiles, store, localizer);
   void databaseCommands.restoreTreeFilterState();
   void vscodeApi.commands.executeCommand("setContext", "gptdba.tablesByTagViewActive", profilesTreeProvider.isTablesByTagViewActive());
 }
@@ -541,7 +543,11 @@ export function deactivate(): void {
   // No extension resources to release yet.
 }
 
-export function createCommandHandlers(store: MetadataStore, aiProvider: AiProvider): CommandHandlers {
+export function createCommandHandlers(
+  store: MetadataStore,
+  aiProvider: AiProvider,
+  localizer: Localizer = createLocalizerFromLookup(() => undefined),
+): CommandHandlers {
   const searchService = new SearchService(store);
   const erdService = new ErdService(store);
   const sqlService = new TextToSqlService(searchService, aiProvider);
@@ -551,7 +557,7 @@ export function createCommandHandlers(store: MetadataStore, aiProvider: AiProvid
     async searchTablesAndColumns(query: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
         const results = await searchService.search(query, 5);
-        return createSearchPresentationModel(results).lines.join("\n");
+      return createSearchPresentationModel(results, localizer).lines.join("\n");
       });
     },
     async openErdAroundTable(tableId: string): Promise<string> {
@@ -563,13 +569,13 @@ export function createCommandHandlers(store: MetadataStore, aiProvider: AiProvid
     async generateSqlDraft(question: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
         const draft = await sqlService.generateDraft(question);
-        return createSqlDraftPresentationModel(draft).body;
+      return createSqlDraftPresentationModel(draft, localizer).body;
       });
     },
     async analyzeTableImpact(tableId: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
         const candidates = await impactService.analyze(tableId, 1);
-        return createImpactPresentationModel(candidates).lines.join("\n");
+      return createImpactPresentationModel(candidates, localizer).lines.join("\n");
       });
     },
   };
@@ -932,9 +938,10 @@ async function promptForColumnMetadata(
 async function chooseDatabaseProfile(
   vscodeApi: typeof vscode,
   profiles: DatabaseProfileManager,
+  localizer: Localizer = createLocalizerFromLookup(() => undefined),
 ): Promise<DatabaseProfileSummary | undefined> {
   const profileList = await profiles.listProfiles();
-  const model = createDatabaseProfileSelectionPresentationModel(profileList);
+  const model = createDatabaseProfileSelectionPresentationModel(profileList, localizer);
   if (model.options.length === 0) {
     await vscodeApi.window.showInformationMessage(model.emptyStateMessage);
     return undefined;
@@ -1592,9 +1599,10 @@ async function refreshDatabaseStatus(
   statusBar: vscode.StatusBarItem,
   profiles: DatabaseProfileManager,
   store: MetadataStore,
+  localizer: Localizer = createLocalizerFromLookup(() => undefined),
 ): Promise<void> {
   const [activeProfile, latestRun] = await Promise.all([profiles.getActiveProfile(), store.getLatestRun()]);
-  const presentation = createDatabaseStatusPresentationModel({ activeProfile, latestRun });
+  const presentation = createDatabaseStatusPresentationModel({ activeProfile, latestRun }, localizer);
   statusBar.text = presentation.text;
   statusBar.tooltip = presentation.tooltip;
   statusBar.show();
