@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Background, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState } from "@xyflow/react";
+import { Background, Controls, PanOnScrollMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState } from "@xyflow/react";
 import { ErdPresentationModel } from "../../core/erdPresentationModel";
 import { toErdFlowModel } from "./erdFlowModel";
 import { ErdTableNode } from "./ErdTableNode";
@@ -58,6 +58,10 @@ export function ErdApp({ model, view, vscode }: { model: unknown; view: ErdViewS
             fitView
             minZoom={0.25}
             maxZoom={2}
+            zoomOnScroll={false}
+            zoomActivationKeyCode={["Meta", "Control"]}
+            panOnScroll
+            panOnScrollMode={PanOnScrollMode.Free}
             nodesDraggable
             nodesConnectable={false}
             onNodesChange={onNodesChange}
