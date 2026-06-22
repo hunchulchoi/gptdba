@@ -394,6 +394,55 @@ export function renderTableDetailsWebviewHtml(
       display: none;
     }
 
+    .property-tabs {
+      display: flex;
+      align-items: flex-end;
+      gap: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-top: 4px;
+      padding: 0 0 0 2px;
+      overflow-x: auto;
+    }
+
+    .property-tab-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 0 2px 8px;
+      border: 0;
+      border-bottom: 3px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      white-space: nowrap;
+      font-weight: 650;
+    }
+
+    .property-tab-button[aria-selected="true"] {
+      border-bottom-color: var(--text);
+      color: var(--text);
+    }
+
+    .property-tab-icon {
+      color: var(--property-tab-color, var(--accent));
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .property-panel {
+      padding-top: 14px;
+    }
+
+    .property-panel[hidden] {
+      display: none;
+    }
+
+    .placeholder-panel {
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      padding: 14px;
+    }
+
     .data-toolbar {
       display: flex;
       align-items: flex-start;
@@ -570,7 +619,7 @@ export function renderTableDetailsWebviewHtml(
         </div>
       </header>
       <div class="tabs" role="tablist" aria-label="Table details tabs">
-        <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">Details</button>
+        <button class="tab-button" type="button" role="tab" id="details-tab" aria-controls="details-panel" aria-selected="true">속성</button>
         <button class="tab-button" type="button" role="tab" id="data-tab" aria-controls="data-panel" aria-selected="false">Data</button>
       </div>
     </div>
@@ -590,19 +639,36 @@ export function renderTableDetailsWebviewHtml(
       </div>
       <label class="kv"><span class="label">Memo</span><textarea name="table-memo" data-original="${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}">${escapeHtml(formatMemo(model.tableMetadata.comment, model.tableMetadata.note))}</textarea></label>
     </section>
-    <section>
-      <h2>Columns</h2>
-      ${renderColumns(model)}
-    </section>
-    <section>
-      <h2>Keys and Relationships</h2>
-      ${renderPrimaryKeys(model)}
-      ${renderRelationships(model)}
-    </section>
-    <section>
-      <h2>Indexes</h2>
-      ${renderIndexes(model)}
-    </section>
+        <section>
+          <h2>속성</h2>
+          <div class="property-tabs" role="tablist" aria-label="속성 탭">
+            ${renderPropertyTab("property-ddl", "DDL", "D", "#89d185", true)}
+            ${renderPropertyTab("property-columns", "열", "C", "#3794ff")}
+            ${renderPropertyTab("property-foreign-keys", "외래 키", "FK", "#d19a66")}
+            ${renderPropertyTab("property-indexes", "인덱스", "IX", "#c586c0")}
+            ${renderPropertyTab("property-triggers", "트리거", "TR", "#9d9d9d")}
+            ${renderPropertyTab("property-checks", "체크", "CK", "#f44747")}
+          </div>
+          <div class="property-panel" id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab">
+            <div class="placeholder-panel">DDL 미리보기는 아직 제공되지 않습니다.</div>
+          </div>
+          <div class="property-panel" id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab" hidden>
+            ${renderColumns(model)}
+          </div>
+          <div class="property-panel" id="property-foreign-keys-panel" role="tabpanel" aria-labelledby="property-foreign-keys-tab" hidden>
+            ${renderPrimaryKeys(model)}
+            ${renderRelationships(model)}
+          </div>
+          <div class="property-panel" id="property-indexes-panel" role="tabpanel" aria-labelledby="property-indexes-tab" hidden>
+            ${renderIndexes(model)}
+          </div>
+          <div class="property-panel" id="property-triggers-panel" role="tabpanel" aria-labelledby="property-triggers-tab" hidden>
+            <div class="placeholder-panel">트리거 메타데이터는 아직 제공되지 않습니다.</div>
+          </div>
+          <div class="property-panel" id="property-checks-panel" role="tabpanel" aria-labelledby="property-checks-tab" hidden>
+            <div class="placeholder-panel">체크 제약 메타데이터는 아직 제공되지 않습니다.</div>
+          </div>
+        </section>
     <section id="statistics-panel">
       <h2>Statistics</h2>
       <p class="muted" id="statisticsUnavailable">${escapeHtml(model.statistics.message)}</p>
@@ -782,6 +848,17 @@ export function renderTableDetailsWebviewHtml(
       }
     }
 
+    function selectPropertyTab(tabId) {
+      document.querySelectorAll(".property-tab-button").forEach((button) => {
+        const selected = button.id === tabId;
+        button.setAttribute("aria-selected", String(selected));
+        const panelId = button.getAttribute("aria-controls");
+        if (panelId) {
+          document.getElementById(panelId).hidden = !selected;
+        }
+      });
+    }
+
     function loadTableData() {
       tableDataLoaded = true;
       document.getElementById("table-data-status").textContent = "Loading data...";
@@ -897,6 +974,9 @@ export function renderTableDetailsWebviewHtml(
 
     document.getElementById("details-tab").addEventListener("click", () => selectTab("details-tab"));
     document.getElementById("data-tab").addEventListener("click", () => selectTab("data-tab"));
+    document.querySelectorAll(".property-tab-button").forEach((button) => {
+      button.addEventListener("click", () => selectPropertyTab(button.id));
+    });
     document.getElementById("load-table-data").addEventListener("click", loadTableData);
   </script>
   <script type="module" src="${escapeHtml(tableDataScriptUri)}"></script>
@@ -907,6 +987,16 @@ export function renderTableDetailsWebviewHtml(
 export interface TableDetailsWebviewAssets {
   tableDataScriptUri: string;
   tableDataStyleUri: string;
+}
+
+function renderPropertyTab(
+  id: string,
+  label: string,
+  icon: string,
+  color: string,
+  selected = false,
+): string {
+  return `<button class="property-tab-button" type="button" role="tab" id="${id}-tab" aria-controls="${id}-panel" aria-selected="${selected ? "true" : "false"}" style="--property-tab-color: ${escapeHtml(color)}"><span class="property-tab-icon" aria-hidden="true">${escapeHtml(icon)}</span>${escapeHtml(label)}</button>`;
 }
 
 function renderFavoriteToggle(favorite: boolean): string {
