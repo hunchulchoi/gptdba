@@ -16,6 +16,25 @@ export interface TableDataGridColumnMetadata {
 
 export type TableDataGridMetadata = Record<string, TableDataGridColumnMetadata>;
 
+export const TABLE_DATA_GRID_THEME = {
+  accentColor: "var(--vscode-focusBorder)",
+  accentFg: "var(--vscode-editor-foreground)",
+  accentLight: "color-mix(in srgb, var(--vscode-focusBorder) 22%, transparent)",
+  bgCell: "var(--vscode-editor-background)",
+  bgCellMedium: "var(--vscode-sideBar-background, var(--vscode-editor-background))",
+  bgHeader: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",
+  bgHeaderHasFocus: "var(--vscode-list-focusBackground)",
+  bgHeaderHovered: "var(--vscode-list-hoverBackground)",
+  borderColor: "var(--vscode-panel-border)",
+  drilldownBorder: "var(--vscode-focusBorder)",
+  horizontalBorderColor: "var(--vscode-panel-border)",
+  textDark: "var(--vscode-editor-foreground)",
+  textMedium: "var(--vscode-editor-foreground)",
+  textLight: "var(--vscode-descriptionForeground)",
+  textHeader: "var(--vscode-editor-foreground)",
+  textHeaderSelected: "var(--vscode-editor-foreground)",
+};
+
 export function createTableDataGridColumns(
   columns: string[],
   commentsByColumn: Record<string, string>,

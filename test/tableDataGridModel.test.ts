@@ -4,6 +4,7 @@ import {
   createTableDataGridMetadata,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
+  TABLE_DATA_GRID_THEME,
 } from "../src/webviews/tableDataGrid/tableDataGridModel";
 
 describe("tableDataGridModel", () => {
@@ -43,5 +44,16 @@ describe("tableDataGridModel", () => {
     );
 
     expect(metadata.AMOUNT).toEqual({ comment: "Amount comment", dataType: "NUMBER(10)" });
+  });
+
+  it("uses VS Code theme colors for grid cells and text", () => {
+    expect(TABLE_DATA_GRID_THEME).toMatchObject({
+      bgCell: "var(--vscode-editor-background)",
+      bgHeader: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",
+      textDark: "var(--vscode-editor-foreground)",
+      textMedium: "var(--vscode-editor-foreground)",
+      textHeader: "var(--vscode-editor-foreground)",
+      borderColor: "var(--vscode-panel-border)",
+    });
   });
 });

@@ -11,6 +11,7 @@ import {
   createTableDataGridMetadata,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
+  TABLE_DATA_GRID_THEME,
   TableDataGridColumn,
 } from "./tableDataGridModel";
 
@@ -93,6 +94,7 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
       columns={gridColumns}
       getCellContent={getCellContent}
       rows={preview.rows.length}
+      theme={TABLE_DATA_GRID_THEME}
       rowMarkers="none"
       freezeColumns={1}
       smoothScrollX
