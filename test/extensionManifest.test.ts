@@ -57,12 +57,12 @@ describe("extension manifest", () => {
         {
           command: "gptdba.searchTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema",
-          group: "inline@4",
+          group: "inline@1",
         },
         {
           command: "gptdba.refreshTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema",
-          group: "inline@5",
+          group: "inline@2",
         },
         {
           command: "gptdba.openErdFromTablesGroup",
@@ -77,22 +77,22 @@ describe("extension manifest", () => {
         {
           command: "gptdba.showFavoriteTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.favoriteTableFilterActive",
-          group: "inline@2",
+          group: "inline@4",
         },
         {
           command: "gptdba.showAllTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.favoriteTableFilterActive",
-          group: "inline@2",
+          group: "inline@4",
         },
         {
           command: "gptdba.hideUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.unusedTableFilterActive",
-          group: "inline@3",
+          group: "inline@5",
         },
         {
           command: "gptdba.showUnusedTables",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.unusedTableFilterActive",
-          group: "inline@3",
+          group: "inline@5",
         },
       ]),
     );
@@ -101,12 +101,12 @@ describe("extension manifest", () => {
         {
           command: "gptdba.showTablesByTag",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && !gptdba.tablesByTagViewActive",
-          group: "inline@1",
+          group: "inline@3",
         },
         {
           command: "gptdba.showTablesAsList",
           when: "view == gptdba.databaseProfiles && viewItem == databaseSchema && gptdba.tablesByTagViewActive",
-          group: "inline@1",
+          group: "inline@3",
         },
       ]),
     );

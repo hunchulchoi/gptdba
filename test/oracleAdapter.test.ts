@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
+import { ORACLE_SCHEMA_OBJECT_SQL, normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
 
 describe("normalizeOracleMetadataRows", () => {
+  it("collects Oracle triggers from all_triggers", () => {
+    expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("from all_triggers");
+    expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("trigger_name as object_name");
+    expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("'TRIGGER' as object_type");
+  });
+
   it("normalizes Oracle tables, row counts, and columns", () => {
     const metadata = normalizeOracleMetadataRows(
       "XEPDB1",

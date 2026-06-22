@@ -24,6 +24,19 @@ export interface OracleSchemaObjectRow {
   object_type: "PROCEDURE" | "FUNCTION" | "PACKAGE" | "TRIGGER" | "SEQUENCE";
 }
 
+export const ORACLE_SCHEMA_OBJECT_SQL = `
+select owner, object_name, object_type
+from all_objects
+where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'SEQUENCE')
+  and owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+  and generated = 'N'
+union all
+select owner, trigger_name as object_name, 'TRIGGER' as object_type
+from all_triggers
+where owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+order by owner, object_type, object_name
+`;
+
 export interface OracleForeignKeyRow {
   owner: string;
   constraint_name: string;
@@ -216,14 +229,7 @@ export class OracleAdapter implements DbAdapter {
         options,
       );
       const schemaObjectResult = await connection.execute<OracleSchemaObjectRow>(
-        `
-        select owner, object_name, object_type
-        from all_objects
-        where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'TRIGGER', 'SEQUENCE')
-          and owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
-          and generated = 'N'
-        order by owner, object_type, object_name
-        `,
+        ORACLE_SCHEMA_OBJECT_SQL,
         {},
         options,
       );
