@@ -39,6 +39,10 @@ export const EN_MESSAGES = {
   "profileForm.actions.submit": "Save",
   "profileForm.actions.testConnection": "Test Connection",
   "profileForm.actions.cancel": "Cancel",
+  "tree.emptyMetadata.label": "No indexed metadata found",
+  "tree.emptyMetadata.description": "Run GPTDBA: Index Database Metadata",
+  "tree.emptyMetadata.tooltip": "Index active database show schemas, tables, columns here.",
+  "webview.profileForm.documentTitle": "Add Database Profile",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;

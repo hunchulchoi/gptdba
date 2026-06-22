@@ -14,6 +14,7 @@ import {
   formatDatabaseProfileConnection,
   DatabaseProfilesPresentationItem,
 } from "../core/databaseProfilesPresentationModel";
+import { defaultLocalizer, Localizer } from "../core/i18n";
 
 const TREE_ITEM_NONE = 0;
 const TREE_ITEM_COLLAPSED = 1;
@@ -163,6 +164,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     commandIds: Partial<DatabaseProfilesTreeCommandIds> = {},
     private readonly iconFactory: TreeIconFactory = icon,
     private readonly overlayStore?: SemanticOverlayReader,
+    private readonly localizer: Localizer = defaultLocalizer,
   ) {
     if (isMetadataStore(metadataStoreOrCommandIds)) {
       this.metadataStore = metadataStoreOrCommandIds;
@@ -333,7 +335,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     try {
       const tables = await this.metadataStore.listTables();
       if (tables.length === 0) {
-        return [createEmptyMetadataTreeItem(this.iconFactory)];
+        return [createEmptyMetadataTreeItem(this.iconFactory, this.localizer)];
       }
 
       return [
@@ -351,7 +353,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       ];
     } catch (error) {
       if (isMissingMetadataError(error)) {
-        return [createEmptyMetadataTreeItem(this.iconFactory)];
+        return [createEmptyMetadataTreeItem(this.iconFactory, this.localizer)];
       }
 
       throw error;
@@ -889,12 +891,15 @@ function compareTagCategories(left: string, right: string): number {
   return left.localeCompare(right);
 }
 
-function createEmptyMetadataTreeItem(iconFactory: TreeIconFactory = icon): DatabaseProfilesTreeItem {
+function createEmptyMetadataTreeItem(
+  iconFactory: TreeIconFactory = icon,
+  localizer: Localizer = defaultLocalizer,
+): DatabaseProfilesTreeItem {
   return {
     nodeType: "emptyMetadata",
-    label: "No indexed metadata found",
-    description: "Run GPTDBA: Index Database Metadata",
-    tooltip: "Index the active database to show schemas, tables, and columns here.",
+    label: localizer.t("tree.emptyMetadata.label"),
+    description: localizer.t("tree.emptyMetadata.description"),
+    tooltip: localizer.t("tree.emptyMetadata.tooltip"),
     iconPath: iconFactory(TREE_ICONS.empty),
     collapsibleState: TREE_ITEM_NONE,
     contextValue: "databaseMetadataEmptyState",

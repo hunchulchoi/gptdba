@@ -3,12 +3,14 @@ import { createDatabaseProfileFormModel, DatabaseProfileFormModel } from "../cor
 import {
   createDatabaseProfileFormPresentationModel,
 } from "../core/databaseProfileFormPresentationModel";
+import { defaultLocalizer, Localizer } from "../core/i18n";
 
 export function renderDatabaseProfileFormHtml(
   model: DatabaseProfileFormModel = createDatabaseProfileFormModel(),
   cspSource = "vscode-resource:",
+  localizer: Localizer = defaultLocalizer,
 ): string {
-  const viewModel = createDatabaseProfileFormPresentationModel(model);
+  const viewModel = createDatabaseProfileFormPresentationModel(model, localizer);
   const nonce = createNonce();
   const themeClass = `theme-${viewModel.theme.accent}`;
   return `<!DOCTYPE html>
@@ -17,7 +19,7 @@ export function renderDatabaseProfileFormHtml(
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Add Database Profile</title>
+  <title>${escapeHtml(localizer.t("webview.profileForm.documentTitle"))}</title>
     <style>
       :root {
         color-scheme: light dark;

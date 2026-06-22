@@ -112,6 +112,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return new vscodeApi.ThemeIcon(iconId, color ? new vscodeApi.ThemeColor(color) : undefined);
     },
     overlayStore,
+    localizer,
   );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);
   statusBar.command = "gptdba.indexDatabaseMetadata";
@@ -131,7 +132,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(statusBar);
   context.subscriptions.push(
     vscodeApi.commands.registerCommand("gptdba.addDatabaseProfile", async () => {
-      const profile = await promptForDatabaseProfile(vscodeApi, adapterRegistry);
+      const profile = await promptForDatabaseProfile(vscodeApi, adapterRegistry, localizer);
       if (!profile) {
         return;
       }
@@ -748,6 +749,7 @@ function isMissingMetadataError(error: unknown): boolean {
 async function promptForDatabaseProfile(
   vscodeApi: typeof vscode,
   adapters: DbAdapterRegistry,
+  localizer: Localizer = createLocalizerFromLookup(() => undefined),
 ): Promise<DatabaseProfileInput | undefined> {
   return await new Promise<DatabaseProfileInput | undefined>((resolve) => {
     const panel = vscodeApi.window.createWebviewPanel(
@@ -770,7 +772,7 @@ async function promptForDatabaseProfile(
       panel.dispose();
     };
 
-    panel.webview.html = renderDatabaseProfileFormHtml(undefined, panel.webview.cspSource);
+    panel.webview.html = renderDatabaseProfileFormHtml(undefined, panel.webview.cspSource, localizer);
     panel.webview.onDidReceiveMessage((message: { type?: string; profile?: unknown }) => {
       if (message.type === "cancel") {
         finish(undefined);

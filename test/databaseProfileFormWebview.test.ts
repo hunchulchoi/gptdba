@@ -4,6 +4,7 @@ import {
   createDatabaseProfileFormModel,
   parseDatabaseProfileFormSubmission,
 } from "../src/core/databaseProfileForm";
+import { createFallbackLocalizer } from "../src/core/i18n";
 import {
   DatabaseProfileInput,
   DatabaseProfileManager,
@@ -13,6 +14,25 @@ import {
 import { renderDatabaseProfileFormHtml } from "../src/views/databaseProfileFormWebview";
 
 describe("databaseProfileFormWebview", () => {
+  it("renders localized profile form chrome", () => {
+    const localizer = createFallbackLocalizer({
+      "profileForm.title": "새 연결",
+      "profileForm.subtitle": "GPTDBA에서 재사용할 데이터베이스 연결 프로필을 저장합니다.",
+      "profileForm.sections.primaryTitle": "연결 정보",
+      "profileForm.fields.name.label": "연결 이름",
+      "profileForm.actions.submit": "저장",
+      "profileForm.actions.testConnection": "연결 테스트",
+      "profileForm.actions.cancel": "취소",
+      "webview.profileForm.documentTitle": "GPTDBA 연결",
+    });
+
+    const html = renderDatabaseProfileFormHtml(createDatabaseProfileFormModel(), "vscode-resource:", localizer);
+
+    expect(html).toContain("<title>GPTDBA 연결</title>");
+    expect(html).toContain("새 연결");
+    expect(html).toContain("연결 이름");
+    expect(html).toContain("연결 테스트");
+  });
   it("renders a sectioned database profile form with theme and validation hooks", () => {
     const html = renderDatabaseProfileFormHtml({
       name: "Warehouse",
