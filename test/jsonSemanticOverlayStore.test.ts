@@ -122,6 +122,28 @@ describe("JsonSemanticOverlayStore", () => {
     ]);
   });
 
+  it("serializes concurrent metadata saves without losing JSONL records", async () => {
+    const store = new JsonSemanticOverlayStore(dir);
+
+    await Promise.all(Array.from({ length: 20 }, (_, index) =>
+      store.saveColumnMetadata("profile-1", `column:orders.col_${index}`, {
+        comment: `Column ${index}`,
+        personalInfo: index % 2 === 0,
+        encrypted: index % 3 === 0,
+      }),
+    ));
+
+    const jsonl = await readFile(`${dir}/table-metadata-overlays.jsonl`, "utf8");
+    const records = jsonl.trim().split("\n").map((line) => JSON.parse(line));
+    expect(records).toHaveLength(20);
+    expect(records.map((record) => record.columnId).sort()).toEqual(
+      Array.from({ length: 20 }, (_, index) => `column:orders.col_${index}`).sort(),
+    );
+
+    const overlay = await store.getOverlay("profile-1");
+    expect(overlay.columnMetadata).toHaveLength(20);
+  });
+
   it("saves object metadata through a schema-object overlay accessor", async () => {
     const store = new JsonSemanticOverlayStore(dir);
 

@@ -26,6 +26,7 @@ type JsonlOverlayRecord =
 export class JsonSemanticOverlayStore {
   private readonly filePath: string;
   private readonly legacyFilePath: string;
+  private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly directory: string) {
     this.filePath = join(directory, "table-metadata-overlays.jsonl");
@@ -63,36 +64,36 @@ export class JsonSemanticOverlayStore {
     objectKind: SchemaObjectKind,
     input: TableMetadataInput,
   ): Promise<SemanticOverlay> {
-    const records = await this.loadRecords();
-    const updatedAt = new Date().toISOString();
-    const index = records.findIndex(
-      (record) =>
-        record.profileId === profileId &&
-        ((record.kind === "object" && record.objectId === objectId) || (record.kind === "table" && record.tableId === objectId)),
-    );
-    const existing = index >= 0 && (records[index].kind === "object" || records[index].kind === "table") ? records[index] : undefined;
-    const next: JsonlOverlayRecord = {
-      kind: "object",
-      profileId,
-      objectId,
-      objectKind,
-      usageStatus: input.usageStatus ?? existing?.usageStatus,
-      comment: input.comment ?? existing?.comment,
-      note: input.note ?? existing?.note,
-      tags: input.tags ?? existing?.tags,
-      favorite: input.favorite ?? existing?.favorite,
-      columns: input.columns ?? existing?.columns,
-      updatedAt,
-    };
+    return this.mutateRecords(async (records) => {
+      const updatedAt = new Date().toISOString();
+      const index = records.findIndex(
+        (record) =>
+          record.profileId === profileId &&
+          ((record.kind === "object" && record.objectId === objectId) || (record.kind === "table" && record.tableId === objectId)),
+      );
+      const existing = index >= 0 && (records[index].kind === "object" || records[index].kind === "table") ? records[index] : undefined;
+      const next: JsonlOverlayRecord = {
+        kind: "object",
+        profileId,
+        objectId,
+        objectKind,
+        usageStatus: input.usageStatus ?? existing?.usageStatus,
+        comment: input.comment ?? existing?.comment,
+        note: input.note ?? existing?.note,
+        tags: input.tags ?? existing?.tags,
+        favorite: input.favorite ?? existing?.favorite,
+        columns: input.columns ?? existing?.columns,
+        updatedAt,
+      };
 
-    if (index >= 0) {
-      records[index] = next;
-    } else {
-      records.push(next);
-    }
+      if (index >= 0) {
+        records[index] = next;
+      } else {
+        records.push(next);
+      }
 
-    await this.saveRecords(records);
-    return recordsToOverlay(profileId, records);
+      return recordsToOverlay(profileId, records);
+    });
   }
 
   async saveColumnMetadata(
@@ -100,52 +101,52 @@ export class JsonSemanticOverlayStore {
     columnId: string,
     input: ColumnMetadataInput,
   ): Promise<SemanticOverlay> {
-    const records = await this.loadRecords();
-    const updatedAt = new Date().toISOString();
-    const index = records.findIndex(
-      (record) => record.kind === "column" && record.profileId === profileId && record.columnId === columnId,
-    );
-    const existing = index >= 0 && records[index].kind === "column" ? records[index] : undefined;
-    const next: JsonlOverlayRecord = {
-      kind: "column",
-      profileId,
-      columnId,
-      comment: input.comment ?? existing?.comment,
-      note: input.note ?? existing?.note,
-      personalInfo: input.personalInfo ?? existing?.personalInfo,
-      encrypted: input.encrypted ?? existing?.encrypted,
-      updatedAt,
-    };
+    return this.mutateRecords(async (records) => {
+      const updatedAt = new Date().toISOString();
+      const index = records.findIndex(
+        (record) => record.kind === "column" && record.profileId === profileId && record.columnId === columnId,
+      );
+      const existing = index >= 0 && records[index].kind === "column" ? records[index] : undefined;
+      const next: JsonlOverlayRecord = {
+        kind: "column",
+        profileId,
+        columnId,
+        comment: input.comment ?? existing?.comment,
+        note: input.note ?? existing?.note,
+        personalInfo: input.personalInfo ?? existing?.personalInfo,
+        encrypted: input.encrypted ?? existing?.encrypted,
+        updatedAt,
+      };
 
-    if (index >= 0) {
-      records[index] = next;
-    } else {
-      records.push(next);
-    }
+      if (index >= 0) {
+        records[index] = next;
+      } else {
+        records.push(next);
+      }
 
-    await this.saveRecords(records);
-    return recordsToOverlay(profileId, records);
+      return recordsToOverlay(profileId, records);
+    });
   }
 
   async addSemanticRelation(profileId: string, input: SemanticRelationInput): Promise<SemanticOverlay> {
-    const records = await this.loadRecords();
-    const createdAt = new Date().toISOString();
-    const relation: JsonlOverlayRecord = {
-      kind: "virtualForeignKey",
-      profileId,
-      id: randomUUID(),
-      sourceTableId: input.sourceTableId,
-      sourceColumnId: input.sourceColumnId,
-      targetTableId: input.targetTableId,
-      targetColumnId: input.targetColumnId,
-      label: input.label,
-      note: input.note,
-      createdAt,
-    };
+    return this.mutateRecords(async (records) => {
+      const createdAt = new Date().toISOString();
+      const relation: JsonlOverlayRecord = {
+        kind: "virtualForeignKey",
+        profileId,
+        id: randomUUID(),
+        sourceTableId: input.sourceTableId,
+        sourceColumnId: input.sourceColumnId,
+        targetTableId: input.targetTableId,
+        targetColumnId: input.targetColumnId,
+        label: input.label,
+        note: input.note,
+        createdAt,
+      };
 
-    records.push(relation);
-    await this.saveRecords(records);
-    return recordsToOverlay(profileId, records);
+      records.push(relation);
+      return recordsToOverlay(profileId, records);
+    });
   }
 
   async getJsonlPath(): Promise<string> {
@@ -182,6 +183,17 @@ export class JsonSemanticOverlayStore {
   private async saveRecords(records: JsonlOverlayRecord[]): Promise<void> {
     await mkdir(this.directory, { recursive: true });
     await writeFile(this.filePath, records.map((record) => JSON.stringify(record)).join("\n") + "\n", "utf8");
+  }
+
+  private mutateRecords<T>(mutator: (records: JsonlOverlayRecord[]) => Promise<T> | T): Promise<T> {
+    const operation = this.mutationQueue.then(async () => {
+      const records = await this.loadRecords();
+      const result = await mutator(records);
+      await this.saveRecords(records);
+      return result;
+    });
+    this.mutationQueue = operation.then(() => undefined, () => undefined);
+    return operation;
   }
 
   private async loadLegacyRecords(): Promise<JsonlOverlayRecord[]> {
