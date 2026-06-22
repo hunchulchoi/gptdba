@@ -22,6 +22,31 @@ function readManifest(): ExtensionManifest {
   return JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8")) as ExtensionManifest;
 }
 
+function readJsonFile(path: string): unknown {
+  return JSON.parse(readFileSync(join(__dirname, "..", path), "utf8"));
+}
+
+function collectNlsKeys(value: unknown, keys = new Set<string>()): Set<string> {
+  if (typeof value === "string") {
+    const match = /^%(.+)%$/.exec(value);
+    if (match) {
+      keys.add(match[1]);
+    }
+    return keys;
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectNlsKeys(item, keys));
+    return keys;
+  }
+
+  if (value && typeof value === "object") {
+    Object.values(value).forEach((item) => collectNlsKeys(item, keys));
+  }
+
+  return keys;
+}
+
 describe("extension manifest", () => {
   it("packages VSIX artifacts into an ignored output directory", () => {
     const manifest = readManifest();
@@ -32,6 +57,17 @@ describe("extension manifest", () => {
     expect(gitignore).toContain("*.vsix");
   });
 
+  it("declares every manifest localization key in English and Korean catalogs", () => {
+    const manifest = readJsonFile("package.json");
+    const english = readJsonFile("package.nls.json") as Record<string, string>;
+    const korean = readJsonFile("package.nls.ko.json") as Record<string, string>;
+    const keys = [...collectNlsKeys(manifest)].sort();
+
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => !english[key])).toEqual([]);
+    expect(keys.filter((key) => !korean[key])).toEqual([]);
+  });
+
   it("contributes GPTDBA as its own activity bar container", () => {
     const manifest = readManifest();
 
@@ -39,11 +75,11 @@ describe("extension manifest", () => {
       id: "gptdba",
       title: "GPTDBA",
       icon: "media/gptdba-activitybar.svg",
-    });
-    expect(manifest.contributes?.views?.gptdba ?? []).toContainEqual({
-      id: "gptdba.databaseProfiles",
-      name: "Database Profiles",
-    });
+      });
+      expect(manifest.contributes?.views?.gptdba ?? []).toContainEqual({
+        id: "gptdba.databaseProfiles",
+        name: "%gptdba.views.databaseProfiles.name%",
+      });
     expect(manifest.contributes?.views?.explorer ?? []).not.toContainEqual(
       expect.objectContaining({ id: "gptdba.databaseProfiles" }),
     );
@@ -114,47 +150,47 @@ describe("extension manifest", () => {
       expect.arrayContaining([
         expect.objectContaining({
           command: "gptdba.searchTables",
-          title: "GPTDBA: Search Tables",
+          title: "%gptdba.commands.searchTables.title%",
           icon: "$(search)",
         }),
         expect.objectContaining({
           command: "gptdba.refreshTables",
-          title: "GPTDBA: Refresh Tables",
+          title: "%gptdba.commands.refreshTables.title%",
           icon: "$(refresh)",
         }),
         expect.objectContaining({
           command: "gptdba.openErdFromTablesGroup",
-          title: "GPTDBA: Open Full ERD",
+          title: "%gptdba.commands.openErdFromTablesGroup.title%",
           icon: "$(type-hierarchy)",
         }),
         expect.objectContaining({
           command: "gptdba.showFavoriteTables",
-          title: "GPTDBA: Show Favorite Tables",
+          title: "%gptdba.commands.showFavoriteTables.title%",
           icon: "$(star)",
         }),
         expect.objectContaining({
           command: "gptdba.showAllTables",
-          title: "GPTDBA: Show All Tables",
+          title: "%gptdba.commands.showAllTables.title%",
           icon: "$(star-full)",
         }),
         expect.objectContaining({
           command: "gptdba.hideUnusedTables",
-          title: "GPTDBA: Hide Unused Tables",
+          title: "%gptdba.commands.hideUnusedTables.title%",
           icon: "$(filter)",
         }),
         expect.objectContaining({
           command: "gptdba.showUnusedTables",
-          title: "GPTDBA: Show Unused Tables",
+          title: "%gptdba.commands.showUnusedTables.title%",
           icon: "$(filter-filled)",
         }),
         expect.objectContaining({
           command: "gptdba.showTablesByTag",
-          title: "GPTDBA: Show Tables by Tag",
+          title: "%gptdba.commands.showTablesByTag.title%",
           icon: "$(tag)",
         }),
         expect.objectContaining({
           command: "gptdba.showTablesAsList",
-          title: "GPTDBA: Show Tables as List",
+          title: "%gptdba.commands.showTablesAsList.title%",
           icon: "$(list-tree)",
         }),
       ]),
@@ -177,7 +213,7 @@ describe("extension manifest", () => {
       expect.arrayContaining([
         expect.objectContaining({
           command: "gptdba.indexDatabaseMetadata",
-          title: "GPTDBA: Index Database Metadata",
+          title: "%gptdba.commands.indexDatabaseMetadata.title%",
           icon: "$(refresh)",
         }),
       ]),
@@ -235,12 +271,30 @@ describe("extension manifest", () => {
     );
     expect(manifest.contributes?.commands ?? []).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ command: "gptdba.openTableDetails", title: "GPTDBA: Open Table Details" }),
-        expect.objectContaining({ command: "gptdba.editTableMetadata", title: "GPTDBA: Edit Table Metadata" }),
-        expect.objectContaining({ command: "gptdba.editColumnMetadata", title: "GPTDBA: Edit Column Metadata" }),
-        expect.objectContaining({ command: "gptdba.addFavoriteTable", title: "GPTDBA: Add Favorite" }),
-        expect.objectContaining({ command: "gptdba.removeFavoriteTable", title: "GPTDBA: Remove Favorite" }),
-        expect.objectContaining({ command: "gptdba.openMetadataJsonl", title: "GPTDBA: Open Metadata JSONL" }),
+        expect.objectContaining({
+          command: "gptdba.openTableDetails",
+          title: "%gptdba.commands.openTableDetails.title%",
+        }),
+        expect.objectContaining({
+          command: "gptdba.editTableMetadata",
+          title: "%gptdba.commands.editTableMetadata.title%",
+        }),
+        expect.objectContaining({
+          command: "gptdba.editColumnMetadata",
+          title: "%gptdba.commands.editColumnMetadata.title%",
+        }),
+        expect.objectContaining({
+          command: "gptdba.addFavoriteTable",
+          title: "%gptdba.commands.addFavoriteTable.title%",
+        }),
+        expect.objectContaining({
+          command: "gptdba.removeFavoriteTable",
+          title: "%gptdba.commands.removeFavoriteTable.title%",
+        }),
+        expect.objectContaining({
+          command: "gptdba.openMetadataJsonl",
+          title: "%gptdba.commands.openMetadataJsonl.title%",
+        }),
       ]),
     );
   });

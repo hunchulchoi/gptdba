@@ -1,7 +1,7 @@
 {
   "name": "gptdba",
   "displayName": "GPTDBA",
-  "description": "Local database metadata search, ERD context, SQL drafts, and impact analysis for VS Code.",
+  "description": "%gptdba.description%",
   "version": "0.0.1",
   "private": true,
   "icon": "media/gptdba-icon-128.png",
@@ -55,7 +55,7 @@
       "gptdba": [
         {
           "id": "gptdba.databaseProfiles",
-          "name": "Database Profiles"
+          "name": "%gptdba.views.databaseProfiles.name%"
         }
       ]
     },
@@ -198,119 +198,119 @@
     "commands": [
       {
         "command": "gptdba.addDatabaseProfile",
-        "title": "GPTDBA: Add Database Profile"
+        "title": "%gptdba.commands.addDatabaseProfile.title%"
       },
       {
         "command": "gptdba.setActiveDatabase",
-        "title": "GPTDBA: Set Active Database"
+        "title": "%gptdba.commands.setActiveDatabase.title%"
       },
       {
         "command": "gptdba.listDatabaseProfiles",
-        "title": "GPTDBA: List Database Profiles"
+        "title": "%gptdba.commands.listDatabaseProfiles.title%"
       },
       {
         "command": "gptdba.refreshDatabaseProfiles",
-        "title": "GPTDBA: Refresh Database Profiles",
+        "title": "%gptdba.commands.refreshDatabaseProfiles.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "gptdba.copyDatabaseProfileConnection",
-        "title": "GPTDBA: Copy Database Profile Connection"
+        "title": "%gptdba.commands.copyDatabaseProfileConnection.title%"
       },
       {
         "command": "gptdba.configureIndexExclusions",
-        "title": "GPTDBA: Configure Index Exclusions"
+        "title": "%gptdba.commands.configureIndexExclusions.title%"
       },
       {
         "command": "gptdba.openTableDetails",
-        "title": "GPTDBA: Open Table Details",
+        "title": "%gptdba.commands.openTableDetails.title%",
         "icon": "$(open-preview)"
       },
       {
         "command": "gptdba.editTableMetadata",
-        "title": "GPTDBA: Edit Table Metadata"
+        "title": "%gptdba.commands.editTableMetadata.title%"
       },
       {
         "command": "gptdba.editColumnMetadata",
-        "title": "GPTDBA: Edit Column Metadata"
+        "title": "%gptdba.commands.editColumnMetadata.title%"
       },
       {
         "command": "gptdba.openMetadataJsonl",
-        "title": "GPTDBA: Open Metadata JSONL"
+        "title": "%gptdba.commands.openMetadataJsonl.title%"
       },
       {
         "command": "gptdba.searchTables",
-        "title": "GPTDBA: Search Tables",
+        "title": "%gptdba.commands.searchTables.title%",
         "icon": "$(search)"
       },
       {
         "command": "gptdba.showTablesByTag",
-        "title": "GPTDBA: Show Tables by Tag",
+        "title": "%gptdba.commands.showTablesByTag.title%",
         "icon": "$(tag)"
       },
       {
         "command": "gptdba.showTablesAsList",
-        "title": "GPTDBA: Show Tables as List",
+        "title": "%gptdba.commands.showTablesAsList.title%",
         "icon": "$(list-tree)"
       },
       {
         "command": "gptdba.indexDatabaseMetadata",
-        "title": "GPTDBA: Index Database Metadata",
+        "title": "%gptdba.commands.indexDatabaseMetadata.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "gptdba.refreshTables",
-        "title": "GPTDBA: Refresh Tables",
+        "title": "%gptdba.commands.refreshTables.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "gptdba.hideUnusedTables",
-        "title": "GPTDBA: Hide Unused Tables",
+        "title": "%gptdba.commands.hideUnusedTables.title%",
         "icon": "$(filter)"
       },
       {
         "command": "gptdba.showUnusedTables",
-        "title": "GPTDBA: Show Unused Tables",
+        "title": "%gptdba.commands.showUnusedTables.title%",
         "icon": "$(filter-filled)"
       },
       {
         "command": "gptdba.searchTablesAndColumns",
-        "title": "GPTDBA: Search Tables and Columns"
+        "title": "%gptdba.commands.searchTablesAndColumns.title%"
       },
       {
         "command": "gptdba.openErdAroundTable",
-        "title": "GPTDBA: Open ERD Around Table"
+        "title": "%gptdba.commands.openErdAroundTable.title%"
       },
       {
         "command": "gptdba.openErdFromTablesGroup",
-        "title": "GPTDBA: Open Full ERD",
+        "title": "%gptdba.commands.openErdFromTablesGroup.title%",
         "icon": "$(type-hierarchy)"
       },
       {
         "command": "gptdba.showFavoriteTables",
-        "title": "GPTDBA: Show Favorite Tables",
+        "title": "%gptdba.commands.showFavoriteTables.title%",
         "icon": "$(star)"
       },
       {
         "command": "gptdba.showAllTables",
-        "title": "GPTDBA: Show All Tables",
+        "title": "%gptdba.commands.showAllTables.title%",
         "icon": "$(star-full)"
       },
       {
         "command": "gptdba.addFavoriteTable",
-        "title": "GPTDBA: Add Favorite"
+        "title": "%gptdba.commands.addFavoriteTable.title%"
       },
       {
         "command": "gptdba.removeFavoriteTable",
-        "title": "GPTDBA: Remove Favorite"
+        "title": "%gptdba.commands.removeFavoriteTable.title%"
       },
       {
         "command": "gptdba.generateSqlDraft",
-        "title": "GPTDBA: Generate SQL Draft"
+        "title": "%gptdba.commands.generateSqlDraft.title%"
       },
       {
         "command": "gptdba.analyzeTableImpact",
-        "title": "GPTDBA: Analyze Table Impact"
+        "title": "%gptdba.commands.analyzeTableImpact.title%"
       }
     ],
     "configuration": {
@@ -324,14 +324,14 @@
             "openai",
             "ollama"
           ],
-          "description": "Default AI provider for embeddings and SQL draft generation."
+          "description": "%gptdba.configuration.defaultAiProvider.description%"
         },
         "gptdba.erdDefaultDepth": {
           "type": "number",
           "default": 1,
           "minimum": 1,
           "maximum": 2,
-          "description": "Default ERD relationship depth."
+          "description": "%gptdba.configuration.erdDefaultDepth.description%"
         }
       }
     }
