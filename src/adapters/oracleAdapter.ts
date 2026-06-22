@@ -307,11 +307,31 @@ export class OracleAdapter implements DbAdapter {
       );
       const row = result.rows?.[0] ?? {};
       const source = row.SOURCE ?? row.source;
-      return source == null ? "" : String(source);
+      return await normalizeOracleObjectSource(source);
     } finally {
       await connection.close().catch(() => undefined);
     }
   }
+}
+
+export async function normalizeOracleObjectSource(value: unknown): Promise<string> {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Buffer.isBuffer(value)) {
+    return value.toString("utf8");
+  }
+  if (typeof value === "object" && "getData" in value && typeof value.getData === "function") {
+    return normalizeOracleObjectSource(await value.getData());
+  }
+  if (typeof value === "object" && "toString" in value && typeof value.toString === "function") {
+    const text = value.toString();
+    return text === "[object Object]" ? "" : text;
+  }
+  return String(value);
 }
 
 export function normalizeOracleMetadataRows(

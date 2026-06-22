@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ORACLE_OBJECT_SOURCE_SQL, ORACLE_SCHEMA_OBJECT_SQL, normalizeOracleMetadataRows } from "../src/adapters/oracleAdapter";
+import {
+  ORACLE_OBJECT_SOURCE_SQL,
+  ORACLE_SCHEMA_OBJECT_SQL,
+  normalizeOracleMetadataRows,
+  normalizeOracleObjectSource,
+} from "../src/adapters/oracleAdapter";
 
 describe("normalizeOracleMetadataRows", () => {
   it("collects Oracle triggers from all_triggers", () => {
@@ -14,6 +19,26 @@ describe("normalizeOracleMetadataRows", () => {
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectType");
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":objectName");
     expect(ORACLE_OBJECT_SOURCE_SQL).toContain(":schemaName");
+  });
+
+  it("normalizes Oracle object source values returned as objects", async () => {
+    await expect(
+      normalizeOracleObjectSource({
+        toString() {
+          return "CREATE TABLE ORDERS (ID NUMBER)";
+        },
+      }),
+    ).resolves.toBe("CREATE TABLE ORDERS (ID NUMBER)");
+  });
+
+  it("normalizes Oracle object source values returned as Lob-like objects", async () => {
+    await expect(
+      normalizeOracleObjectSource({
+        async getData() {
+          return "CREATE TABLE CUSTOMERS (ID NUMBER)";
+        },
+      }),
+    ).resolves.toBe("CREATE TABLE CUSTOMERS (ID NUMBER)");
   });
 
   it("normalizes Oracle tables, row counts, and columns", () => {

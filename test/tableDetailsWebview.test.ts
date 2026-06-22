@@ -230,11 +230,14 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="property-tabs"');
     expect(html).toContain('aria-label="속성 탭"');
     expect(html).toContain('id="property-ddl-tab"');
+    expect(html).toContain('id="property-ddl-tab" aria-controls="property-ddl-panel" aria-selected="false"');
+    expect(html).toContain('id="property-columns-tab" aria-controls="property-columns-panel" aria-selected="true"');
+    expect(html).toContain('id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab" hidden');
+    expect(html).toContain('id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab">');
     expect(html).toContain('id="table-ddl-status"');
     expect(html).toContain('id="table-ddl-source"');
     expect(html).toContain('type: "loadTableDdl"');
     expect(html).toContain('message.type === "tableDdlResult"');
-    expect(html).toContain('id="property-columns-tab"');
     expect(html).toContain('id="property-foreign-keys-tab"');
     expect(html).toContain('id="property-indexes-tab"');
     expect(html).toContain('id="property-triggers-tab"');

@@ -656,18 +656,18 @@ export function renderTableDetailsWebviewHtml(
         <section>
           <h2>속성</h2>
           <div class="property-tabs" role="tablist" aria-label="속성 탭">
-            ${renderPropertyTab("property-ddl", "DDL", "D", "#89d185", true)}
-            ${renderPropertyTab("property-columns", "열", "C", "#3794ff")}
+            ${renderPropertyTab("property-ddl", "DDL", "D", "#89d185")}
+            ${renderPropertyTab("property-columns", "열", "C", "#3794ff", true)}
             ${renderPropertyTab("property-foreign-keys", "외래 키", "FK", "#d19a66")}
             ${renderPropertyTab("property-indexes", "인덱스", "IX", "#c586c0")}
             ${renderPropertyTab("property-triggers", "트리거", "TR", "#9d9d9d")}
             ${renderPropertyTab("property-checks", "체크", "CK", "#f44747")}
           </div>
-          <div class="property-panel" id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab">
+          <div class="property-panel" id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab" hidden>
             <p class="muted" id="table-ddl-status">Loading DDL...</p>
             <pre class="ddl-source" id="table-ddl-source"></pre>
           </div>
-          <div class="property-panel" id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab" hidden>
+          <div class="property-panel" id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab">
             ${renderColumns(model)}
           </div>
           <div class="property-panel" id="property-foreign-keys-panel" role="tabpanel" aria-labelledby="property-foreign-keys-tab" hidden>
@@ -1027,7 +1027,6 @@ export function renderTableDetailsWebviewHtml(
       button.addEventListener("click", () => selectPropertyTab(button.id));
     });
     document.getElementById("load-table-data").addEventListener("click", loadTableData);
-    loadTableDdl();
   </script>
   <script type="module" src="${escapeHtml(tableDataScriptUri)}"></script>
 </body>
