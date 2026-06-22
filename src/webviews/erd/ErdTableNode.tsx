@@ -10,6 +10,7 @@ export const ErdTableNode = memo(function ErdTableNode({ data }: NodeProps) {
   const [expanded, setExpanded] = useState(false);
   const columnMetadataById = useMemo(() => new Map(node.columnMetadata.map((metadata) => [metadata.columnId, metadata])), [node.columnMetadata]);
   const tableSecurityIndicators = useMemo(() => securityIndicatorsForTags(node.metadata?.tags ?? []), [node.metadata?.tags]);
+  const tableComment = (node.table.comment ?? node.metadata?.comment ?? "").trim();
   const visibleTags = (node.metadata?.tags ?? []).filter((tag) => !securityIndicatorForTag(tag));
   const visibleColumns = expanded ? node.columns : node.columns.slice(0, MAX_COLUMNS_PER_NODE);
   const overflowCount = Math.max(0, node.columns.length - MAX_COLUMNS_PER_NODE);
@@ -19,12 +20,14 @@ export const ErdTableNode = memo(function ErdTableNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Left} />
       <header className="erd-table-header">
         <span className="erd-table-icon" aria-hidden="true">▦</span>
-        <span className="erd-table-name">{node.table.name}</span>
+        <span className="erd-table-title">
+          <span className="erd-table-name">{node.table.name}</span>
+          {tableComment ? <span className="erd-table-title-comment" title={tableComment}>{tableComment}</span> : null}
+        </span>
         {tableSecurityIndicators.includes("personalInfo") ? <SecurityIcon kind="personalInfo" /> : null}
         {tableSecurityIndicators.includes("encrypted") ? <SecurityIcon kind="encrypted" /> : null}
         {nodeData.muted ? <span className="erd-table-muted" title="Inactive table">⊗</span> : null}
       </header>
-      {node.metadata?.comment ? <p className="erd-table-comment">{node.metadata.comment}</p> : null}
       {visibleTags.length ? (
         <div className="erd-table-tags">{visibleTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
       ) : null}
