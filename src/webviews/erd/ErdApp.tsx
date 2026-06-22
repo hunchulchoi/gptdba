@@ -62,6 +62,11 @@ export function ErdApp({ model, view, vscode }: { model: unknown; view: ErdViewS
             nodesConnectable={false}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodeDragStop={(_event, node) => vscode?.postMessage({
+              type: "saveErdNodePosition",
+              tableId: node.id,
+              position: node.position,
+            })}
           >
             <Background />
             <Controls showInteractive={false} />

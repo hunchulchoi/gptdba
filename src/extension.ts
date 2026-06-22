@@ -35,6 +35,13 @@ import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
 import { createElkErdLayout } from "./core/erdElkLayout";
+import {
+  applySavedErdNodePositions,
+  createErdNodePositionsKey,
+  ErdNodePosition,
+  normalizeErdNodePositions,
+  mergeSavedErdNodePosition,
+} from "./core/erdNodePositions";
 import { parseCategoryTagText } from "./core/semanticTagPresentation";
 import {
   createDatabaseCommandController,
@@ -356,7 +363,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        await openErdWebviewWithAutoIndex(vscodeApi, context.extensionUri, profiles, store, overlayStore, erdService, indexingService, tableId);
+        await openErdWebviewWithAutoIndex(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, indexingService, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -373,7 +380,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
       try {
         if (item.contextValue === "databaseTablesTag") {
-          await openTagErdWebview(vscodeApi, context.extensionUri, profiles, store, overlayStore, erdService, item);
+          await openTagErdWebview(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, item);
           return;
         }
 
@@ -381,7 +388,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openSchemaErdWebview(vscodeApi, context.extensionUri, profiles, store, overlayStore, erdService, item.schemaId);
+        await openSchemaErdWebview(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, item.schemaId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -1239,6 +1246,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function openErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
+  state: vscode.Memento,
   profiles: DatabaseProfileManager,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
@@ -1248,12 +1256,13 @@ async function openErdWebview(
   let depth: 1 | 2 = 1;
   const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.aroundTable(tableId, depth);
-  await openErdPanel(vscodeApi, extensionUri, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${tableId}`);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${tableId}`);
 }
 
 async function openErdWebviewWithAutoIndex(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
+  state: vscode.Memento,
   profiles: DatabaseProfileManager,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
@@ -1262,7 +1271,7 @@ async function openErdWebviewWithAutoIndex(
   tableId: string,
 ): Promise<void> {
   try {
-    await openErdWebview(vscodeApi, extensionUri, profiles, store, overlayStore, erdService, tableId);
+    await openErdWebview(vscodeApi, extensionUri, state, profiles, store, overlayStore, erdService, tableId);
   } catch (error) {
     if (!isMissingMetadataError(error)) {
       throw error;
@@ -1275,13 +1284,14 @@ async function openErdWebviewWithAutoIndex(
     }
 
     await vscodeApi.window.showInformationMessage(result.message);
-    await openErdWebview(vscodeApi, extensionUri, profiles, store, overlayStore, erdService, tableId);
+    await openErdWebview(vscodeApi, extensionUri, state, profiles, store, overlayStore, erdService, tableId);
   }
 }
 
 async function openSchemaErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
+  state: vscode.Memento,
   profiles: DatabaseProfileManager,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
@@ -1291,12 +1301,13 @@ async function openSchemaErdWebview(
   const depth: 1 | 2 = 2;
   const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.schema(schemaId);
-  await openErdPanel(vscodeApi, extensionUri, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`, schemaId);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`, schemaId);
 }
 
 async function openTagErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
+  state: vscode.Memento,
   profiles: DatabaseProfileManager,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
@@ -1325,7 +1336,7 @@ async function openTagErdWebview(
     return;
   }
 
-  await openErdPanel(vscodeApi, extensionUri, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`);
 }
 
 function objectHasTag(metadata: { tags?: string[] } | undefined, category: string, tag: string): boolean {
@@ -1351,6 +1362,7 @@ function filterErdGraph(graph: ErdGraph, includedNodeIds: Set<string>): ErdGraph
 async function openErdPanel(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
+  state: vscode.Memento,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   erdService: ErdService,
@@ -1374,15 +1386,26 @@ async function openErdPanel(
       retainContextWhenHidden: true,
     },
   );
-  panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, graph, {
+  let currentPositionStorageKey = createErdNodePositionsKey(overlayProfileId, graph, depth, displayTitle);
+  panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, state, currentPositionStorageKey, graph, {
     depth,
     displayTitle,
     columnsByTableId,
     keyColumnsByTableId,
     overlay,
   });
-  panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number }) => {
+  panel.webview.onDidReceiveMessage(async (message: { type?: string; tableId?: string; depth?: number; position?: ErdNodePosition }) => {
     if (!message.tableId) {
+      return;
+    }
+
+    if (message.type === "saveErdNodePosition") {
+      const position = normalizeErdNodePositions({ [message.tableId]: message.position })[message.tableId];
+      if (!position) {
+        return;
+      }
+      const positions = normalizeErdNodePositions(state.get(currentPositionStorageKey));
+      await state.update(currentPositionStorageKey, mergeSavedErdNodePosition(positions, message.tableId, position));
       return;
     }
 
@@ -1418,7 +1441,8 @@ async function openErdPanel(
     const nextKeyColumnsByTableId = await store.getKeyColumnsForTables(nextGraph.nodes.map((node) => node.id));
     const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
     panel.title = `GPTDBA ERD: ${message.tableId}`;
-    panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, nextGraph, {
+    currentPositionStorageKey = createErdNodePositionsKey(overlayProfileId, nextGraph, depth);
+    panel.webview.html = await renderErdWebviewHtmlWithLayout(vscodeApi, extensionUri, panel.webview, state, currentPositionStorageKey, nextGraph, {
       depth,
       columnsByTableId: nextColumnsByTableId,
       keyColumnsByTableId: nextKeyColumnsByTableId,
@@ -1431,11 +1455,14 @@ async function renderErdWebviewHtmlWithLayout(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
   webview: vscode.Webview,
+  state: vscode.Memento,
+  positionStorageKey: string,
   graph: ErdGraph,
   options: ErdWebviewOptions,
 ): Promise<string> {
   const layout = await createElkErdLayout(graph, options);
-  return renderErdWebviewHtml(graph, { ...options, layout }, erdWebviewAssets(vscodeApi, extensionUri, webview));
+  const savedPositions = normalizeErdNodePositions(state.get(positionStorageKey));
+  return renderErdWebviewHtml(graph, { ...options, layout: layout ? applySavedErdNodePositions(layout, savedPositions) : layout }, erdWebviewAssets(vscodeApi, extensionUri, webview));
 }
 
 function erdWebviewAssets(vscodeApi: typeof vscode, extensionUri: vscode.Uri, webview: vscode.Webview) {
