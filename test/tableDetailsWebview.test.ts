@@ -229,6 +229,7 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="load-table-data"');
     expect(html).toContain("loadTableData");
     expect(html).toContain("tableDataResult");
+    expect(html).toContain('window.dispatchEvent(new Event("resize"))');
     expect(html).toContain('id="table-data-body"');
     expect(html).toContain('id="table-data-grid-root"');
     expect(html).toContain("window.__GPTDBA_TABLE_DATA_METADATA__");

@@ -774,6 +774,9 @@ export function renderTableDetailsWebviewHtml(
       document.getElementById("data-tab").setAttribute("aria-selected", String(isData));
       document.getElementById("details-panel").hidden = isData;
       document.getElementById("data-panel").hidden = !isData;
+      if (isData) {
+        requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+      }
       if (isData && !tableDataLoaded) {
         loadTableData();
       }
@@ -889,6 +892,7 @@ export function renderTableDetailsWebviewHtml(
         return;
       }
       renderTableData(message.preview);
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     });
 
     document.getElementById("details-tab").addEventListener("click", () => selectTab("details-tab"));
