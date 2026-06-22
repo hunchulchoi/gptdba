@@ -34,7 +34,7 @@ import {
 import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
-import { createGraphvizErdLayout } from "./core/erdGraphvizLayout";
+import { createElkErdLayout } from "./core/erdElkLayout";
 import { parseCategoryTagText } from "./core/semanticTagPresentation";
 import {
   createDatabaseCommandController,
@@ -1369,7 +1369,7 @@ async function openErdPanel(
       retainContextWhenHidden: true,
     },
   );
-  panel.webview.html = await renderErdWebviewHtmlWithGraphviz(graph, {
+  panel.webview.html = await renderErdWebviewHtmlWithLayout(graph, {
     depth,
     displayTitle,
     columnsByTableId,
@@ -1413,7 +1413,7 @@ async function openErdPanel(
     const nextKeyColumnsByTableId = await store.getKeyColumnsForTables(nextGraph.nodes.map((node) => node.id));
     const nextOverlay = await overlayStore.getOverlay(overlayProfileId);
     panel.title = `GPTDBA ERD: ${message.tableId}`;
-    panel.webview.html = await renderErdWebviewHtmlWithGraphviz(nextGraph, {
+    panel.webview.html = await renderErdWebviewHtmlWithLayout(nextGraph, {
       depth,
       columnsByTableId: nextColumnsByTableId,
       keyColumnsByTableId: nextKeyColumnsByTableId,
@@ -1422,11 +1422,11 @@ async function openErdPanel(
   });
 }
 
-async function renderErdWebviewHtmlWithGraphviz(
+async function renderErdWebviewHtmlWithLayout(
   graph: ErdGraph,
   options: ErdWebviewOptions,
 ): Promise<string> {
-  const layout = await createGraphvizErdLayout(graph, options);
+  const layout = await createElkErdLayout(graph, options);
   return renderErdWebviewHtml(graph, { ...options, layout });
 }
 

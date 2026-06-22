@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createElkErdLayout } from "../src/core/erdElkLayout";
 import { ErdGraph } from "../src/domain/types";
-import { createGraphvizErdLayout } from "../src/core/erdGraphvizLayout";
 
-describe("createGraphvizErdLayout", () => {
-  it("creates a Graphviz layout for ERD nodes without depending on the webview", async () => {
+describe("createElkErdLayout", () => {
+  it("creates an ELK layout for ERD nodes without depending on the webview", async () => {
     const graph: ErdGraph = {
       centerTableId: "table:orders",
       nodes: [
@@ -31,7 +31,7 @@ describe("createGraphvizErdLayout", () => {
       ],
     };
 
-    const layout = await createGraphvizErdLayout(graph, { depth: 2 });
+    const layout = await createElkErdLayout(graph, { depth: 2 });
 
     expect(layout).toBeDefined();
     expect(layout?.width).toBeGreaterThanOrEqual(980);
@@ -42,5 +42,6 @@ describe("createGraphvizErdLayout", () => {
       "table:orders",
     ]);
     expect(layout?.nodes.every((node) => node.x >= 0 && node.y >= 0)).toBe(true);
+    expect(new Set(layout?.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(3);
   });
 });

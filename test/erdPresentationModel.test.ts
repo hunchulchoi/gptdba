@@ -149,7 +149,7 @@ describe("erdPresentationModel", () => {
     expect(pointInsideNode({ x: edge.x2, y: edge.y2 }, center)).toBe(false);
   });
 
-  it("uses a supplied Graphviz-style node layout when provided", () => {
+  it("uses a supplied external node layout when provided", () => {
     const graph: ErdGraph = {
       centerTableId: "table:center",
       nodes: [
