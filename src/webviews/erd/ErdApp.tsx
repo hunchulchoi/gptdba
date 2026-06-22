@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Background, Controls, ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import { Background, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState } from "@xyflow/react";
 import { ErdPresentationModel } from "../../core/erdPresentationModel";
 import { toErdFlowModel } from "./erdFlowModel";
 import { ErdTableNode } from "./ErdTableNode";
@@ -20,6 +20,8 @@ interface ErdViewState {
 export function ErdApp({ model, view, vscode }: { model: unknown; view: ErdViewState; vscode?: VsCodeApi }) {
   const erdModel = model as ErdPresentationModel;
   const flow = useMemo(() => toErdFlowModel(erdModel), [erdModel]);
+  const [nodes, , onNodesChange] = useNodesState(flow.nodes);
+  const [edges, , onEdgesChange] = useEdgesState(flow.edges);
 
   function post(type: string, tableId = erdModel.centerTableId, depth?: 1 | 2) {
     vscode?.postMessage({ type, tableId, depth });
@@ -50,14 +52,16 @@ export function ErdApp({ model, view, vscode }: { model: unknown; view: ErdViewS
       <section className="erd-flow" aria-label={`ERD around ${erdModel.centerTableName}`}>
         <ReactFlowProvider>
           <ReactFlow
-            nodes={flow.nodes}
-            edges={flow.edges}
+            nodes={nodes}
+            edges={edges}
             nodeTypes={nodeTypes}
             fitView
             minZoom={0.25}
             maxZoom={2}
             nodesDraggable
-            onNodeDoubleClick={(_event, node) => post("navigateToTable", node.id)}
+            nodesConnectable={false}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
           >
             <Background />
             <Controls showInteractive={false} />
