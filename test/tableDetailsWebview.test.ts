@@ -237,9 +237,12 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("dataColumnTypes");
     expect(html).toContain('["description","VARCHAR2(200)"]');
     expect(html).toContain("isNumericDataColumn");
+    expect(html).toContain("isDateDataColumn");
+    expect(html).toContain("formatDateDataCellValue");
     expect(html).toContain("row.map((value, index) => renderDataCell(value, preview.columns[index]))");
     expect(html).toContain("formatDataCellValue");
     expect(html).toContain("data-cell-number");
+    expect(html).toContain("data-cell-date");
     expect(html).toContain("Intl.NumberFormat");
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");

@@ -444,6 +444,11 @@ export function renderTableDetailsWebviewHtml(
       text-align: right;
     }
 
+    .data-cell-date {
+      color: var(--vscode-charts-green);
+      font-variant-numeric: tabular-nums;
+    }
+
     .muted {
       color: var(--muted);
     }
@@ -796,6 +801,10 @@ export function renderTableDetailsWebviewHtml(
       return /\\b(number|numeric|decimal|dec|integer|int|bigint|smallint|float|double|real|binary_float|binary_double)\\b/i.test(dataColumnType(column));
     }
 
+    function isDateDataColumn(column) {
+      return /\\b(date|datetime|timestamp|time)\\b/i.test(dataColumnType(column));
+    }
+
     function isNumericDataCell(value, column) {
       if (!isNumericDataColumn(column)) {
         return false;
@@ -807,7 +816,14 @@ export function renderTableDetailsWebviewHtml(
       return /^[-+]?\\d+(\\.\\d+)?$/.test(text);
     }
 
+    function isDateDataCell(value, column) {
+      return isDateDataColumn(column) && formatDateDataCellValue(value) !== null;
+    }
+
     function formatDataCellValue(value, column) {
+      if (isDateDataColumn(column)) {
+        return formatDateDataCellValue(value) ?? String(value ?? "");
+      }
       if (!isNumericDataCell(value, column)) {
         return String(value ?? "");
       }
@@ -815,9 +831,35 @@ export function renderTableDetailsWebviewHtml(
       return new Intl.NumberFormat(undefined, { maximumFractionDigits: 20 }).format(numericValue);
     }
 
+    function formatDateDataCellValue(value) {
+      if (value == null || value === "") {
+        return null;
+      }
+      const text = String(value).trim();
+      const normalized = text.replace("T", " ").replace(/\\.\\d{3,}(?=\\s|Z|[+-]\\d{2}:?\\d{2}|$)/, "");
+      const match = normalized.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:\\s+(\\d{2}):(\\d{2})(?::(\\d{2}))?)?/);
+      if (!match) {
+        return null;
+      }
+      const dateText = match[1] + "-" + match[2] + "-" + match[3];
+      const timeText = match[4] ? match[4] + ":" + match[5] + ":" + (match[6] || "00") : "";
+      return timeText && timeText !== "00:00:00" ? dateText + " " + timeText : dateText;
+    }
+
+    function dataCellClassName(value, column) {
+      if (isNumericDataCell(value, column)) {
+        return "data-cell-number";
+      }
+      if (isDateDataCell(value, column)) {
+        return "data-cell-date";
+      }
+      return "";
+    }
+
     function renderDataCell(value, column) {
       const formattedValue = formatDataCellValue(value, column);
-      const className = isNumericDataCell(value, column) ? ' class="data-cell-number"' : "";
+      const dataClassName = dataCellClassName(value, column);
+      const className = dataClassName ? ' class="' + dataClassName + '"' : "";
       return '<td' + className + ' title="' + escapeHtml(value) + '">' + escapeHtml(formattedValue) + '</td>';
     }
 
