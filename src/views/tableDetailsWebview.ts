@@ -438,6 +438,12 @@ export function renderTableDetailsWebviewHtml(
       text-transform: none;
     }
 
+    .data-cell-number {
+      color: var(--vscode-charts-blue);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
     .muted {
       color: var(--muted);
     }
@@ -780,6 +786,28 @@ export function renderTableDetailsWebviewHtml(
         '</th>';
     }
 
+    function isNumericDataCell(value) {
+      if (typeof value === "number") {
+        return Number.isFinite(value);
+      }
+      const text = String(value).trim().replace(/,/g, "");
+      return /^[-+]?\\d+(\\.\\d+)?$/.test(text);
+    }
+
+    function formatDataCellValue(value) {
+      if (!isNumericDataCell(value)) {
+        return String(value ?? "");
+      }
+      const numericValue = typeof value === "number" ? value : Number(String(value).trim().replace(/,/g, ""));
+      return new Intl.NumberFormat(undefined, { maximumFractionDigits: 20 }).format(numericValue);
+    }
+
+    function renderDataCell(value) {
+      const formattedValue = formatDataCellValue(value);
+      const className = isNumericDataCell(value) ? ' class="data-cell-number"' : "";
+      return '<td' + className + ' title="' + escapeHtml(value) + '">' + escapeHtml(formattedValue) + '</td>';
+    }
+
     function renderTableData(preview) {
       if (!preview || !preview.columns || preview.columns.length === 0) {
         document.getElementById("table-data-body").innerHTML = '<p class="muted">No rows returned.</p>';
@@ -787,7 +815,7 @@ export function renderTableDetailsWebviewHtml(
         return;
       }
       const header = preview.columns.map(renderDataColumnHeader).join("");
-      const rows = preview.rows.map((row) => '<tr>' + row.map((value) => '<td title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</td>').join("") + '</tr>').join("");
+      const rows = preview.rows.map((row) => '<tr>' + row.map(renderDataCell).join("") + '</tr>').join("");
       document.getElementById("table-data-body").innerHTML = '<table class="metadata-table data-table"><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
       document.getElementById("table-data-status").textContent = preview.truncated ? 'Showing first ' + preview.limit + ' rows.' : preview.rows.length + ' rows loaded.';
     }

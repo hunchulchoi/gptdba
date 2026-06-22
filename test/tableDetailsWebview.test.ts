@@ -234,6 +234,9 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('class="data-column-name"');
     expect(html).toContain('class="data-column-comment"');
     expect(html).toContain('["id","Order id"]');
+    expect(html).toContain("formatDataCellValue");
+    expect(html).toContain("data-cell-number");
+    expect(html).toContain("Intl.NumberFormat");
     expect(html).toContain("statisticsUnavailable");
     expect(html).toContain("Save changes");
     expect(html).toContain('id="toggle-favorite"');
