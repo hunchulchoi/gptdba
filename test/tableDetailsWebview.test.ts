@@ -235,7 +235,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab" hidden');
     expect(html).toContain('id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab">');
     expect(html).toContain('id="table-ddl-status"');
-    expect(html).toContain('id="table-ddl-source"');
+    expect(html).toContain('class="ddl-source hljs language-sql" id="table-ddl-source"');
+    expect(html).toContain(".hljs-keyword");
+    expect(html).toContain(".hljs-string");
+    expect(html).toContain("function highlightSql");
     expect(html).toContain('type: "loadTableDdl"');
     expect(html).toContain('message.type === "tableDdlResult"');
     expect(html).toContain('id="property-foreign-keys-tab"');

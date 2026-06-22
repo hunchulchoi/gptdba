@@ -455,6 +455,24 @@ export function renderTableDetailsWebviewHtml(
       font-size: var(--vscode-editor-font-size);
     }
 
+    .hljs-keyword {
+      color: var(--vscode-symbolIcon-keywordForeground, #569cd6);
+      font-weight: 650;
+    }
+
+    .hljs-string {
+      color: var(--vscode-symbolIcon-stringForeground, #ce9178);
+    }
+
+    .hljs-number {
+      color: var(--vscode-symbolIcon-numberForeground, #b5cea8);
+    }
+
+    .hljs-comment {
+      color: var(--vscode-descriptionForeground);
+      font-style: italic;
+    }
+
     .data-toolbar {
       display: flex;
       align-items: flex-start;
@@ -665,7 +683,7 @@ export function renderTableDetailsWebviewHtml(
           </div>
           <div class="property-panel" id="property-ddl-panel" role="tabpanel" aria-labelledby="property-ddl-tab" hidden>
             <p class="muted" id="table-ddl-status">Loading DDL...</p>
-            <pre class="ddl-source" id="table-ddl-source"></pre>
+            <pre class="ddl-source hljs language-sql" id="table-ddl-source"></pre>
           </div>
           <div class="property-panel" id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab">
             ${renderColumns(model)}
@@ -899,6 +917,23 @@ export function renderTableDetailsWebviewHtml(
       vscode.postMessage({ type: "loadTableData" });
     }
 
+    function highlightSql(source) {
+      const escaped = escapeHtml(source || "");
+      const tokenPattern = /(--.*$|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\b\d+(?:\.\d+)?\b|\b(?:alter|and|as|begin|by|case|check|comment|constraint|create|default|delete|end|foreign|from|function|grant|if|in|index|insert|is|join|key|not|null|on|or|order|package|primary|procedure|references|replace|return|select|sequence|table|then|trigger|unique|update|view|when|where)\b)/gim;
+      return escaped.replace(tokenPattern, (token) => {
+        if (token.startsWith("--") || token.startsWith("/*")) {
+          return '<span class="hljs-comment">' + token + '</span>';
+        }
+        if (token.startsWith("'")) {
+          return '<span class="hljs-string">' + token + '</span>';
+        }
+        if (/^\d/.test(token)) {
+          return '<span class="hljs-number">' + token + '</span>';
+        }
+        return '<span class="hljs-keyword">' + token + '</span>';
+      });
+    }
+
     function dataColumnComment(column) {
       const key = String(column);
       return dataColumnComments.get(key) || dataColumnComments.get(key.toLowerCase()) || "";
@@ -1005,7 +1040,7 @@ export function renderTableDetailsWebviewHtml(
           return;
         }
         document.getElementById("table-ddl-status").textContent = "DDL loaded.";
-        document.getElementById("table-ddl-source").textContent = message.source || "";
+        document.getElementById("table-ddl-source").innerHTML = highlightSql(message.source || "");
         return;
       }
       if (message.type !== "tableDataResult") {
