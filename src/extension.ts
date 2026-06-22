@@ -251,7 +251,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
-        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, item.profileId, item.tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, item.profileId, item.tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -334,7 +334,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openTableDetailsWebview(vscodeApi, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, activeProfile.id, tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, activeProfile.id, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -978,6 +978,7 @@ function messageFromError(error: unknown): string {
 
 async function openTableDetailsWebview(
   vscodeApi: typeof vscode,
+  extensionUri: vscode.Uri,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   profilesTreeProvider: DatabaseProfilesTreeDataProvider,
@@ -1008,6 +1009,7 @@ async function openTableDetailsWebview(
     panel.webview.html = renderTableDetailsWebviewHtml(
       await createTableDetailsModel(store, overlayStore, profileId, tableId),
       panel.webview.cspSource,
+      tableDetailsWebviewAssets(vscodeApi, panel.webview, extensionUri),
     );
   };
 
@@ -1114,6 +1116,13 @@ export async function loadTableDataPreview(
     tableName: table.name,
     limit,
   });
+}
+
+function tableDetailsWebviewAssets(vscodeApi: typeof vscode, webview: vscode.Webview, extensionRootUri: vscode.Uri) {
+  return {
+    tableDataScriptUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "table-data", "table-data.js")).toString(),
+    tableDataStyleUri: webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionRootUri, "dist-webview", "table-data", "table-data.css")).toString(),
+  };
 }
 
 async function saveTableDetailsMetadata(

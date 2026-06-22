@@ -3,7 +3,10 @@ import { TableDetailsPresentationModel } from "../core/tableDetailsPresentationM
 export function renderTableDetailsWebviewHtml(
   model: TableDetailsPresentationModel,
   cspSource: string,
+  assets?: TableDetailsWebviewAssets,
 ): string {
+  const tableDataScriptUri = assets?.tableDataScriptUri ?? "table-data.js";
+  const tableDataStyleUri = assets?.tableDataStyleUri ?? "table-data.css";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -11,6 +14,7 @@ export function renderTableDetailsWebviewHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src ${cspSource} 'unsafe-inline';">
   <title>GPTDBA Table: ${escapeHtml(model.title)}</title>
+  <link rel="stylesheet" href="${escapeHtml(tableDataStyleUri)}">
   <style>
     :root {
       color-scheme: light dark;
@@ -411,8 +415,7 @@ export function renderTableDetailsWebviewHtml(
     }
 
     .data-table-wrap {
-      max-height: 520px;
-      overflow: auto;
+      min-height: 120px;
       border: 1px solid var(--border);
     }
 
@@ -615,7 +618,7 @@ export function renderTableDetailsWebviewHtml(
           <span class="muted" id="table-data-status">Preview loads up to 100 rows.</span>
         </div>
       </div>
-      <div class="data-table-wrap" id="table-data-body"></div>
+      <div class="data-table-wrap" id="table-data-body"><div id="table-data-grid-root"></div></div>
     </section>
   </main>
   <script>
@@ -625,6 +628,10 @@ export function renderTableDetailsWebviewHtml(
     const knownCategoryTags = new Set(${JSON.stringify(model.tableMetadata.tagOptions.map((option) => option.label))});
     const dataColumnComments = new Map(${JSON.stringify(dataColumnCommentEntries(model))});
     const dataColumnTypes = new Map(${JSON.stringify(dataColumnTypeEntries(model))});
+    window.__GPTDBA_TABLE_DATA_METADATA__ = {
+      comments: ${JSON.stringify(dataColumnCommentEntries(model))},
+      types: ${JSON.stringify(dataColumnTypeEntries(model))}
+    };
     let tableDataLoaded = false;
 
     function escapeHtml(value) {
@@ -865,13 +872,9 @@ export function renderTableDetailsWebviewHtml(
 
     function renderTableData(preview) {
       if (!preview || !preview.columns || preview.columns.length === 0) {
-        document.getElementById("table-data-body").innerHTML = '<p class="muted">No rows returned.</p>';
         document.getElementById("table-data-status").textContent = "No rows returned.";
         return;
       }
-      const header = preview.columns.map(renderDataColumnHeader).join("");
-      const rows = preview.rows.map((row) => '<tr>' + row.map((value, index) => renderDataCell(value, preview.columns[index])).join("") + '</tr>').join("");
-      document.getElementById("table-data-body").innerHTML = '<table class="metadata-table data-table"><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
       document.getElementById("table-data-status").textContent = preview.truncated ? 'Showing first ' + preview.limit + ' rows.' : preview.rows.length + ' rows loaded.';
     }
 
@@ -883,7 +886,6 @@ export function renderTableDetailsWebviewHtml(
       if (message.error) {
         tableDataLoaded = false;
         document.getElementById("table-data-status").textContent = message.error;
-        document.getElementById("table-data-body").innerHTML = "";
         return;
       }
       renderTableData(message.preview);
@@ -893,8 +895,14 @@ export function renderTableDetailsWebviewHtml(
     document.getElementById("data-tab").addEventListener("click", () => selectTab("data-tab"));
     document.getElementById("load-table-data").addEventListener("click", loadTableData);
   </script>
+  <script type="module" src="${escapeHtml(tableDataScriptUri)}"></script>
 </body>
 </html>`;
+}
+
+export interface TableDetailsWebviewAssets {
+  tableDataScriptUri: string;
+  tableDataStyleUri: string;
 }
 
 function renderFavoriteToggle(favorite: boolean): string {

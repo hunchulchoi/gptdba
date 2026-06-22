@@ -230,6 +230,10 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("loadTableData");
     expect(html).toContain("tableDataResult");
     expect(html).toContain('id="table-data-body"');
+    expect(html).toContain('id="table-data-grid-root"');
+    expect(html).toContain("window.__GPTDBA_TABLE_DATA_METADATA__");
+    expect(html).toContain('type="module" src="table-data.js"');
+    expect(html).toContain('href="table-data.css"');
     expect(html).toContain("dataColumnComments");
     expect(html).toContain('class="data-column-name"');
     expect(html).toContain('class="data-column-comment"');
@@ -239,7 +243,6 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain("isNumericDataColumn");
     expect(html).toContain("isDateDataColumn");
     expect(html).toContain("formatDateDataCellValue");
-    expect(html).toContain("row.map((value, index) => renderDataCell(value, preview.columns[index]))");
     expect(html).toContain("formatDataCellValue");
     expect(html).toContain("data-cell-number");
     expect(html).toContain("data-cell-date");
