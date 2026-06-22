@@ -51,7 +51,7 @@ export interface PostgresIndexRow {
 export interface PostgresSchemaObjectRow {
   schema_name: string;
   object_name: string;
-  object_type: "FUNCTION" | "PROCEDURE" | "SEQUENCE";
+  object_type: "FUNCTION" | "PROCEDURE" | "SEQUENCE" | "TRIGGER";
 }
 
 interface PostgresVersionRow {
@@ -206,6 +206,10 @@ export class PostgresAdapter implements DbAdapter {
         select sequence_schema as schema_name, sequence_name as object_name, 'SEQUENCE' as object_type
         from information_schema.sequences
         where sequence_schema not in ('pg_catalog', 'information_schema')
+        union all
+        select distinct trigger_schema as schema_name, trigger_name as object_name, 'TRIGGER' as object_type
+        from information_schema.triggers
+        where trigger_schema not in ('pg_catalog', 'information_schema')
         order by schema_name, object_type, object_name
       `);
 
@@ -308,8 +312,7 @@ export function normalizePostgresMetadataRows(
       schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.schema_name });
     }
 
-    const kind =
-      row.object_type === "SEQUENCE" ? "sequence" : row.object_type === "PROCEDURE" ? "procedure" : "function";
+    const kind = postgresSchemaObjectKind(row.object_type);
     const id = schemaObjectMetadataId(kind, row.schema_name, row.object_name);
     if (!tableMap.has(id)) {
       tableMap.set(id, {
@@ -504,11 +507,26 @@ function tableMetadataId(schemaName: string, tableName: string): string {
 }
 
 function schemaObjectMetadataId(
-  kind: "procedure" | "function" | "sequence",
+  kind: "procedure" | "function" | "sequence" | "trigger",
   schemaName: string,
   objectName: string,
 ): string {
   return `${kind}:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(objectName)}`;
+}
+
+function postgresSchemaObjectKind(
+  objectType: PostgresSchemaObjectRow["object_type"],
+): "procedure" | "function" | "sequence" | "trigger" {
+  if (objectType === "SEQUENCE") {
+    return "sequence";
+  }
+  if (objectType === "PROCEDURE") {
+    return "procedure";
+  }
+  if (objectType === "TRIGGER") {
+    return "trigger";
+  }
+  return "function";
 }
 
 function columnMetadataId(schemaName: string, tableName: string, columnName: string): string {

@@ -41,7 +41,7 @@ export interface SchemaMetadata {
   name: string;
 }
 
-export type SchemaObjectKind = "table" | "view" | "procedure" | "function" | "package" | "sequence";
+export type SchemaObjectKind = "table" | "view" | "procedure" | "function" | "package" | "trigger" | "sequence";
 
 export interface BaseSchemaObjectMetadata {
   id: string;
@@ -65,10 +65,15 @@ export interface SequenceSchemaObjectMetadata extends BaseSchemaObjectMetadata {
   kind: "sequence";
 }
 
+export interface TriggerSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "trigger";
+}
+
 export type SchemaObjectMetadata =
   | RelationalSchemaObjectMetadata
   | RoutineSchemaObjectMetadata
-  | SequenceSchemaObjectMetadata;
+  | SequenceSchemaObjectMetadata
+  | TriggerSchemaObjectMetadata;
 
 export type TableMetadata = SchemaObjectMetadata;
 

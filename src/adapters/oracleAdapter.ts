@@ -21,7 +21,7 @@ export interface OracleMetadataRow {
 export interface OracleSchemaObjectRow {
   owner: string;
   object_name: string;
-  object_type: "PROCEDURE" | "FUNCTION" | "PACKAGE" | "SEQUENCE";
+  object_type: "PROCEDURE" | "FUNCTION" | "PACKAGE" | "TRIGGER" | "SEQUENCE";
 }
 
 export interface OracleForeignKeyRow {
@@ -219,7 +219,7 @@ export class OracleAdapter implements DbAdapter {
         `
         select owner, object_name, object_type
         from all_objects
-        where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'SEQUENCE')
+        where object_type in ('PROCEDURE', 'FUNCTION', 'PACKAGE', 'TRIGGER', 'SEQUENCE')
           and owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
           and generated = 'N'
         order by owner, object_type, object_name
@@ -359,7 +359,7 @@ export function normalizeOracleMetadataRows(
 
 function oracleSchemaObjectKind(
   objectType: OracleSchemaObjectRow["object_type"],
-): "procedure" | "function" | "package" | "sequence" {
+): "procedure" | "function" | "package" | "trigger" | "sequence" {
   if (objectType === "PROCEDURE") {
     return "procedure";
   }
@@ -368,6 +368,9 @@ function oracleSchemaObjectKind(
   }
   if (objectType === "PACKAGE") {
     return "package";
+  }
+  if (objectType === "TRIGGER") {
+    return "trigger";
   }
   return "sequence";
 }
@@ -553,7 +556,7 @@ function tableMetadataId(owner: string, tableName: string): string {
 }
 
 function schemaObjectMetadataId(
-  kind: "procedure" | "function" | "package" | "sequence",
+  kind: "procedure" | "function" | "package" | "trigger" | "sequence",
   owner: string,
   objectName: string,
 ): string {

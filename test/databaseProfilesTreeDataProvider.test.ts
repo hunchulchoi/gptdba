@@ -289,6 +289,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
           searchText: "public order package",
         },
         {
+          id: "trigger:public.orders_audit_trg",
+          schemaId: "schema:public",
+          name: "orders_audit_trg",
+          kind: "trigger",
+          searchText: "public orders audit trigger",
+        },
+        {
           id: "sequence:public.order_seq",
           schemaId: "schema:public",
           name: "order_seq",
@@ -417,6 +424,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const tableSectionItemsWithoutIndex = await provider.getChildren(tableItems.find((item) => item.label === "customers"));
     const columnItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Columns"));
     const indexItems = await provider.getChildren(tableSectionItems.find((item) => item.label === "Index"));
+    const triggerItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Triggers"));
     const sequenceItems = await provider.getChildren(schemaGroupItems.find((item) => item.label === "Sequences"));
     const sequenceSectionItems = await provider.getChildren(sequenceItems.find((item) => item.label === "order_seq"));
     const sequenceColumnItems = await provider.getChildren(sequenceSectionItems.find((item) => item.label === "Columns"));
@@ -483,6 +491,13 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         contextValue: "databasePackagesGroup",
       }),
       expect.objectContaining({
+        id: `objectGroup:${profile.id}:schema:public:trigger`,
+        label: "Triggers",
+        description: "(1)",
+        iconPath: { id: "zap" },
+        contextValue: "databaseTriggersGroup",
+      }),
+      expect.objectContaining({
         id: `objectGroup:${profile.id}:schema:public:sequence`,
         label: "Sequences",
         description: "(1)",
@@ -491,7 +506,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ]);
     expect(tableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders", "products"]);
-    expect(taggedSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages", "Sequences"]);
+    expect(taggedSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages", "Triggers", "Sequences"]);
     expect(tableTagCategoryItems.map((item) => item.label)).toEqual(["기능", "상태"]);
     expect(tableTagCategoryItems.map((item) => item.description)).toEqual(["(2)", "(2)"]);
     expect(tableFeatureTagItems.map((item) => item.label)).toEqual(["MIS", "portal"]);
@@ -505,12 +520,19 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(statusTagItems.map((item) => item.description)).toEqual(["(1)", "(1)"]);
     expect(tableTagCategoryItems.find((item) => item.label === "미분류")).toBeUndefined();
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
-    expect(unusedFilteredSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages"]);
+    expect(unusedFilteredSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages", "Triggers"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);
     expect(favoriteSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Sequences"]);
     expect(favoriteViewItems.map((item) => item.label)).toEqual(["order_summary"]);
     expect(favoriteProcedureItems.map((item) => item.label)).toEqual(["refresh_orders"]);
     expect(favoriteSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
+    expect(triggerItems.map((item) => item.label)).toEqual(["orders_audit_trg"]);
+    expect(triggerItems[0]).toEqual(expect.objectContaining({
+      description: "0",
+      iconPath: { id: "zap" },
+      collapsibleState: 0,
+      contextValue: "databaseTable",
+    }));
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
       description: "미사용 · 0",
       iconPath: { id: "star-full", color: "charts.yellow" },

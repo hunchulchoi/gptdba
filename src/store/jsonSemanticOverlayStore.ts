@@ -289,6 +289,7 @@ function inferSchemaObjectKind(objectId: string): SchemaObjectKind {
     prefix === "procedure" ||
     prefix === "function" ||
     prefix === "package" ||
+    prefix === "trigger" ||
     prefix === "sequence"
   ) {
     return prefix;

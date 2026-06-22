@@ -54,6 +54,7 @@ const SCHEMA_OBJECT_GROUPS: Array<{ kind: SchemaObjectKind; label: string }> = [
   { kind: "procedure", label: "Procedures" },
   { kind: "function", label: "Functions" },
   { kind: "package", label: "Packages" },
+  { kind: "trigger", label: "Triggers" },
   { kind: "sequence", label: "Sequences" },
 ];
 
@@ -71,12 +72,14 @@ const TREE_ICONS = {
   proceduresGroup: "symbol-method",
   functionsGroup: "symbol-function",
   packagesGroup: "package",
+  triggersGroup: "zap",
   sequencesGroup: "symbol-number",
   table: "table",
   inactiveTable: "table-inactive",
   temporaryTable: "table-temporary",
   favoriteTable: "star-full",
   view: "preview",
+  trigger: "zap",
   columnsGroup: "symbol-structure",
   indexesGroup: "key",
   column: "symbol-field",
@@ -937,6 +940,8 @@ function schemaObjectGroupIconId(kind: SchemaObjectKind): string {
       return TREE_ICONS.functionsGroup;
     case "package":
       return TREE_ICONS.packagesGroup;
+    case "trigger":
+      return TREE_ICONS.triggersGroup;
     case "sequence":
       return TREE_ICONS.sequencesGroup;
   }
@@ -954,6 +959,8 @@ function schemaObjectGroupContextValue(kind: SchemaObjectKind): string {
       return "databaseFunctionsGroup";
     case "package":
       return "databasePackagesGroup";
+    case "trigger":
+      return "databaseTriggersGroup";
     case "sequence":
       return "databaseSequencesGroup";
   }
@@ -1180,6 +1187,9 @@ function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): str
   }
 
   if (table.kind !== "table") {
+    if (table.kind === "trigger") {
+      return TREE_ICONS.trigger;
+    }
     return TREE_ICONS.view;
   }
 

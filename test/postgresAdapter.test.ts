@@ -120,6 +120,7 @@ describe("normalizePostgresMetadataRows", () => {
       [
         { schema_name: "public", object_name: "refresh_orders", object_type: "PROCEDURE" },
         { schema_name: "public", object_name: "order_total", object_type: "FUNCTION" },
+        { schema_name: "public", object_name: "orders_audit_trg", object_type: "TRIGGER" },
         { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
       ],
     );
@@ -139,6 +140,13 @@ describe("normalizePostgresMetadataRows", () => {
         name: "order_total",
         kind: "function",
         searchText: "public order_total",
+      },
+      {
+        id: "trigger:public.orders_audit_trg",
+        schemaId: "schema:public",
+        name: "orders_audit_trg",
+        kind: "trigger",
+        searchText: "public orders_audit_trg",
       },
       {
         id: "sequence:public.order_seq",

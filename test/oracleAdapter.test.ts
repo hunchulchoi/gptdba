@@ -42,6 +42,7 @@ describe("normalizeOracleMetadataRows", () => {
       [
         { owner: "APP", object_name: "REFRESH_ORDERS", object_type: "PROCEDURE" },
         { owner: "APP", object_name: "ORDER_API", object_type: "PACKAGE" },
+        { owner: "APP", object_name: "CUSTOMERS_AUDIT_TRG", object_type: "TRIGGER" },
         { owner: "APP", object_name: "ORDER_SEQ", object_type: "SEQUENCE" },
       ],
     );
@@ -76,6 +77,13 @@ describe("normalizeOracleMetadataRows", () => {
         name: "ORDER_API",
         kind: "package",
         searchText: "APP ORDER_API",
+      },
+      {
+        id: "trigger:APP.CUSTOMERS_AUDIT_TRG",
+        schemaId: "schema:APP",
+        name: "CUSTOMERS_AUDIT_TRG",
+        kind: "trigger",
+        searchText: "APP CUSTOMERS_AUDIT_TRG",
       },
       {
         id: "sequence:APP.ORDER_SEQ",

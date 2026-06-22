@@ -153,7 +153,7 @@ describe("DatabaseIndexingService", () => {
 
       expect(result.ok).toBe(true);
       expect(result.message).toContain(
-        "Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 sequence and 1 column from Primary in 10s.",
+        "Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 trigger, 1 sequence and 1 column from Primary in 10s.",
       );
       expect(result.durationMs).toBe(10000);
       expect(await metadataStore.getTable("table:orders")).toMatchObject({ name: "orders" });
@@ -508,6 +508,13 @@ const sampleMetadata: DatabaseMetadata = {
       name: "order_pkg",
       kind: "package",
       searchText: "public order package",
+    },
+    {
+      id: "trigger:public.orders_audit_trg",
+      schemaId: "schema:public",
+      name: "orders_audit_trg",
+      kind: "trigger",
+      searchText: "public orders audit trigger",
     },
     {
       id: "sequence:public.order_seq",

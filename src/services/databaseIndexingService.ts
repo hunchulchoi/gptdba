@@ -116,7 +116,7 @@ function isCollectedTable(table: DatabaseMetadata["tables"][number]): table is R
 }
 
 function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
-  const tableKinds = ["table", "view", "procedure", "function", "package", "sequence"] as const;
+  const tableKinds = ["table", "view", "procedure", "function", "package", "trigger", "sequence"] as const;
   const objectParts = tableKinds
     .map((kind) => {
       const count = metadata.tables.filter((table) => table.kind === kind).length;
