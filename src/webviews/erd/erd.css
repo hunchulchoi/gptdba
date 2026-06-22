@@ -150,11 +150,16 @@ button.active {
 }
 
 .erd-column-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) max-content;
-  gap: 7px;
   padding: 4px 0;
   border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border), transparent 52%);
+}
+
+.erd-column-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .erd-column-name {
@@ -170,10 +175,19 @@ button.active {
 }
 
 .erd-column-comment {
-  grid-column: 1 / -1;
+  display: block;
+  margin-top: 3px;
   color: var(--vscode-descriptionForeground);
   font-size: 11px;
   opacity: 0.72;
+}
+
+.erd-column-security-icons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
 }
 
 .erd-key-role {

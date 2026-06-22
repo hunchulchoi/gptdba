@@ -32,13 +32,17 @@ export const ErdTableNode = memo(function ErdTableNode({ data }: NodeProps) {
         {visibleColumns.map((column) => {
           const metadata = columnMetadataById.get(column.id);
           return (
-          <div className="erd-column-row" key={column.id}>
-            <span className="erd-column-name">{column.name}</span>
-            <span className="erd-column-type">{column.dataType}</span>
-            {column.comment ? <span className="erd-column-comment">{column.comment}</span> : null}
-            {metadata?.personalInfo ? <SecurityIcon kind="personalInfo" /> : null}
-            {metadata?.encrypted ? <SecurityIcon kind="encrypted" /> : null}
-          </div>
+            <div className="erd-column-row" key={column.id}>
+              <div className="erd-column-main">
+                <span className="erd-column-name">{column.name}</span>
+                <span className="erd-column-type">{column.dataType}</span>
+                <span className="erd-column-security-icons">
+                  {metadata?.personalInfo ? <SecurityIcon kind="personalInfo" /> : null}
+                  {metadata?.encrypted ? <SecurityIcon kind="encrypted" /> : null}
+                </span>
+              </div>
+              {column.comment ? <span className="erd-column-comment">{column.comment}</span> : null}
+            </div>
           );
         })}
         {overflowCount > 0 ? (
@@ -52,9 +56,11 @@ export const ErdTableNode = memo(function ErdTableNode({ data }: NodeProps) {
           <h3>KEY COLUMNS</h3>
           {node.keyColumns.map((keyColumn) => (
             <div className="erd-column-row" key={keyColumn.column.id}>
-              <span className="erd-key-role">{keyColumn.role}</span>
-              <span className="erd-column-name">{keyColumn.column.name}</span>
-              <span className="erd-column-type">{keyColumn.column.dataType}</span>
+              <div className="erd-column-main">
+                <span className="erd-key-role">{keyColumn.role}</span>
+                <span className="erd-column-name">{keyColumn.column.name}</span>
+                <span className="erd-column-type">{keyColumn.column.dataType}</span>
+              </div>
               {keyColumn.column.comment ? <span className="erd-column-comment">{keyColumn.column.comment}</span> : null}
             </div>
           ))}
