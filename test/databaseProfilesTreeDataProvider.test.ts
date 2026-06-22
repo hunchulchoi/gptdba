@@ -365,6 +365,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
             objectKind: "sequence",
             usageStatus: "inactive",
             favorite: true,
+            tags: ["기능:infra"],
             columns: [
               {
                 tableId: "table:orders",
@@ -403,6 +404,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     const viewFeatureTagItems = await provider.getChildren(viewTagCategoryItems.find((item) => item.label === "기능"));
     const misTaggedViewItems = await provider.getChildren(viewFeatureTagItems.find((item) => item.label === "MIS"));
     const statusTagItems = await provider.getChildren(tableTagCategoryItems.find((item) => item.label === "상태"));
+    const taggedTriggerItems = await provider.getChildren(taggedSchemaGroupItems.find((item) => item.label === "Triggers"));
+    const taggedSequenceItems = await provider.getChildren(taggedSchemaGroupItems.find((item) => item.label === "Sequences"));
     expect(provider.isTablesByTagViewActive()).toBe(true);
     provider.setTablesByTagView(false);
     provider.setUnusedTablesFilter(true);
@@ -519,6 +522,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(statusTagItems.map((item) => item.label)).toEqual(["미사용", "임시"]);
     expect(statusTagItems.map((item) => item.description)).toEqual(["(1)", "(1)"]);
     expect(tableTagCategoryItems.find((item) => item.label === "미분류")).toBeUndefined();
+    expect(taggedTriggerItems.map((item) => item.label)).toEqual(["orders_audit_trg"]);
+    expect(taggedSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
     expect(filteredTableItems.map((item) => item.label)).toEqual(["customers", "order_items", "orders"]);
     expect(unusedFilteredSchemaGroupItems.map((item) => item.label)).toEqual(["Tables", "Views", "Procedures", "Functions", "Packages", "Triggers"]);
     expect(favoriteTableItems.map((item) => item.label)).toEqual(["orders"]);

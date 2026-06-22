@@ -412,7 +412,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     const visibleTables = tables
       .filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)))
       .map((table) => this.toTableTreeItem(group.profileId ?? "", table, metadataByTableId.get(table.id)));
-    if (this.showTablesByTag) {
+    if (this.showTablesByTag && isTaggableObjectKind(group.objectKind)) {
       return this.getTagViewChildren({ ...group, nodeType: "tagView" });
     }
 
@@ -970,6 +970,10 @@ function isColumnBearingObjectKind(kind?: SchemaObjectKind): boolean {
   return kind === "table" || kind === "view";
 }
 
+function isTaggableObjectKind(kind?: SchemaObjectKind): boolean {
+  return kind === "table" || kind === "view" || kind === "procedure" || kind === "function" || kind === "package";
+}
+
 function isExpandableSchemaObject(kind: SchemaObjectKind, metadata?: TableMetadataOverlay): boolean {
   return isColumnBearingObjectKind(kind) || (kind === "sequence" && (metadata?.columns?.length ?? 0) > 0);
 }
@@ -1011,7 +1015,7 @@ function pluralize(label: string, count: number): string {
 }
 
 function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
-  const tagSummary = formatTreeTagSummary(metadata?.tags);
+  const tagSummary = isTaggableObjectKind(table.kind) ? formatTreeTagSummary(metadata?.tags) : undefined;
   const parts = [
     metadata?.comment ?? table.comment,
     metadata?.usageStatus ? usageStatusLabel(metadata.usageStatus) : undefined,
@@ -1032,7 +1036,7 @@ function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverla
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
     formatRowCount(schemaObjectRowCount(table)),
-    formatTreeTagTooltipLine(metadata?.tags),
+    isTaggableObjectKind(table.kind) ? formatTreeTagTooltipLine(metadata?.tags) : undefined,
   ];
   return details.filter(Boolean).join("\n");
 }
