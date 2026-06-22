@@ -264,6 +264,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="data-panel"');
     expect(html).toContain('id="erd-panel"');
     expect(html).toContain('<div id="erd-root"');
+    expect(html).toContain("height: calc(100vh - 154px)");
+    expect(html).toContain("min-height: 720px");
     expect(html).toContain("window.__GPTDBA_ERD_MODEL__");
     expect(html).toContain('"centerTableId":"table:orders"');
     expect(html).toContain('type="module" src="vscode-resource:/dist-webview/erd/erd.js"');

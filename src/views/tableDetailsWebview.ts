@@ -518,13 +518,15 @@ ${model.erd ? `<link rel="stylesheet" href="${escapeHtml(erdStyleUri)}">` : ""}
 }
 
 .embedded-erd {
-  min-height: 560px;
+  min-height: 720px;
+  height: calc(100vh - 154px);
   border: 1px solid var(--border);
   background: var(--surface);
 }
 
 .embedded-erd #root {
-  min-height: 560px;
+  min-height: 720px;
+  height: 100%;
 }
 
     .data-table td,
