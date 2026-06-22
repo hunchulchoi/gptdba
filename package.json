@@ -338,7 +338,8 @@
   },
   "scripts": {
     "compile": "tsc -p .",
-    "package": "mkdir -p dist-vsix && npm run compile && vsce package --allow-missing-repository --no-rewrite-relative-links --out dist-vsix/gptdba-${npm_package_version}.vsix",
+    "build:webviews": "vite build --config vite.erd.config.ts",
+    "package": "mkdir -p dist-vsix && npm run compile && npm run build:webviews && vsce package --allow-missing-repository --no-rewrite-relative-links --out dist-vsix/gptdba-${npm_package_version}.vsix",
     "test": "vitest run",
     "watch": "tsc -watch -p ."
   },
@@ -346,7 +347,11 @@
     "@types/node": "^20.14.0",
     "@types/pg": "^8.20.0",
     "@types/vscode": "^1.90.0",
+    "@vitejs/plugin-react": "^6.0.2",
     "@vscode/vsce": "^3.9.2",
+    "@xyflow/react": "^12.11.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
     "typescript": "^5.4.0",
     "vitest": "^4.1.9"
   },
