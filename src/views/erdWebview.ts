@@ -41,6 +41,11 @@ export interface ErdWebviewOptions {
   layout?: ErdPresentationLayout;
 }
 
+export interface ErdWebviewAssets {
+  scriptUri: string;
+  styleUri: string;
+}
+
 const NODE_HEADER_HEIGHT = 54;
 const NODE_COLUMN_START_Y = 76;
 const NODE_COLUMN_ROW_HEIGHT = 22;
@@ -49,9 +54,35 @@ const MAX_COLUMNS_PER_NODE = 26;
 const TAG_LINE_HEIGHT = 14;
 const TAG_MAX_LINE_CHARS = 32;
 
-export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions = { depth: 1 }): string {
+export function renderErdWebviewHtml(graph: ErdGraph, options: ErdWebviewOptions = { depth: 1 }, assets?: ErdWebviewAssets): string {
   const model = createErdPresentationModel(graph, options);
   const displayTitle = options.displayTitle ?? `ERD Around ${model.centerTableName}`;
+  const scriptUri = assets?.scriptUri ?? "erd.js";
+  const styleUri = assets?.styleUri ?? "erd.css";
+  const viewState = {
+    title: displayTitle,
+    depth: model.depth,
+    tableCountText: model.tableCountText,
+    relationshipCountText: model.relationshipCountText,
+  };
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GPTDBA ERD</title>
+  <link rel="stylesheet" href="${escapeHtml(styleUri)}">
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    window.__GPTDBA_ERD_MODEL__ = ${escapeScriptJson(model)};
+    window.__GPTDBA_ERD_VIEW__ = ${escapeScriptJson(viewState)};
+  </script>
+  <script type="module" src="${escapeHtml(scriptUri)}"></script>
+</body>
+</html>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1069,4 +1100,11 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function escapeScriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
