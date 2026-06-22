@@ -8,11 +8,14 @@ import DataEditor, {
 } from "@glideapps/glide-data-grid";
 import {
   createTableDataGridColumns,
+  createTableDataGridCellTheme,
   createTableDataGridMetadata,
+  createTableDataGridPalette,
   createTableDataGridTheme,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
   TableDataGridColumn,
+  TableDataGridPalette,
 } from "./tableDataGridModel";
 
 interface TableDataPreview {
@@ -77,6 +80,15 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
       ),
     [],
   );
+  const gridPalette = useMemo(
+    () =>
+      createTableDataGridPalette((name) =>
+        typeof window === "undefined"
+          ? undefined
+          : getComputedStyle(document.documentElement).getPropertyValue(name),
+      ),
+    [],
+  );
 
   const getCellContent = useCallback((cell: Item): GridCell => {
     const [col, row] = cell;
@@ -85,13 +97,13 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
       return textCell("");
     }
     if (column.id === rowNumberColumnId) {
-      return textCell(String(row + 1), "right");
+      return textCell(String(row + 1), "right", gridPalette.foreground);
     }
 
     const sourceColumnIndex = preview.columns.indexOf(column.id);
     const value = sourceColumnIndex >= 0 ? preview.rows[row]?.[sourceColumnIndex] : "";
-    return typedCell(value, column);
-  }, [preview.columns, preview.rows, tableColumns]);
+    return typedCell(value, column, gridPalette);
+  }, [gridPalette, preview.columns, preview.rows, tableColumns]);
 
   if (preview.columns.length === 0) {
     return <div className="table-data-grid-empty">Load data to preview rows.</div>;
@@ -111,22 +123,22 @@ export function TableDataGridApp({ metadata }: { metadata: TableDataGridMetadata
       width="100%"
       height={520}
       getRowThemeOverride={() => undefined}
-      getCellThemeOverride={(cell) => cellTheme(tableColumns[cell[0]])}
+      getCellThemeOverride={(cell) => cellTheme(tableColumns[cell[0]], gridPalette)}
     />
   );
 }
 
-function typedCell(value: unknown, column: TableDataGridColumn): GridCell {
+function typedCell(value: unknown, column: TableDataGridColumn, palette: TableDataGridPalette): GridCell {
   if (column.kind === "number") {
-    return textCell(formatTableDataGridNumberValue(value), "right");
+    return textCell(formatTableDataGridNumberValue(value), "right", palette.numberForeground);
   }
   if (column.kind === "date") {
-    return textCell(formatTableDataGridDateValue(value), "left");
+    return textCell(formatTableDataGridDateValue(value), "left", palette.dateForeground);
   }
-  return textCell(value == null ? "" : String(value), "left");
+  return textCell(value == null ? "" : String(value), "left", palette.foreground);
 }
 
-function textCell(value: string, align: "left" | "right" = "left"): GridCell {
+function textCell(value: string, align: "left" | "right" = "left", color?: string): GridCell {
   return {
     kind: GridCellKind.Text,
     data: value,
@@ -134,24 +146,14 @@ function textCell(value: string, align: "left" | "right" = "left"): GridCell {
     allowOverlay: true,
     readonly: true,
     themeOverride: {
-      textDark: align === "right" ? "var(--vscode-charts-blue)" : undefined,
-      textHeader: align === "right" ? "var(--vscode-charts-blue)" : undefined,
+      textDark: color,
+      textMedium: color,
+      textLight: color,
+      textHeader: align === "right" ? color : undefined,
     },
   };
 }
 
-function cellTheme(column: TableDataGridColumn | undefined): Partial<Theme> | undefined {
-  if (!column) {
-    return undefined;
-  }
-  if (column.kind === "rowNumber") {
-    return { textDark: "var(--vscode-descriptionForeground)", textHeader: "var(--vscode-descriptionForeground)" };
-  }
-  if (column.kind === "number") {
-    return { textDark: "var(--vscode-charts-blue)", textHeader: "var(--vscode-charts-blue)" };
-  }
-  if (column.kind === "date") {
-    return { textDark: "var(--vscode-charts-green)", textHeader: "var(--vscode-charts-green)" };
-  }
-  return undefined;
+function cellTheme(column: TableDataGridColumn | undefined, palette: TableDataGridPalette): Partial<Theme> | undefined {
+  return createTableDataGridCellTheme(column?.kind, palette);
 }

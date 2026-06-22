@@ -16,6 +16,39 @@ export interface TableDataGridColumnMetadata {
 
 export type TableDataGridMetadata = Record<string, TableDataGridColumnMetadata>;
 
+export interface TableDataGridPalette {
+  foreground: string;
+  subtleForeground: string;
+  numberForeground: string;
+  dateForeground: string;
+}
+
+export function createTableDataGridPalette(readToken: (name: string) => string | undefined): TableDataGridPalette {
+  const foreground = colorToken(readToken, "--vscode-editor-foreground", "#f2f2f2");
+  return {
+    foreground,
+    subtleForeground: foreground,
+    numberForeground: colorToken(readToken, "--vscode-charts-blue", "#4fc1ff"),
+    dateForeground: colorToken(readToken, "--vscode-charts-green", "#89d185"),
+  };
+}
+
+export function createTableDataGridCellTheme(
+  kind: TableDataGridColumnKind | undefined,
+  palette: TableDataGridPalette,
+) {
+  if (kind === "rowNumber") {
+    return { textDark: palette.subtleForeground, textHeader: palette.subtleForeground };
+  }
+  if (kind === "number") {
+    return { textDark: palette.numberForeground, textHeader: palette.numberForeground };
+  }
+  if (kind === "date") {
+    return { textDark: palette.dateForeground, textHeader: palette.dateForeground };
+  }
+  return undefined;
+}
+
 export function createTableDataGridTheme(readToken: (name: string) => string | undefined) {
   const editorBackground = colorToken(readToken, "--vscode-editor-background", "#1e1e1e");
   const editorForeground = colorToken(readToken, "--vscode-editor-foreground", "#d4d4d4");

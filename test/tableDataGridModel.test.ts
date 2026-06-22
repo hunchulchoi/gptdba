@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   createTableDataGridColumns,
+  createTableDataGridCellTheme,
   createTableDataGridMetadata,
+  createTableDataGridPalette,
   createTableDataGridTheme,
   formatTableDataGridDateValue,
   formatTableDataGridNumberValue,
@@ -63,5 +65,27 @@ describe("tableDataGridModel", () => {
       borderColor: "rgb(60, 60, 60)",
     });
     expect(Object.values(theme)).not.toContain("var(--vscode-editor-background)");
+  });
+
+  it("uses strong resolved colors for row numbers and typed cells", () => {
+    const palette = createTableDataGridPalette((name) => {
+      return {
+        "--vscode-editor-foreground": "rgb(212, 212, 212)",
+        "--vscode-descriptionForeground": "rgb(120, 120, 120)",
+        "--vscode-charts-blue": "rgb(55, 148, 255)",
+        "--vscode-charts-green": "rgb(137, 209, 133)",
+      }[name];
+    });
+
+    expect(palette.foreground).toBe("rgb(212, 212, 212)");
+    expect(palette.subtleForeground).toBe("rgb(212, 212, 212)");
+    expect(createTableDataGridCellTheme("rowNumber", palette)).toMatchObject({
+      textDark: "rgb(212, 212, 212)",
+      textHeader: "rgb(212, 212, 212)",
+    });
+    expect(createTableDataGridCellTheme("number", palette)).toMatchObject({
+      textDark: "rgb(55, 148, 255)",
+    });
+    expect(JSON.stringify(createTableDataGridCellTheme("date", palette))).not.toContain("var(");
   });
 });
