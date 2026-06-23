@@ -280,6 +280,8 @@ describe("renderTableDetailsWebviewHtml", () => {
     expect(html).toContain('id="property-columns-panel" role="tabpanel" aria-labelledby="property-columns-tab">');
     expect(html).toContain('id="table-ddl-status"');
     expect(html).toContain('class="ddl-source hljs language-sql" id="table-ddl-source"');
+    expect(html).toContain("white-space: pre-wrap");
+    expect(html).toContain("overflow-wrap: anywhere");
     expect(html).toContain(".hljs-keyword");
     expect(html).toContain(".hljs-string");
     expect(html).toContain("highlightedSource");

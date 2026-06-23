@@ -462,7 +462,8 @@ ${model.erd ? `<link rel="stylesheet" href="${escapeHtml(erdStyleUri)}">` : ""}
       border: 1px solid var(--border);
       background: var(--field);
       padding: 12px;
-      white-space: pre;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
       font-family: var(--vscode-editor-font-family);
       font-size: var(--vscode-editor-font-size);
     }
