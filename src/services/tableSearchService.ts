@@ -98,7 +98,7 @@ function scoreTable(
     tableId: table.id,
     label: table.name,
     description: metadata?.comment ?? table.comment ?? "",
-    detail: [...matchedLabels].join(", "),
+    detail: formatDetail(table.kind === "view" ? "View" : "Table", [...matchedLabels]),
     score,
   };
 }
@@ -137,7 +137,12 @@ function scoreColumn(
     columnId: column.id,
     label: `${table.name}.${column.name}`,
     description: metadata?.note ?? metadata?.comment ?? column.comment ?? "",
-    detail: [...matchedLabels].join(", "),
+    detail: formatDetail("Column", [...matchedLabels]),
     score,
   };
+}
+
+function formatDetail(kindLabel: string, matchedLabels: string[]): string {
+  const friendlyLabels = matchedLabels.map((label) => (label === "name" ? "object name" : label));
+  return [kindLabel, friendlyLabels.join(", ")].filter(Boolean).join(" · ");
 }

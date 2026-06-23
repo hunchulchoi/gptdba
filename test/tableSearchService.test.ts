@@ -72,7 +72,7 @@ describe("searchTableMetadata", () => {
     expect(results[0]).toMatchObject({
       label: "customers",
       description: "Buyer master",
-      detail: "note",
+      detail: "Table · note",
     });
   });
 
@@ -116,6 +116,7 @@ describe("searchTableMetadata", () => {
         kind: "view",
         tableId: "table:billing_view",
         label: "billing_view",
+        detail: "View · object name",
       }),
     ]);
   });
@@ -217,7 +218,7 @@ describe("searchTableMetadata", () => {
         columnId: "column:customers.secret_amount",
         label: "customers.secret_amount",
         description: "Fraud review flag",
-        detail: "column note",
+        detail: "Column · column note",
       }),
     ]);
   });
