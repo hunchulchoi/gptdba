@@ -121,7 +121,7 @@ export interface SearchQuery {
 
 export interface SearchResult {
   entityId: string;
-  entityType: "table" | "column";
+  entityType: SchemaObjectKind | "column";
   label: string;
   score: number;
   reason: string;

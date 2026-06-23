@@ -57,6 +57,36 @@ describe("JsonMetadataStore", () => {
     );
   });
 
+  it("returns views as schema object search results", async () => {
+    const store = new JsonMetadataStore(dir);
+    await store.saveMetadata(
+      { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
+      {
+        ...sampleMetadata,
+        tables: [
+          ...sampleMetadata.tables,
+          {
+            id: "view:APP_USER.ACTIVE_CUSTOMERS",
+            schemaId: "schema:APP_USER",
+            name: "ACTIVE_CUSTOMERS",
+            kind: "view",
+            searchText: "APP_USER ACTIVE_CUSTOMERS active customer view",
+          },
+        ],
+      },
+    );
+
+    await expect(store.searchEntities({ text: "active customers", limit: 5 })).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entityId: "view:APP_USER.ACTIVE_CUSTOMERS",
+          entityType: "view",
+          label: "ACTIVE_CUSTOMERS",
+        }),
+      ]),
+    );
+  });
+
   it("returns a one-hop table neighborhood", async () => {
     const store = new JsonMetadataStore(dir);
     await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);

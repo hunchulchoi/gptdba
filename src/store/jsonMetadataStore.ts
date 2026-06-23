@@ -11,6 +11,7 @@ import {
   PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
+  SchemaObjectKind,
   SchemaObjectMetadata,
   SchemaMetadata,
   TableMetadata,
@@ -66,7 +67,7 @@ export class JsonMetadataStore implements MetadataStore {
     const { metadata } = await this.load();
     const text = query.text.toLowerCase();
     const tableResults = metadata.tables
-      .map((table) => scoreEntity(table.id, "table", table.name, table.searchText, text))
+      .map((table) => scoreEntity(table.id, table.kind, table.name, table.searchText, text))
       .filter((result) => result.score > 0);
     const columnResults = metadata.columns
       .map((column) => scoreEntity(column.id, "column", column.name, column.searchText, text))
@@ -294,7 +295,7 @@ function isMissingMetadataError(error: unknown): boolean {
 
 function scoreEntity(
   entityId: string,
-  entityType: "table" | "column",
+  entityType: SchemaObjectKind | "column",
   label: string,
   searchText: string,
   query: string,
