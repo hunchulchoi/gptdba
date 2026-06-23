@@ -26,6 +26,52 @@ export interface OracleSchemaObjectRow {
   object_status?: string | null;
 }
 
+export const ORACLE_METADATA_SQL = `
+select
+  c.owner,
+  c.table_name,
+  case when v.view_name is not null or m.mview_name is not null then 'VIEW' else 'TABLE' end as table_type,
+  c.column_name,
+  c.column_id as ordinal_position,
+  c.data_type,
+  c.data_length,
+  c.char_length,
+  c.char_used,
+  c.data_default,
+  c.nullable,
+  t.num_rows as row_count,
+  table_comments.comments as table_comment,
+  column_comments.comments as column_comment,
+  objects.status as object_status
+from all_tab_columns c
+left join all_tables t
+  on t.owner = c.owner
+  and t.table_name = c.table_name
+left join all_views v
+  on v.owner = c.owner
+  and v.view_name = c.table_name
+left join all_mviews m
+  on m.owner = c.owner
+  and m.mview_name = c.table_name
+left join all_objects objects
+  on objects.owner = c.owner
+  and objects.object_name = c.table_name
+  and objects.object_type = case
+    when v.view_name is not null then 'VIEW'
+    when m.mview_name is not null then 'MATERIALIZED VIEW'
+    else 'TABLE'
+  end
+left join all_tab_comments table_comments
+  on table_comments.owner = c.owner
+  and table_comments.table_name = c.table_name
+left join all_col_comments column_comments
+  on column_comments.owner = c.owner
+  and column_comments.table_name = c.table_name
+  and column_comments.column_name = c.column_name
+where c.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+order by c.owner, c.table_name, c.column_id
+`;
+
 export const ORACLE_SCHEMA_OBJECT_SQL = `
 select owner, object_name, object_type, status as object_status
 from all_objects
@@ -138,44 +184,7 @@ export class OracleAdapter implements DbAdapter {
     try {
       const options = { outFormat: driver.OUT_FORMAT_OBJECT };
       const result = await connection.execute<OracleMetadataRow>(
-        `
-        select
-          c.owner,
-          c.table_name,
-          case when v.view_name is not null then 'VIEW' else 'TABLE' end as table_type,
-          c.column_name,
-          c.column_id as ordinal_position,
-          c.data_type,
-          c.data_length,
-          c.char_length,
-          c.char_used,
-          c.data_default,
-          c.nullable,
-          t.num_rows as row_count,
-          table_comments.comments as table_comment,
-          column_comments.comments as column_comment,
-          objects.status as object_status
-        from all_tab_columns c
-        left join all_tables t
-          on t.owner = c.owner
-         and t.table_name = c.table_name
-        left join all_views v
-          on v.owner = c.owner
-         and v.view_name = c.table_name
-        left join all_objects objects
-          on objects.owner = c.owner
-         and objects.object_name = c.table_name
-         and objects.object_type = case when v.view_name is not null then 'VIEW' else 'TABLE' end
-        left join all_tab_comments table_comments
-          on table_comments.owner = c.owner
-         and table_comments.table_name = c.table_name
-        left join all_col_comments column_comments
-          on column_comments.owner = c.owner
-         and column_comments.table_name = c.table_name
-         and column_comments.column_name = c.column_name
-        where c.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
-        order by c.owner, c.table_name, c.column_id
-        `,
+        ORACLE_METADATA_SQL,
         {},
         options,
       );

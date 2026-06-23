@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ORACLE_DEPENDENT_COMMENT_SOURCE_SQL,
   ORACLE_DEPENDENT_INDEX_SOURCE_SQL,
+  ORACLE_METADATA_SQL,
   ORACLE_OBJECT_SOURCE_SQL,
   ORACLE_SCHEMA_OBJECT_SQL,
   normalizeOracleMetadataRows,
@@ -14,6 +15,11 @@ describe("normalizeOracleMetadataRows", () => {
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("trigger_name as object_name");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("'TRIGGER' as object_type");
     expect(ORACLE_SCHEMA_OBJECT_SQL).toContain("status as object_status");
+  });
+
+  it("classifies Oracle materialized views as view metadata", () => {
+    expect(ORACLE_METADATA_SQL).toContain("left join all_mviews");
+    expect(ORACLE_METADATA_SQL).toContain("m.mview_name is not null then 'VIEW'");
   });
 
   it("loads Oracle object DDL through DBMS_METADATA", () => {
@@ -77,6 +83,17 @@ describe("normalizeOracleMetadataRows", () => {
           table_comment: "Customer master",
           column_comment: "Email address",
         },
+        {
+          owner: "APP",
+          table_name: "CUSTOMER_MV",
+          table_type: "VIEW",
+          column_name: "CUSTOMER_ID",
+          ordinal_position: 1,
+          data_type: "NUMBER",
+          nullable: "N",
+          table_comment: "Customer materialized view",
+          column_comment: "Customer id",
+        },
       ],
       "Oracle Database 21c Express Edition Release 21.0.0.0.0 - Production",
       [],
@@ -106,6 +123,14 @@ describe("normalizeOracleMetadataRows", () => {
         searchText: "APP CUSTOMERS Customer master",
         rowCount: 0,
         comment: "Customer master",
+      },
+      {
+        id: "table:APP.CUSTOMER_MV",
+        schemaId: "schema:APP",
+        name: "CUSTOMER_MV",
+        kind: "view",
+        searchText: "APP CUSTOMER_MV Customer materialized view",
+        comment: "Customer materialized view",
       },
       {
         id: "procedure:APP.REFRESH_ORDERS",
@@ -153,6 +178,13 @@ describe("normalizeOracleMetadataRows", () => {
         nullable: true,
         defaultValue: "'N/A'",
         comment: "Email address",
+      }),
+      expect.objectContaining({
+        id: "column:APP.CUSTOMER_MV.CUSTOMER_ID",
+        tableId: "table:APP.CUSTOMER_MV",
+        dataType: "NUMBER",
+        nullable: false,
+        comment: "Customer id",
       }),
     ]);
   });
