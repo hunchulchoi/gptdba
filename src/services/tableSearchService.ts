@@ -3,7 +3,7 @@ import { ColumnMetadataOverlay, SemanticOverlay, TableMetadataOverlay } from "..
 import { MetadataStore } from "../store/metadataStore";
 
 export interface TableSearchCandidate {
-  kind: "table" | "column";
+  kind: "table" | "view" | "column";
   tableId: string;
   columnId?: string;
   label: string;
@@ -41,7 +41,7 @@ export async function searchTableMetadata(
   const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
   const metadataByTableId = new Map(overlay.tableMetadata.map((metadata) => [metadata.tableId, metadata]));
   const columnMetadataByColumnId = new Map(overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
-  const searchableTables = tables.filter((table) => table.kind === "table")
+  const searchableTables = tables.filter(isSearchableTableOrView)
     .filter((table) => !options.schemaId || table.schemaId === options.schemaId)
     .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive");
   const tableResults = searchableTables
@@ -62,8 +62,12 @@ export async function searchTableMetadata(
     .slice(0, limit);
 }
 
+function isSearchableTableOrView(table: TableMetadata): table is TableMetadata & { kind: "table" | "view" } {
+  return table.kind === "table" || table.kind === "view";
+}
+
 function scoreTable(
-  table: TableMetadata,
+  table: TableMetadata & { kind: "table" | "view" },
   metadata: TableMetadataOverlay | undefined,
   terms: string[],
 ): TableSearchCandidate | undefined {
@@ -90,7 +94,7 @@ function scoreTable(
   }
 
   return {
-    kind: "table",
+    kind: table.kind,
     tableId: table.id,
     label: table.name,
     description: metadata?.comment ?? table.comment ?? "",

@@ -95,6 +95,31 @@ describe("searchTableMetadata", () => {
     expect(results[0]?.tableId).toBe("table:orders");
   });
 
+  it("searches view names alongside tables", async () => {
+    const results = await searchTableMetadata(
+      {
+        async listTables() {
+          return metadata.tables;
+        },
+      },
+      {
+        async getOverlay() {
+          return overlay;
+        },
+      },
+      "profile-1",
+      "billing",
+    );
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        kind: "view",
+        tableId: "table:billing_view",
+        label: "billing_view",
+      }),
+    ]);
+  });
+
   it("can exclude inactive tables", async () => {
     const excludedResults = await searchTableMetadata(
       {
