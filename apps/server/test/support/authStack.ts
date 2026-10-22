@@ -17,10 +17,13 @@ import {
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
-import { AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository } from "@gptdba/core";
+import { AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
 import { InMemoryCollectionJobStore, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
+import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
+import { PostgresLexicalSearchBackend } from "../../src/store/postgres/postgresLexicalSearchBackend";
+import { MemorySearchIndex } from "./memorySearchIndex";
 import { PostgresCollectionJobStore } from "../../src/store/postgres/postgresCollectionJobStore";
 import { PostgresMetadataRepository } from "../../src/store/postgres/postgresMetadataRepository";
 import { PostgresOverlayRepository } from "../../src/store/postgres/postgresOverlayRepository";
@@ -56,6 +59,10 @@ export interface Stack {
   metadata: MetadataRepository;
   jobs: CollectionJobStore;
   overlays: OverlayRepository;
+  /** Search index of the stack (GPTWEB-9): store, indexer, and the backend the route queries. */
+  searchStore: SearchIndexStore;
+  searchBackend: SearchBackend;
+  indexer: SearchIndexer;
   /** How many password verifications reached the AuthProvider (i.e. would have run scrypt). */
   authCalls: { count: number; inFlight: number; peak: number };
   clock: { now: number };
@@ -118,6 +125,9 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     };
     cleanup = () => t.drop();
   }
+  const searchStore: SearchIndexStore & { backend?: SearchBackend } = pg ? new PostgresLexicalSearchBackend(pg.pool, { schema: pg.schema }) : new MemorySearchIndex();
+  const searchBackend = pg ? (searchStore as PostgresLexicalSearchBackend) : (searchStore as MemorySearchIndex).backend;
+  const indexer = new SearchIndexer({ metadata: store.metadata, overlays: store.overlays, store: searchStore, batchSize: 3 });
   const fake = new FakeAdapter();
   const registry = options.adapters ?? new AdapterRegistry().register(fake);
   const runner = new CollectionRunner({
@@ -126,6 +136,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     adapters: registry,
     connections: parts.connections,
     retention: store.retention,
+    indexSearch: (id, signal) => indexer.reindex(id, { signal }),
     // Tests use adapters that never settle; the real default (60s) would hold their slots for the whole run.
     options: { releaseGraceMs: 50, ...options.runner },
   });
@@ -142,6 +153,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       metadata: store.metadata,
       overlays: store.overlays,
       adapters: registry,
+      search: { service: new SearchService([searchBackend]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },
       testTimeoutMs: options.testTimeoutMs,
       sourceTimeoutMs: options.sourceTimeoutMs,
     },
@@ -183,6 +195,9 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     metadata: store.metadata,
     jobs: store.jobs,
     overlays: store.overlays,
+    searchStore,
+    searchBackend,
+    indexer,
     authCalls,
     clock,
     async cleanup() {

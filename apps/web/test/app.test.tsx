@@ -11,11 +11,15 @@ const tree = () => screen.getByRole("navigation", { name: "객체 트리" });
 const main = () => screen.getByRole("main");
 
 describe("deep links", () => {
-  it("renders object detail and columns on a direct load, and the tree expands to it", async () => {
+  it("overview shows comment and tags", async () => {
     renderApp(`/c/${CID}/o/${OBJ}`, makeFetch(scenario()));
-    expect(await within(main()).findByRole("heading", { name: "t0" })).toBeTruthy();
-    expect(within(main()).getByText("주문 테이블")).toBeTruthy();
+    expect(await within(main()).findByText("주문 테이블")).toBeTruthy();
     expect(within(main()).getByText("핵심")).toBeTruthy();
+  });
+
+  it("renders object detail and columns on a direct load, and the tree expands to it", async () => {
+    renderApp(`/c/${CID}/o/${OBJ}?tab=columns`, makeFetch(scenario()));
+    expect(await within(main()).findByRole("heading", { name: "t0" })).toBeTruthy();
     expect(await within(main()).findByText("memo")).toBeTruthy();
     expect(within(main()).getByText("bigint")).toBeTruthy();
     const link = await within(tree()).findByRole("link", { name: "t0" });
@@ -286,6 +290,7 @@ describe("special characters in ids", () => {
     expect(link.getAttribute("href")).toBe(`/c/${CID}/o/${enc}`);
     await user.click(link);
     expect(await within(main()).findByRole("heading", { name: "weird" })).toBeTruthy();
+    await user.click(within(main()).getByRole("link", { name: "열" }));
     expect(await within(main()).findByText("열이 없습니다")).toBeTruthy();
   });
 });

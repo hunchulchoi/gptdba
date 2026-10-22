@@ -15,3 +15,26 @@ export function levelAtLeast(have: string | undefined, need: ConnectionLevel): b
 export const KIND_ORDER = ["table", "view", "procedure", "function", "package", "trigger", "sequence"] as const;
 
 export const RELATIONAL_KINDS: readonly string[] = ["table", "view"];
+
+export type ObjectTab = "overview" | "columns" | "keys" | "indexes" | "ddl";
+
+/** Which tabs an object kind has, first = default. */
+export const KIND_TABS: Record<string, readonly ObjectTab[]> = {
+  table: ["overview", "columns", "keys", "indexes", "ddl"],
+  view: ["overview", "columns", "ddl"],
+  procedure: ["overview", "ddl"],
+  function: ["overview", "ddl"],
+  package: ["overview", "ddl"],
+  trigger: ["overview", "ddl"],
+  sequence: ["overview", "ddl"],
+};
+
+export function tabsFor(kind: string): readonly ObjectTab[] {
+  return KIND_TABS[kind] ?? ["overview", "ddl"];
+}
+
+/** A `?tab=` value the kind does not have (or garbage) falls back to the first tab. */
+export function resolveTab(kind: string, raw: string | null): ObjectTab {
+  const tabs = tabsFor(kind);
+  return tabs.find((t) => t === raw) ?? tabs[0];
+}

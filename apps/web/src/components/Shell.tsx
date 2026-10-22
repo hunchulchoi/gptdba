@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiRequestError } from "../api/http";
 import { TabsContext, useEnv, useTabs } from "../context";
 import { badgeLabels, messages } from "../i18n/messages";
 import { addTab, closeTab, loadTabs, saveTabs, type Tab } from "../lib/tabs";
-import { urls } from "../lib/urls";
+import { searchUrl, urls } from "../lib/urls";
 import { isActiveRun, useCollectionRaw, useCollectionWatcher, useConnections, useLatestCollection, useMe } from "../queries";
 import { TabStrip } from "./TabStrip";
 import { useRouteIds } from "../routeIds";
@@ -124,6 +124,7 @@ function Header({ cid }: { cid: string | undefined }) {
         ))}
       </select>
       {cid ? <StatusBadge cid={cid} /> : null}
+      {cid ? <SearchBox cid={cid} /> : null}
       <span className="spacer" />
       {me ? <span className="user">{me.user.displayName}</span> : null}
       <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>
@@ -135,6 +136,48 @@ function Header({ cid }: { cid: string | undefined }) {
         </span>
       ) : null}
     </header>
+  );
+}
+
+const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
+
+/** Header search scoped to the current connection; `/` focuses it unless the user is typing somewhere. */
+function SearchBox({ cid }: { cid: string }) {
+  const navigate = useNavigate();
+  const ref = useRef<HTMLInputElement>(null);
+  const { search } = useRouteIds();
+  const [params] = useSearchParams();
+  const urlQ = search ? (params.get("q") ?? "") : "";
+  const urlKind = search ? (params.get("kind") ?? "") : "";
+  const [text, setText] = useState(urlQ);
+  useEffect(() => setText(urlQ), [urlQ]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) {
+        return;
+      }
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target && (TYPING.test(target.tagName) || target.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+      ref.current?.focus();
+      ref.current?.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = text.trim();
+    if (q !== "") {
+      navigate(searchUrl(cid, q, urlKind ? urlKind.split(",") : []));
+    }
+  };
+  return (
+    <form role="search" className="searchbox" onSubmit={submit}>
+      <input ref={ref} type="search" aria-label={messages.searchLabel} placeholder={messages.searchPlaceholder} maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />
+    </form>
   );
 }
 

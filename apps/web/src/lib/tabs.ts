@@ -1,7 +1,12 @@
 export interface Tab {
+  /** Canonical identity of the screen (view-only params stripped). */
   path: string;
   title: string;
+  /** The last full URL visited for this tab (keeps `?tab=`, `?kind=`); falls back to `path`. */
+  url?: string;
 }
+
+const safePath = (p: unknown): p is string => typeof p === "string" && p.startsWith("/") && !p.startsWith("//");
 
 export const MAX_TABS = 12;
 const LEGACY_KEY = "gptdba.tabs";
@@ -12,7 +17,7 @@ export const tabsKey = (userId: string) => `gptdba.tabs.${userId}`;
 export function addTab(tabs: Tab[], tab: Tab, max = MAX_TABS): Tab[] {
   const existing = tabs.findIndex((t) => t.path === tab.path);
   if (existing >= 0) {
-    if (tabs[existing].title === tab.title) {
+    if (tabs[existing].title === tab.title && tabs[existing].url === tab.url) {
       return tabs;
     }
     return tabs.map((t, i) => (i === existing ? tab : t));
@@ -53,7 +58,7 @@ export function loadTabs(userId: string, storage: Storage | undefined = defaultS
         (t): t is Tab =>
           typeof t === "object" && t !== null && typeof (t as Tab).path === "string" && typeof (t as Tab).title === "string" && (t as Tab).path.startsWith("/") && !(t as Tab).path.startsWith("//"),
       )
-      .map((t) => ({ path: t.path, title: t.title }))
+      .map((t) => ({ path: t.path, title: t.title, ...(safePath(t.url) ? { url: t.url } : {}) }))
       .slice(-MAX_TABS);
   } catch {
     return [];
@@ -66,4 +71,20 @@ export function saveTabs(userId: string, tabs: Tab[], storage: Storage | undefin
   } catch {
     // Storage can be blocked or full; tabs are a convenience.
   }
+}
+
+/** Params that only change the view of a screen; they do not make a separate screen tab. */
+const VIEW_PARAMS = ["tab", "kind"];
+
+export function tabPath(path: string): string {
+  const at = path.indexOf("?");
+  if (at < 0) {
+    return path;
+  }
+  const params = new URLSearchParams(path.slice(at + 1));
+  for (const key of VIEW_PARAMS) {
+    params.delete(key);
+  }
+  const rest = params.toString();
+  return rest ? `${path.slice(0, at)}?${rest}` : path.slice(0, at);
 }

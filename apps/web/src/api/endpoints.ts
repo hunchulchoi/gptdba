@@ -1,4 +1,4 @@
-import type { CollectionListResponse, ColumnsResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, StartCollectionResponse } from "@gptdba/core";
+import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
 const enc = encodeURIComponent;
@@ -25,6 +25,12 @@ export const paths = {
     `${base(cid)}/objects${query({ schema: opts.schema, kind: opts.kind, cursor: opts.cursor, limit: opts.limit, collection: opts.collection })}`,
   object: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}${query({ collection })}`,
   columns: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/columns${query({ collection })}`,
+  keys: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/keys${query({ collection })}`,
+  indexes: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/indexes${query({ collection })}`,
+  ddl: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/ddl${query({ collection })}`,
+  /** Search always covers the latest collection; there is no `collection` parameter. */
+  search: (cid: string, opts: { q: string; kind?: string; schema?: string; limit?: number; cursor?: string }) =>
+    `${base(cid)}/search${query({ q: opts.q, kind: opts.kind, schema: opts.schema, limit: opts.limit, cursor: opts.cursor })}`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -61,5 +67,9 @@ export function createApi(http: Http) {
     objects: (cid: string, opts?: Parameters<typeof paths.objects>[1]) => http.get<ObjectsResponse>(paths.objects(cid, opts)),
     object: (cid: string, oid: string, collection?: string) => http.get<ObjectDetailResponse>(paths.object(cid, oid, collection)),
     columns: (cid: string, oid: string, collection?: string) => http.get<ColumnsResponse>(paths.columns(cid, oid, collection)),
+    keys: (cid: string, oid: string, collection?: string) => http.get<KeysResponse>(paths.keys(cid, oid, collection)),
+    indexes: (cid: string, oid: string, collection?: string) => http.get<IndexesResponse>(paths.indexes(cid, oid, collection)),
+    ddl: (cid: string, oid: string, collection?: string) => http.get<DdlResponse>(paths.ddl(cid, oid, collection)),
+    search: (cid: string, opts: Parameters<typeof paths.search>[1]) => http.get<SearchResponseDto>(paths.search(cid, opts)),
   };
 }

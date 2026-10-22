@@ -26,7 +26,7 @@ export interface MetadataQuery {
   collectionId?: string;
 }
 
-function toObjectDto(object: SchemaObjectMetadata, schemaNames: Map<string, string>): ObjectSummaryDto {
+export function toObjectDto(object: SchemaObjectMetadata, schemaNames: Map<string, string>): ObjectSummaryDto {
   return {
     id: object.id,
     schemaId: object.schemaId,
@@ -42,7 +42,7 @@ function toObjectDto(object: SchemaObjectMetadata, schemaNames: Map<string, stri
   };
 }
 
-const namesOf = (schemas: SchemaMetadata[]): Map<string, string> => new Map(schemas.map((schema) => [schema.id, schema.name]));
+export const namesOf = (schemas: SchemaMetadata[]): Map<string, string> => new Map(schemas.map((schema) => [schema.id, schema.name]));
 
 /** Reads of collected metadata (GPTWEB-5 §5), confined to one connection and always pinned to one collection. */
 export class MetadataQueryService {

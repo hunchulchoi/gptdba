@@ -1,10 +1,12 @@
 import { Pool } from "pg";
 import { createDefaultAdapterRegistry } from "@gptdba/adapters";
-import { EnvelopeSecretVault, PasswordAuthProvider, SessionService, keyRingFromEnv } from "@gptdba/core";
+import { EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
 import { loadAuthConfig } from "./http/authConfig";
 import { loggerOptions } from "./http/logging";
 import { CollectionRunner } from "./jobs/collectionRunner";
 import { Collector } from "./jobs/collector";
+import { SearchIndexer } from "./jobs/searchIndexer";
+import { PostgresLexicalSearchBackend } from "./store/postgres/postgresLexicalSearchBackend";
 import { PostgresCollectorLock } from "./store/postgres/postgresCollectorLock";
 import { PostgresCollectionJobStore } from "./store/postgres/postgresCollectionJobStore";
 import { PostgresMetadataRepository } from "./store/postgres/postgresMetadataRepository";
@@ -65,6 +67,16 @@ async function main(): Promise<void> {
   const jobs = new PostgresCollectionJobStore(pool, storeOptions);
   const adapters = createDefaultAdapterRegistry();
   const logger = loggerOptions({ level: process.env.LOG_LEVEL ?? "info" });
+  const overlays = new PostgresOverlayRepository(pool, storeOptions);
+  const searchBackend = new PostgresLexicalSearchBackend(pool, { ...storeOptions, batchSize: positiveInt("GPTDBA_SEARCH_INDEX_BATCH", 1000) });
+  const searchIndexer = new SearchIndexer({
+    metadata,
+    overlays,
+    store: searchBackend,
+    batchSize: positiveInt("GPTDBA_SEARCH_INDEX_BATCH", 1000),
+    maxConcurrent: positiveInt("GPTDBA_SEARCH_INDEX_CONCURRENCY", 1),
+    log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
+  });
   const runner = new CollectionRunner({
     jobs,
     metadata,
@@ -82,6 +94,8 @@ async function main(): Promise<void> {
       );
     },
     retention: (connectionId) => metadata.pruneCollections(connectionId),
+    // After every publish, on activation and on each sweep: re-index connections whose index is behind.
+    indexSearch: (connectionId, signal) => searchIndexer.reindex(connectionId, { signal }),
     listConnectionIds: async () => (await connections.list()).map((record) => record.id),
     // `app` exists by the time any job logs (jobs only start after listen).
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
@@ -96,6 +110,7 @@ async function main(): Promise<void> {
       maxColumns: positiveInt("GPTDBA_COLLECT_MAX_COLUMNS", 2_000_000),
       maxBytes: positiveInt("GPTDBA_COLLECT_MAX_BYTES", 256 * 1024 * 1024),
       retentionIntervalMs: positiveInt("GPTDBA_RETENTION_INTERVAL_MS", 60 * 60 * 1000),
+      searchIndexTimeoutMs: positiveInt("GPTDBA_SEARCH_INDEX_TIMEOUT_MS", 10 * 60 * 1000),
       // Only the instance holding the collector lease runs collections (see Collector).
       requireActivation: true,
     },
@@ -116,8 +131,9 @@ async function main(): Promise<void> {
       runner,
       jobs,
       metadata,
-      overlays: new PostgresOverlayRepository(pool, storeOptions),
+      overlays,
       adapters,
+      search: { service: new SearchService([searchBackend]), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),
       sourceTimeoutMs: positiveInt("GPTDBA_SOURCE_TIMEOUT_MS", 30_000),
       maxConcurrentSourceCalls: positiveInt("GPTDBA_SOURCE_CONCURRENCY", 8),

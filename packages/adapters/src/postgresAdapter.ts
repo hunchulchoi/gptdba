@@ -170,15 +170,40 @@ export const POSTGRES_ROUTINE_SQL = `
         order by n.nspname, object_type, p.proname, signature_types
       `;
 
+/** SQL expression: ` SERVER x OPTIONS (...)` for the foreign table `ro` (empty when the catalog row is missing). */
+const POSTGRES_FOREIGN_SERVER_CLAUSE_SQL = `coalesce((select format(' SERVER %I', fs.srvname)
+                        || case when ft.ftoptions is not null then ' OPTIONS (' || array_to_string(array(
+                             select format('%I %L', split_part(o, '=', 1), substr(o, strpos(o, '=') + 1)) from unnest(ft.ftoptions) as o), ', ') || ')' else '' end
+                      from pg_foreign_table ft join pg_foreign_server fs on fs.oid = ft.ftserver where ft.ftrelid = ro.oid), '')`;
+
+/** Scalar subquery: `CREATE SEQUENCE ...;` with every option spelled out, for the sequence whose oid is `oid`. */
+function postgresSequenceDdlSql(oid: string): string {
+  return `(select format('CREATE SEQUENCE %I.%I AS %s INCREMENT BY %s MINVALUE %s MAXVALUE %s START WITH %s CACHE %s %s;',
+            seq_ns.nspname, seq_c.relname, format_type(s.seqtypid, null), s.seqincrement, s.seqmin, s.seqmax, s.seqstart, s.seqcache,
+            case when s.seqcycle then 'CYCLE' else 'NO CYCLE' end)
+          from pg_sequence s
+          join pg_class seq_c on seq_c.oid = s.seqrelid
+          join pg_namespace seq_ns on seq_ns.oid = seq_c.relnamespace
+          where s.seqrelid = ${oid})`;
+}
+
 /**
  * Parameters: $1 schema, $2 name, $3 object kind, $4 routine identity argument types (text[], nullable).
- * Routine lookups run inside withCatalogSearchPath so type names are canonical.
+ * Routine and table/sequence lookups run inside withCatalogSearchPath so type and constraint text is schema-qualified and
+ * canonical; views keep the session search_path (view definitions are rendered relative to it).
  * Relations and routines live in different namespaces, so each kind only looks at its own catalog; a routine is resolved
  * by name AND identity signature, or by name alone only when that name is not overloaded (see candidate_count).
+ *
+ * Relation DDL is assembled from the catalogs as statements ordered by `ord`:
+ *   10 owned sequences, 20 the CREATE itself (columns, defaults, identity, generated, PK/UNIQUE/CHECK/EXCLUDE inline),
+ *   24/25 partition-local defaults, NOT NULL and constraints, 30 FOREIGN KEY (ALTER TABLE, so referenced tables need not exist yet), 40 indexes not backed by a constraint,
+ *   50 ALTER SEQUENCE ... OWNED BY, 60 COMMENT ON.
  */
 export const POSTGRES_OBJECT_SOURCE_SQL = `
 with relation_object as (
-  select c.oid, c.relkind
+  select c.oid, c.relkind, c.relname, n.nspname, c.relpersistence, c.relispartition, c.relispopulated, c.reloptions,
+         case when c.relkind = 'p' then pg_get_partkeydef(c.oid) end as partition_key,
+         case when c.relispartition then pg_get_expr(c.relpartbound, c.oid) end as partition_bound
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = $1 and c.relname = $2 and $3 not in ('function', 'procedure')
@@ -199,28 +224,163 @@ routine_object as (
   where ($4::text[] is not null and signature_types = $4::text[])
      or ($4::text[] is null and candidate_count = 1)
 ),
-table_columns as (
-  select string_agg(
-    format('  %I %s%s', column_name, data_type, case when is_nullable = 'NO' then ' NOT NULL' else '' end),
-    ',\n' order by ordinal_position
-  ) as columns_sql
-  from information_schema.columns
-  where table_schema = $1 and table_name = $2
+body_lines as (
+  select 1 as grp, a.attnum::int as n, a.attname::text as name,
+    format('  %I %s%s%s%s%s', a.attname, format_type(a.atttypid, a.atttypmod),
+      case when co.oid is not null then format(' COLLATE %I.%I', cn.nspname, co.collname) else '' end,
+      case when a.attidentity in ('a', 'd') then
+        format(' GENERATED %s AS IDENTITY', case a.attidentity when 'a' then 'ALWAYS' else 'BY DEFAULT' end)
+        || coalesce((select format(' (SEQUENCE NAME %I.%I INCREMENT BY %s MINVALUE %s MAXVALUE %s START WITH %s CACHE %s %s)',
+                        idn.nspname, idc.relname, s.seqincrement, s.seqmin, s.seqmax, s.seqstart, s.seqcache, case when s.seqcycle then 'CYCLE' else 'NO CYCLE' end)
+                     from pg_depend dep
+                     join pg_sequence s on s.seqrelid = dep.objid
+                     join pg_class idc on idc.oid = s.seqrelid
+                     join pg_namespace idn on idn.oid = idc.relnamespace
+                     where dep.classid = 'pg_class'::regclass and dep.refclassid = 'pg_class'::regclass
+                       and dep.refobjid = a.attrelid and dep.refobjsubid = a.attnum and dep.deptype = 'i'), '')
+        else '' end,
+      case when coalesce(to_jsonb(a) ->> 'attgenerated', '') in ('s', 'v') and d.adbin is not null then
+        format(' GENERATED ALWAYS AS (%s) %s', pg_get_expr(d.adbin, d.adrelid), case to_jsonb(a) ->> 'attgenerated' when 's' then 'STORED' else 'VIRTUAL' end)
+      when d.adbin is not null and a.attidentity = '' then ' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid)
+      else '' end,
+      case when a.attnotnull then ' NOT NULL' else '' end) as line
+  from relation_object ro
+  join pg_attribute a on a.attrelid = ro.oid and a.attnum > 0 and not a.attisdropped
+  join pg_type t on t.oid = a.atttypid
+  left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+  left join pg_collation co on co.oid = a.attcollation and a.attcollation <> t.typcollation
+  left join pg_namespace cn on cn.oid = co.collnamespace
+  where ro.relkind in ('r', 'p', 'f') and not ro.relispartition and a.attislocal
+  union all
+  select 2, 0, con.conname::text, format('  CONSTRAINT %I %s', con.conname, pg_get_constraintdef(con.oid, true))
+  from relation_object ro
+  join pg_constraint con on con.conrelid = ro.oid
+  where ro.relkind in ('r', 'p') and not ro.relispartition and con.contype in ('p', 'u', 'c', 'x')
+    and con.conislocal and con.conparentid = 0
+),
+relation_statements as (
+  -- sequences owned by a column (serial) must exist before the table whose default calls nextval() on them
+  select 10 as ord, sc.relname::text as sub, ${postgresSequenceDdlSql("sc.oid")} as stmt
+  from relation_object ro
+  join pg_depend dep on dep.refclassid = 'pg_class'::regclass and dep.refobjid = ro.oid and dep.classid = 'pg_class'::regclass and dep.deptype = 'a'
+  join pg_class sc on sc.oid = dep.objid and sc.relkind = 'S'
+  where ro.relkind in ('r', 'p')
+  union all
+  select 20, '',
+    case
+      when ro.relkind in ('v', 'm') then
+        format('CREATE %s %I.%I%s AS\n%s%s;',
+          case ro.relkind when 'm' then 'MATERIALIZED VIEW' else 'VIEW' end, ro.nspname, ro.relname,
+          case when ro.reloptions is not null then ' WITH (' || array_to_string(ro.reloptions, ', ') || ')' else '' end,
+          rtrim(pg_get_viewdef(ro.oid, true), E';\n '),
+          case when ro.relkind = 'm' then case when ro.relispopulated then E'\nWITH DATA' else E'\nWITH NO DATA' end else '' end)
+      when ro.relkind = 'S' then ${postgresSequenceDdlSql("ro.oid")}
+      when ro.relispartition then
+        format('CREATE %s%s %I.%I PARTITION OF %s %s%s%s;',
+          case when ro.relpersistence = 'u' then 'UNLOGGED ' else '' end,
+          case when ro.relkind = 'f' then 'FOREIGN TABLE' else 'TABLE' end, ro.nspname, ro.relname,
+          (select format('%I.%I', pn.nspname, pc.relname) from pg_inherits i join pg_class pc on pc.oid = i.inhparent join pg_namespace pn on pn.oid = pc.relnamespace where i.inhrelid = ro.oid limit 1),
+          ro.partition_bound,
+          coalesce(' PARTITION BY ' || ro.partition_key, ''),
+          case when ro.relkind = 'f' then ${POSTGRES_FOREIGN_SERVER_CLAUSE_SQL} else '' end)
+      else
+        format('CREATE %s%s %I.%I (\n%s\n)%s%s%s%s;',
+          case when ro.relpersistence = 'u' then 'UNLOGGED ' else '' end,
+          case when ro.relkind = 'f' then 'FOREIGN TABLE' else 'TABLE' end,
+          ro.nspname, ro.relname,
+          coalesce((select string_agg(line, ',' || chr(10) order by grp, n, name) from body_lines), ''),
+          coalesce((select ' INHERITS (' || string_agg(format('%I.%I', pn.nspname, pc.relname), ', ' order by i.inhseqno) || ')'
+                    from pg_inherits i join pg_class pc on pc.oid = i.inhparent join pg_namespace pn on pn.oid = pc.relnamespace
+                    where i.inhrelid = ro.oid and ro.relkind <> 'p'), ''),
+          coalesce(' PARTITION BY ' || ro.partition_key, ''),
+          case when ro.relkind <> 'f' and ro.reloptions is not null then ' WITH (' || array_to_string(ro.reloptions, ', ') || ')' else '' end,
+          case when ro.relkind = 'f' then ${POSTGRES_FOREIGN_SERVER_CLAUSE_SQL} else '' end)
+    end
+  from relation_object ro
+  union all
+  select 24, lpad(a.attnum::text, 6, '0') || 'd',
+    format('ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT %s;', ro.nspname, ro.relname, a.attname, pg_get_expr(d.adbin, d.adrelid))
+  from relation_object ro
+  join pg_inherits i on i.inhrelid = ro.oid
+  join pg_attribute a on a.attrelid = ro.oid and a.attnum > 0 and not a.attisdropped
+  join pg_attribute pa on pa.attrelid = i.inhparent and pa.attname = a.attname and not pa.attisdropped
+  join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+  left join pg_attrdef pd on pd.adrelid = pa.attrelid and pd.adnum = pa.attnum
+  where ro.relispartition and ro.relkind in ('r', 'p') and a.attidentity = ''
+    and coalesce(to_jsonb(a) ->> 'attgenerated', '') not in ('s', 'v')
+    and (pd.adbin is null or pg_get_expr(d.adbin, d.adrelid) is distinct from pg_get_expr(pd.adbin, pd.adrelid))
+  union all
+  select 24, lpad(a.attnum::text, 6, '0') || 'n',
+    format('ALTER TABLE %I.%I ALTER COLUMN %I SET NOT NULL;', ro.nspname, ro.relname, a.attname)
+  from relation_object ro
+  join pg_inherits i on i.inhrelid = ro.oid
+  join pg_attribute a on a.attrelid = ro.oid and a.attnum > 0 and not a.attisdropped
+  join pg_attribute pa on pa.attrelid = i.inhparent and pa.attname = a.attname and not pa.attisdropped
+  where ro.relispartition and ro.relkind in ('r', 'p') and a.attnotnull and not pa.attnotnull
+  union all
+  -- constraints declared on the partition itself (those inherited from the parent have conparentid <> 0 or are not local)
+  select 25, con.conname::text,
+    format('ALTER TABLE %I.%I ADD CONSTRAINT %I %s;', ro.nspname, ro.relname, con.conname, pg_get_constraintdef(con.oid, true))
+  from relation_object ro
+  join pg_constraint con on con.conrelid = ro.oid
+  where ro.relispartition and ro.relkind in ('r', 'p') and con.contype in ('p', 'u', 'c', 'x') and con.conislocal and con.conparentid = 0
+  union all
+  select 30, con.conname::text,
+    format('ALTER TABLE %I.%I ADD CONSTRAINT %I %s;', ro.nspname, ro.relname, con.conname, pg_get_constraintdef(con.oid, true))
+  from relation_object ro
+  join pg_constraint con on con.conrelid = ro.oid
+  where ro.relkind in ('r', 'p') and con.contype = 'f' and con.conislocal and con.conparentid = 0
+  union all
+  select 40, ic.relname::text, pg_get_indexdef(i.indexrelid) || ';'
+  from relation_object ro
+  join pg_index i on i.indrelid = ro.oid
+  join pg_class ic on ic.oid = i.indexrelid
+  where ro.relkind in ('r', 'p', 'm')
+    and not exists (select 1 from pg_constraint con where con.conindid = i.indexrelid and con.conrelid = ro.oid)
+    and not exists (select 1 from pg_inherits ii where ii.inhrelid = i.indexrelid)
+  union all
+  select 50, ro.relname::text,
+    format('ALTER SEQUENCE %I.%I OWNED BY %I.%I.%I;', ro.nspname, ro.relname, tn.nspname, tc.relname, ta.attname)
+  from relation_object ro
+  join pg_depend dep on dep.classid = 'pg_class'::regclass and dep.objid = ro.oid and dep.refclassid = 'pg_class'::regclass and dep.deptype = 'a'
+  join pg_class tc on tc.oid = dep.refobjid
+  join pg_namespace tn on tn.oid = tc.relnamespace
+  join pg_attribute ta on ta.attrelid = tc.oid and ta.attnum = dep.refobjsubid
+  where ro.relkind = 'S'
+  union all
+  select 50, sc.relname::text,
+    format('ALTER SEQUENCE %I.%I OWNED BY %I.%I.%I;', sn.nspname, sc.relname, ro.nspname, ro.relname, a.attname)
+  from relation_object ro
+  join pg_depend dep on dep.refclassid = 'pg_class'::regclass and dep.refobjid = ro.oid and dep.classid = 'pg_class'::regclass and dep.deptype = 'a'
+  join pg_class sc on sc.oid = dep.objid and sc.relkind = 'S'
+  join pg_namespace sn on sn.oid = sc.relnamespace
+  join pg_attribute a on a.attrelid = ro.oid and a.attnum = dep.refobjsubid
+  where ro.relkind in ('r', 'p')
+  union all
+  select 60, '',
+    format('COMMENT ON %s %I.%I IS %L;',
+      case ro.relkind when 'v' then 'VIEW' when 'm' then 'MATERIALIZED VIEW' when 'S' then 'SEQUENCE' when 'f' then 'FOREIGN TABLE' else 'TABLE' end,
+      ro.nspname, ro.relname, obj_description(ro.oid, 'pg_class'))
+  from relation_object ro
+  where obj_description(ro.oid, 'pg_class') is not null
+  union all
+  select 61, lpad(a.attnum::text, 6, '0'),
+    format('COMMENT ON COLUMN %I.%I.%I IS %L;', ro.nspname, ro.relname, a.attname, col_description(ro.oid, a.attnum))
+  from relation_object ro
+  join pg_attribute a on a.attrelid = ro.oid and a.attnum > 0 and not a.attisdropped
+  where ro.relkind in ('r', 'p', 'f', 'v', 'm') and col_description(ro.oid, a.attnum) is not null
+),
+relation_source as (
+  select string_agg(stmt, chr(10) order by ord, sub) as source from relation_statements
 )
 select coalesce(
   case
-    when routine_object.oid is not null then pg_get_functiondef(routine_object.oid)
-    when relation_object.relkind in ('v', 'm') then format('CREATE VIEW %I.%I AS\n%s;', $1, $2, pg_get_viewdef(relation_object.oid, true))
-    when relation_object.relkind in ('r', 'p', 'f') then format('CREATE TABLE %I.%I (\n%s\n);', $1, $2, coalesce(table_columns.columns_sql, ''))
-    when relation_object.relkind = 'S' then format('CREATE SEQUENCE %I.%I;', $1, $2)
+    when exists (select 1 from routine_object) then (select pg_get_functiondef(oid) from routine_object)
+    else (select source from relation_source)
   end,
   case when to_regclass(format('%I.%I', $1, $2)) is null then null end
 ) as source,
 (select max(candidate_count) from routine_candidates)::int as candidate_count
-from (select 1) as anchor
-left join relation_object on true
-left join routine_object on true
-cross join table_columns
 `;
 
 /** The slice of `pg.Client` the adapter uses; tests inject a fake instead of mocking the module. */
@@ -443,8 +603,9 @@ export class PostgresAdapter implements DatabaseAdapter {
           request.objectKind,
           request.signature ?? null,
         ]);
-      // Relations keep the session search_path (view definitions are rendered relative to it); routines need canonical types.
-      const result = isRoutine ? await withCatalogSearchPath(client, run) : await run();
+      // Views keep the session search_path (view definitions are rendered relative to it); routines, tables and sequences
+      // need canonical, schema-qualified type and constraint text.
+      const result = request.objectKind === "view" ? await run() : await withCatalogSearchPath(client, run);
       if (isRoutine && request.signature === undefined && (result.rows[0]?.candidate_count ?? 0) > 1) {
         throw new InvalidArgumentError(
           `${request.schemaName}.${request.objectName} is overloaded; pass the routine signature to pick one`,

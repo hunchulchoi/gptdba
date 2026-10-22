@@ -613,3 +613,7 @@ npm run import:legacy -w @gptdba/server -- --map map.json [--root /path/to/.gptd
 - **레이아웃 검증**: 패치는 엄격한 모양만 받는다(positions `{x,y}` 유한수·|값| ≤ 1e9, expanded boolean, viewport `{x,y,zoom}` zoom 0.01–100, 알 수 없는 필드 거부, 노드 key 1–1024자, 한 패치 500키 이하). 병합 결과는 positions·expanded 각 500키, 직렬화 256 KB 이하여야 한다. PostgreSQL은 `FOR UPDATE`로 최신 layout을 읽어 병합하고 같은 UPDATE 문에서 상한을 검사한다(위반이면 0행 → 소유자 확인 후 `InvalidArgumentError`). 크기는 jsonb 텍스트 기준이라 JSON.stringify와 몇 % 다를 수 있다.
 - **보고서 합계**: totals는 목록을 자르기 전 전체 개수로 계산한다(`listCounts`, `listsTruncated`).
 - **도구 인자**: pg_dump/pg_restore에는 접속 정보를 환경 변수로만 넘기고 실패는 도구 이름과 종료 코드(+마스킹된 stderr 첫 줄)만 출력한다(`pgTools.ts`).
+
+## 마이그레이션 0002: search_index_state (GPTWEB-9)
+
+`0002_search_index_state.sql`: `search_index_state(connection_id pk → connections, collection_id, indexed_at)` + `(connection_id, collection_id) → collections` FK(on delete cascade). 검색 색인이 반영한 수집을 문서 행과 별개로 기록한다(객체 0개 수집은 `search_documents` 행이 없어 색인 여부를 알 수 없었다). 0001은 수정하지 않았고, 기대 스키마 버전은 번들된 마이그레이션 디렉터리에서 계산되므로 2가 된다.
