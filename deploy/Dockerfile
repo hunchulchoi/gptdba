@@ -4,13 +4,12 @@
 
 ARG NODE_VERSION=22
 
-# ---- meta: which commit is being built. .git exists in the context (Portainer clones the repo) but never leaves this stage ----
+# ---- meta: which commit is being built. The context is bind-mounted (never copied), so nothing leaves this stage.
+# Portainer's git checkout has no .git directory: then the commit is "unknown" and the build still succeeds.
 FROM alpine:3.20 AS meta
 RUN apk add --no-cache git
-WORKDIR /src
-COPY .git .git
-# Never fails the build: without a usable .git (plain `docker build` of an export) the commit is "unknown".
-RUN (git -c safe.directory=/src rev-parse --short=8 HEAD 2>/dev/null || echo unknown) > /BUILD_COMMIT
+RUN --mount=type=bind,target=/src \
+    (git -c safe.directory=/src -C /src rev-parse --short=8 HEAD 2>/dev/null || echo unknown) > /BUILD_COMMIT
 
 # ---- build: install everything, compile all workspaces, then drop dev dependencies ----
 FROM node:${NODE_VERSION}-bookworm-slim AS build
