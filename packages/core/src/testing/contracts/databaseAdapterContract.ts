@@ -1,0 +1,301 @@
+import { DatabaseMetadata, SchemaObjectKind } from "../../domain/types";
+import { isRelationalObject } from "../../domain/schemaObjects";
+import {
+  ConnectionSpec,
+  Credentials,
+  DatabaseAdapter,
+  DbObjectSourceRequest,
+  TableDataPreviewRequest,
+} from "../../ports/databaseAdapter";
+
+/**
+ * - ok: reachable and healthy
+ * - unreachable: connecting fails; the driver error echoes the password so tests can prove it is masked
+ * - hang: connecting never completes (for timeout / cancellation)
+ * - queryFails: connecting works, every statement fails; the driver error echoes the password
+ * - hangQuery: connecting works, statements never settle (an active query that must be interrupted)
+ * - lateConnect: connecting completes only after ~40ms, i.e. after the tests below cancelled the operation
+ */
+export type AdapterScenario = "ok" | "unreachable" | "hang" | "queryFails" | "hangQuery" | "lateConnect";
+
+/** Lets the contract see what the mocked driver did, so cancellation can be checked for cleanup, not just rejection. */
+export interface AdapterResourceProbe {
+  /** Forget everything seen so far (called before each scenario). */
+  reset(): void;
+  /** Connections/clients that finished connecting and were not closed or destroyed afterwards. */
+  openConnections(): number;
+  /** Statements any connection was asked to execute. */
+  statementsExecuted(): number;
+}
+
+export interface DatabaseAdapterContractFixtures {
+  spec: ConnectionSpec;
+  /** Use a distinctive password: it is asserted to be absent from every error and result. */
+  credentials: Credentials;
+  /** Scenarios the factory can produce besides "ok". */
+  scenarios: { unreachable: boolean; hang: boolean; queryFails?: boolean; hangQuery?: boolean; lateConnect?: boolean };
+  /** Required for the hangQuery and lateConnect scenarios. */
+  probe?: AdapterResourceProbe;
+  /** Object ids `collect` must include when the scenario is "ok". */
+  expectedObjectIds?: string[];
+  /** A supported source request whose result must be non-empty (skipped when sourceKinds is empty). */
+  sourceRequest?: DbObjectSourceRequest;
+  previewRequest?: TableDataPreviewRequest;
+}
+
+const ALL_KINDS: SchemaObjectKind[] = ["table", "view", "procedure", "function", "package", "trigger", "sequence"];
+
+/**
+ * Behavior every DatabaseAdapter must share. Registering a new database = implementing the port and passing this
+ * suite; nothing in core or the UI changes.
+ */
+export function describeDatabaseAdapterContract(
+  name: string,
+  makeAdapter: (scenario: AdapterScenario) => DatabaseAdapter,
+  fixtures: DatabaseAdapterContractFixtures,
+  skip = false,
+): void {
+  const { spec, credentials } = fixtures;
+
+  describe.skipIf(skip)(`${name} database adapter contract`, () => {
+    it("identifies itself and declares consistent capabilities", () => {
+      const adapter = makeAdapter("ok");
+      const { capabilities } = adapter;
+
+      expect(adapter.id).toMatch(/^[a-z][a-z0-9_-]*$/);
+      expect(adapter.displayName).toBeTruthy();
+      expect(capabilities.objectKinds).toEqual(expect.arrayContaining(["table"]));
+      for (const kind of capabilities.sourceKinds) {
+        expect(capabilities.objectKinds).toContain(kind);
+      }
+      expect(typeof adapter.getObjectSource === "function").toBe(capabilities.sourceKinds.length > 0);
+      expect(typeof adapter.previewData === "function").toBe(capabilities.dataPreview);
+    });
+
+    it("tests the connection", async () => {
+      const result = await makeAdapter("ok").testConnection(spec, credentials);
+
+      expect(result.ok).toBe(true);
+      expect(JSON.stringify(result)).not.toContain(credentials.password);
+    });
+
+    it("reports server info for its own adapter id", async () => {
+      const adapter = makeAdapter("ok");
+      const info = await adapter.getServerInfo(spec, credentials);
+
+      expect(info.adapterId).toBe(adapter.id);
+      expect(info.version === undefined || info.version.length > 0).toBe(true);
+    });
+
+    it("collects metadata that only uses declared kinds and is referentially consistent", async () => {
+      const adapter = makeAdapter("ok");
+      const metadata = await adapter.collect(spec, credentials);
+
+      assertCollectedMetadata(adapter, metadata);
+      expect(metadata.server?.adapterId).toBe(adapter.id);
+      for (const id of fixtures.expectedObjectIds ?? []) {
+        expect(metadata.objects.map((object) => object.id)).toContain(id);
+      }
+      expect(JSON.stringify(metadata)).not.toContain(credentials.password);
+    });
+
+    it("produces object source for supported kinds and rejects unsupported ones explicitly", async () => {
+      const adapter = makeAdapter("ok");
+      if (fixtures.sourceRequest && adapter.getObjectSource) {
+        const source = await adapter.getObjectSource(spec, credentials, fixtures.sourceRequest);
+        expect(source.trim().length).toBeGreaterThan(0);
+      }
+
+      if (adapter.getObjectSource) {
+        for (const kind of ALL_KINDS.filter((candidate) => !adapter.capabilities.sourceKinds.includes(candidate))) {
+          await expect(
+            adapter.getObjectSource(spec, credentials, { schemaName: "s", objectName: "o", objectKind: kind }),
+          ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
+        }
+      }
+    });
+
+    it("previews data within the requested limit, or declares it unsupported", async () => {
+      const adapter = makeAdapter("ok");
+      if (!adapter.capabilities.dataPreview || !adapter.previewData) {
+        expect(adapter.previewData).toBeUndefined();
+        return;
+      }
+      if (fixtures.previewRequest) {
+        const preview = await adapter.previewData(spec, credentials, fixtures.previewRequest);
+        expect(preview.rows.length).toBeLessThanOrEqual(fixtures.previewRequest.limit);
+        expect(preview.columns.length).toBeGreaterThan(0);
+        expect(preview.rows.every((row) => row.length === preview.columns.length)).toBe(true);
+      }
+    });
+
+    it.runIf(fixtures.scenarios.unreachable)("fails with ConnectionFailedError and never echoes the password", async () => {
+      const adapter = makeAdapter("unreachable");
+
+      for (const call of [
+        () => adapter.collect(spec, credentials),
+        () => adapter.getServerInfo(spec, credentials),
+      ]) {
+        const error = await call().then(
+          () => undefined,
+          (caught: unknown) => caught as Error & { code?: string },
+        );
+        expect(error?.code).toBe("CONNECTION_FAILED");
+        expect(error?.message).not.toContain(credentials.password);
+      }
+
+      const probe = await adapter.testConnection(spec, credentials);
+      expect(probe.ok).toBe(false);
+      expect(probe.message).not.toContain(credentials.password);
+    });
+
+    it.runIf(fixtures.scenarios.hang)("honors timeoutMs with OperationTimeoutError", async () => {
+      const adapter = makeAdapter("hang");
+
+      await expect(adapter.collect(spec, credentials, { timeoutMs: 25 })).rejects.toMatchObject({ code: "OPERATION_TIMEOUT" });
+      await expect(adapter.testConnection(spec, credentials, { timeoutMs: 25 })).rejects.toMatchObject({ code: "OPERATION_TIMEOUT" });
+    });
+
+    it.runIf(fixtures.scenarios.hang)("honors cancellation, before and during the operation", async () => {
+      const adapter = makeAdapter("hang");
+      const already = new AbortController();
+      already.abort();
+      await expect(adapter.collect(spec, credentials, { signal: already.signal })).rejects.toMatchObject({ code: "OPERATION_CANCELLED" });
+
+      const later = new AbortController();
+      const pending = adapter.collect(spec, credentials, { signal: later.signal });
+      setTimeout(() => later.abort(), 10);
+      await expect(pending).rejects.toMatchObject({ code: "OPERATION_CANCELLED" });
+    });
+
+    it.runIf(fixtures.scenarios.queryFails)("wraps statement failures in a typed QUERY_FAILED error without secrets", async () => {
+      const adapter = makeAdapter("queryFails");
+      const calls: (() => Promise<unknown>)[] = [
+        () => adapter.collect(spec, credentials),
+        ...(adapter.previewData && fixtures.previewRequest ? [() => adapter.previewData!(spec, credentials, fixtures.previewRequest!)] : []),
+        ...(adapter.getObjectSource && fixtures.sourceRequest ? [() => adapter.getObjectSource!(spec, credentials, fixtures.sourceRequest!)] : []),
+      ];
+
+      for (const call of calls) {
+        const error = await call().then(
+          () => undefined,
+          (caught: unknown) => caught as Error & { code?: string },
+        );
+        expect(error?.code).toBe("QUERY_FAILED");
+        expect(error?.message).not.toContain(credentials.password);
+        expect(JSON.stringify(error)).not.toContain(credentials.password);
+      }
+      const probe = await adapter.testConnection(spec, credentials);
+      expect(probe.ok).toBe(false);
+      expect(probe.message).not.toContain(credentials.password);
+    });
+
+    it.runIf(fixtures.scenarios.hangQuery)("closes the connection when an active query is cancelled or times out", async () => {
+      const probe = requireProbe(fixtures);
+      const adapter = makeAdapter("hangQuery");
+
+      probe.reset();
+      const controller = new AbortController();
+      const pending = adapter.collect(spec, credentials, { signal: controller.signal });
+      await waitFor(() => probe.statementsExecuted() > 0);
+      expect(probe.openConnections()).toBe(1);
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: "OPERATION_CANCELLED" });
+      await waitFor(() => probe.openConnections() === 0);
+      expect(probe.openConnections()).toBe(0);
+
+      probe.reset();
+      await expect(adapter.collect(spec, credentials, { timeoutMs: 30 })).rejects.toMatchObject({ code: "OPERATION_TIMEOUT" });
+      await waitFor(() => probe.openConnections() === 0);
+      expect(probe.openConnections()).toBe(0);
+    });
+
+    it.runIf(fixtures.scenarios.lateConnect)("closes a connection that completes after cancellation and runs no SQL on it", async () => {
+      const probe = requireProbe(fixtures);
+      const adapter = makeAdapter("lateConnect");
+
+      probe.reset();
+      const controller = new AbortController();
+      const pending = adapter.collect(spec, credentials, { signal: controller.signal });
+      setTimeout(() => controller.abort(), 5);
+      await expect(pending).rejects.toMatchObject({ code: "OPERATION_CANCELLED" });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(probe.statementsExecuted()).toBe(0);
+      expect(probe.openConnections()).toBe(0);
+
+      probe.reset();
+      await expect(adapter.collect(spec, credentials, { timeoutMs: 5 })).rejects.toMatchObject({ code: "OPERATION_TIMEOUT" });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(probe.statementsExecuted()).toBe(0);
+      expect(probe.openConnections()).toBe(0);
+    });
+
+    it("rejects an already-aborted signal even when reachable", async () => {
+      const controller = new AbortController();
+      controller.abort();
+
+      await expect(makeAdapter("ok").collect(spec, credentials, { signal: controller.signal })).rejects.toMatchObject({
+        code: "OPERATION_CANCELLED",
+      });
+    });
+  });
+}
+
+function requireProbe(fixtures: DatabaseAdapterContractFixtures): AdapterResourceProbe {
+  if (!fixtures.probe) {
+    throw new Error("fixtures.probe is required for the hangQuery and lateConnect scenarios");
+  }
+  return fixtures.probe;
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** Structural invariants every collected DatabaseMetadata must satisfy, whatever the database. */
+export function assertCollectedMetadata(adapter: DatabaseAdapter, metadata: DatabaseMetadata): void {
+  const { capabilities } = adapter;
+  const schemaIds = new Set(metadata.schemas.map((schema) => schema.id));
+  const objectIds = new Set(metadata.objects.map((object) => object.id));
+  const relationalIds = new Set(metadata.objects.filter(isRelationalObject).map((object) => object.id));
+  const columnIds = new Set(metadata.columns.map((column) => column.id));
+  const tableOfColumn = new Map(metadata.columns.map((column) => [column.id, column.tableId]));
+  const belongsTo = (columnId: string, tableId: string) => tableOfColumn.get(columnId) === tableId;
+
+  expect(objectIds.size).toBe(metadata.objects.length);
+  expect(columnIds.size).toBe(metadata.columns.length);
+  for (const schema of metadata.schemas) {
+    expect(schema.catalogId).toBe(metadata.catalog.id);
+  }
+  for (const object of metadata.objects) {
+    expect(capabilities.objectKinds).toContain(object.kind);
+    expect(schemaIds.has(object.schemaId)).toBe(true);
+  }
+  for (const column of metadata.columns) {
+    expect(relationalIds.has(column.tableId)).toBe(true);
+  }
+  for (const key of metadata.primaryKeys) {
+    expect(relationalIds.has(key.tableId)).toBe(true);
+    key.columnIds.forEach((id) => expect(belongsTo(id, key.tableId)).toBe(true));
+  }
+  for (const index of metadata.indexes) {
+    expect(relationalIds.has(index.tableId)).toBe(true);
+    index.columnIds.forEach((id) => expect(belongsTo(id, index.tableId)).toBe(true));
+  }
+  for (const fk of metadata.foreignKeys) {
+    expect(relationalIds.has(fk.sourceTableId)).toBe(true);
+    expect(relationalIds.has(fk.targetTableId)).toBe(true);
+    expect(fk.sourceColumnIds).toHaveLength(fk.targetColumnIds.length);
+    fk.sourceColumnIds.forEach((id) => expect(belongsTo(id, fk.sourceTableId)).toBe(true));
+    fk.targetColumnIds.forEach((id) => expect(belongsTo(id, fk.targetTableId)).toBe(true));
+  }
+  if (!capabilities.foreignKeys) {
+    expect(metadata.foreignKeys).toEqual([]);
+  }
+  if (!capabilities.indexes) {
+    expect(metadata.indexes).toEqual([]);
+  }
+}
