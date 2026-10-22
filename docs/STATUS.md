@@ -35,7 +35,8 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 | `GPTDBA_TEST_MARIADB_URL` | 수집 대상 테스트 MariaDB 11.4 (`TEST_GPTDBA` 등, 읽기 전용으로만 사용, DB 생성 권한 없음) |
 | `GPTDBA_TEST_POSTGRE_URL` | 수집 대상 테스트 PostgreSQL 18.6 (`pos_scm`: 테이블 15·뷰 14·FK 4, **읽기 전용으로만 사용**) |
 | (테스트 시) `GPTDBA_TEST_DATABASE_URL="$DATABASE_URL"` | Postgres 통합 테스트 활성화. 항상 임시 스키마 `gptdba_test_*` 사용 후 삭제 |
-| (서버 실행 시) `GPTDBA_MASTER_KEY`(base64 32B), `GPTDBA_MASTER_KEY_ID`, 허용 Origin | 비밀번호 봉투 암호화 키. **분실 시 저장된 원본 DB 비밀번호 복구 불가** |
+| `GPTDBA_MASTER_KEY`(base64 32B), `GPTDBA_MASTER_KEY_ID`(`k2026-10`) | 원본 DB 비밀번호 봉투 암호화 키. **.env에 생성해 둠(2026-10-22). 분실 시 저장된 원본 DB 비밀번호 복구 불가 → .env를 별도 안전한 곳에 백업** |
+| `GPTDBA_ALLOWED_ORIGINS` | CSRF 허용 Origin. 현재 개발용 `http://localhost:5173,http://127.0.0.1:5173`. 운영 배포 시 실제 웹 주소로 교체(필수) |
 
 - stage의 실제 앱 스키마 `gptdba`: 마이그레이션 v1 적용됨, **데이터 없음**. 테스트는 절대 건드리지 않음.
 - stage 권장 조치: `REVOKE CREATE ON SCHEMA public FROM PUBLIC` (마이그레이션 경고 원인).
