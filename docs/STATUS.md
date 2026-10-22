@@ -6,6 +6,7 @@
 VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 3개 DB 공통 수용 테스트(GPTWEB-22, PostgreSQL·MariaDB 통과, Oracle 미검증)도 완료. 다음은 **E2E 자동화·배포(GPTWEB-12/13)**.
 
 ## 2. 저장소·브랜치
+- **운영**: https://gptdba.devfor.link (내부망·Tailscale 전용, DNS A → 100.121.223.60). Portainer 스택 `gptdba`(id 58, git `main`, `compose.deploy.yaml`), Traefik(Let's Encrypt DNS-01)·crowdsec·ratelimit·Sablier(1시간 유휴 시 정지, 접속 시 깨어남). 앱 저장소 = stage PG `gptdba` 스키마. **배포 = main 최신 커밋에 태그 푸시**(Forgejo create 웹훅 → Portainer 스택 웹훅이 재빌드). 첫 관리자 `admin` 비밀번호는 로컬 `.env`의 `GPTDBA_PROD_ADMIN_PASSWORD`. 절차: `docs/runbooks/deploy.md`
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
 - `main` = PR #1~#22 병합 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22)
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
