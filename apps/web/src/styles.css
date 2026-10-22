@@ -179,3 +179,22 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
 .dialog { max-width: 480px; width: 100%; max-height: 90vh; overflow: auto; }
 .semantic-switch { display: inline-flex; align-items: center; gap: 4px; margin: 8px 0; }
+
+/* GPTWEB-23: schema changes */
+.chg { font-weight: 600; }
+.chg-added { color: var(--ok); border-color: var(--ok); }
+.chg-removed { color: var(--danger); border-color: var(--danger); }
+.chg-changed { color: var(--accent); border-color: var(--accent); }
+tr.chg-row-added td { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); }
+tr.chg-row-removed td { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.chg-old { color: var(--danger); }
+.chg-new { color: var(--ok); }
+.chg-fields { margin: 0; padding: 0; list-style: none; }
+.chg-pickers { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
+.chg-layout { display: grid; grid-template-columns: minmax(260px, 2fr) 3fr; gap: 16px; align-items: start; }
+@media (max-width: 800px) { .chg-layout { grid-template-columns: 1fr; } }
+.chg-list ul { margin: 0 0 8px; padding: 0; }
+.chg-item { padding: 4px 6px; border-bottom: 1px solid var(--border); list-style: none; }
+.chg-item.selected { background: var(--hover); font-weight: 600; }
+.chg-panel { min-width: 0; overflow-x: auto; }
+.chg-notes { margin-top: 16px; font-size: 13px; }

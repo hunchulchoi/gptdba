@@ -8,6 +8,7 @@ import { useEnv } from "../context";
 import { adminMessages, messages, phaseLabels } from "../i18n/messages";
 import { urls } from "../lib/urls";
 import { useFavorites, useTags } from "../overlayQueries";
+import { ChangesCard } from "./changes/ChangesCard";
 import { levelAtLeast } from "../lib/levels";
 import { isActiveRun, useCanCollect, useLevel, useCollectionParam, useConnection, useLatestCollection, useMarkStarted, useRegisterTab, useSchemas } from "../queries";
 
@@ -55,6 +56,7 @@ export function ConnectionOverview() {
         <dd>{connection.username}</dd>
       </dl>
       <CollectionPanel key={cid} cid={cid} />
+      <ChangesCard key={`changes-${cid}`} cid={cid} />
       <FavoritesList cid={cid} col={col} />
       <TagList cid={cid} />
       <SchemaList cid={cid} col={col} />

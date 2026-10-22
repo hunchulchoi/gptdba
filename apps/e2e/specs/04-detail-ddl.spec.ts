@@ -8,12 +8,12 @@ const tabNames = async (page: Page) => (await objectTabs(page).getByRole("link")
 
 test.describe("tabs and DDL per object kind (MariaDB fixture)", () => {
   const cases: { kind: string; name: string; tabs: string[]; ddl: RegExp }[] = [
-    { kind: "table", name: "Orders", tabs: ["개요", "열", "키", "인덱스", "DDL", "이력"], ddl: /CREATE TABLE `Orders`/ },
-    { kind: "view", name: "customer_orders", tabs: ["개요", "열", "DDL", "이력"], ddl: /CREATE .*VIEW `customer_orders`/s },
-    { kind: "function", name: "order_total", tabs: ["개요", "DDL", "이력"], ddl: /FUNCTION `order_total`/ },
-    { kind: "procedure", name: "refresh_stats", tabs: ["개요", "DDL", "이력"], ddl: /PROCEDURE `refresh_stats`/ },
-    { kind: "trigger", name: "orders_bi", tabs: ["개요", "DDL", "이력"], ddl: /TRIGGER `[^`]+`\.`orders_bi`/ },
-    { kind: "sequence", name: "order_seq", tabs: ["개요", "DDL", "이력"], ddl: /SEQUENCE `order_seq`/ },
+    { kind: "table", name: "Orders", tabs: ["개요", "열", "키", "인덱스", "DDL", "이력", "변경"], ddl: /CREATE TABLE `Orders`/ },
+    { kind: "view", name: "customer_orders", tabs: ["개요", "열", "DDL", "이력", "변경"], ddl: /CREATE .*VIEW `customer_orders`/s },
+    { kind: "function", name: "order_total", tabs: ["개요", "DDL", "이력", "변경"], ddl: /FUNCTION `order_total`/ },
+    { kind: "procedure", name: "refresh_stats", tabs: ["개요", "DDL", "이력", "변경"], ddl: /PROCEDURE `refresh_stats`/ },
+    { kind: "trigger", name: "orders_bi", tabs: ["개요", "DDL", "이력", "변경"], ddl: /TRIGGER `[^`]+`\.`orders_bi`/ },
+    { kind: "sequence", name: "order_seq", tabs: ["개요", "DDL", "이력", "변경"], ddl: /SEQUENCE `order_seq`/ },
   ];
   for (const c of cases) {
     test(`${c.kind} ${c.name}: its own tabs and a real DDL`, async ({ page }) => {

@@ -572,6 +572,73 @@ describe.each(PROFILES.map((p) => [p.label, p] as const))("cross-database accept
     expect((await get("/overlays/tags")).body).toMatchObject({ tags: [expect.objectContaining({ tag: "core" })] });
   });
 
+  // ── 6b. schema changes between two collections (GPTWEB-23) ──────────────────────────────────────────────────────
+  it.skipIf(profile.schemaChangeStatements("x").length === 0)("reports real DDL changes between two collections: added/dropped column, type, NULL, default, index, dropped FK, added/dropped table; overlays and statistics stay out", async () => {
+    const previous = (await get("/collections?limit=1")).body.collections[0].id as string;
+    for (const statement of profile.schemaChangeStatements(S)) {
+      await fixture.mutate(statement);
+    }
+    const current = await recollect();
+    expect(current.id).not.toBe(previous);
+
+    const res = await get(`/changes?from=${previous}&to=${current.id}&limit=500`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const inS = res.body.objects.filter((o: { schemaName: string }) => o.schemaName === S);
+    expect(inS.map((o: { change: string; name: string }) => `${o.change}:${o.name}`).sort()).toEqual(
+      ["added:shipments", "removed:Order Notes", "changed:Orders", "changed:OrderItems", "changed:audit_log", "changed:categories", "changed:orders"].sort(),
+    );
+    expect(res.body.objects.length).toBe(inS.length); // nothing outside the fixture schema
+    expect(res.body.summary).toMatchObject({ added: 1, removed: 1, changed: 5 });
+    expect(res.body.summary.unchanged).toBeGreaterThan(0);
+
+    const detail = async (name: string) => {
+      const reply = await get(`/changes/objects/${enc(tableId(name))}?from=${previous}&to=${current.id}`);
+      expect(reply.status, name).toBe(200);
+      return reply.body;
+    };
+    const audit = await detail("audit_log");
+    expect(audit.columns).toEqual([{ name: "extra_flag", change: "added", fields: [] }]);
+    expect(audit.keys).toEqual([]);
+
+    const categories = await detail("categories");
+    expect(categories.columns).toHaveLength(1);
+    expect(categories.columns[0]).toMatchObject({ name: "name", change: "changed" });
+    expect(categories.columns[0].fields).toHaveLength(1);
+    expect(categories.columns[0].fields[0]).toMatchObject({ field: "dataType" });
+    expect(categories.columns[0].fields[0].from).toMatch(/text|100/);
+    expect(categories.columns[0].fields[0].to).toMatch(/120/);
+
+    const orders = await detail("Orders");
+    expect(orders.columns).toEqual([{ name: "status", change: "changed", fields: [{ field: "nullable", from: "true", to: "false" }] }]);
+    expect(orders.objectFields).toEqual([]); // the team description on Orders is an overlay, not a collected change
+    expect(orders.keys).toEqual([]);
+
+    const lower = await detail("orders");
+    expect(lower.columns).toHaveLength(1);
+    expect(lower.columns[0]).toMatchObject({ name: "memo", change: "changed" });
+    expect(lower.columns[0].fields).toHaveLength(1);
+    expect(lower.columns[0].fields[0]).toMatchObject({ field: "defaultValue", from: null });
+    expect(lower.columns[0].fields[0].to).toContain("n/a");
+    expect(lower.keys).toEqual([{ type: "index", name: "orders_memo_ix", change: "added", from: null, to: "(memo)" }]);
+
+    const items = await detail("OrderItems");
+    expect(items.columns).toEqual([]);
+    expect(items.keys).toHaveLength(1);
+    expect(items.keys[0]).toMatchObject({ type: "foreignKey", name: "orderitems_order_fk", change: "removed", to: null });
+    expect(items.keys[0].from).toMatch(/^\(tenant_id, order_no\) → .*Orders\(tenant_id, order_no\)$/);
+
+    expect((await detail("shipments")).object.change).toBe("added");
+    expect((await detail("Order Notes")).object.change).toBe("removed");
+    // unchanged object: flagged, not an error
+    expect((await detail("customers")).unchanged).toBe(true);
+
+    // default pair = this very pair, and the reverse direction mirrors it
+    expect((await get("/changes")).body.summary).toMatchObject({ added: 1, removed: 1, changed: 5 });
+    const reverse = await get(`/changes?from=${current.id}&to=${previous}&limit=500`);
+    expect(reverse.body.summary).toMatchObject({ added: 1, removed: 1, changed: 5 });
+    expect(reverse.body.objects.find((o: { name: string }) => o.name === "shipments").change).toBe("removed");
+  });
+
   // ── 7. insufficient privileges ──────────────────────────────────────────────────────────────────────────────────
   it.skipIf(profile.key !== "postgres")("PostgreSQL (real server): a table the account may not SELECT stays collected, its DDL works, its preview is PERMISSION_DENIED without driver text", async () => {
     await fixture.revokeSelect!("audit_log");
@@ -622,6 +689,9 @@ describe.each(PROFILES.map((p) => [p.label, p] as const))("cross-database accept
     expect(still.body.collectionId).toBe(first.id);
     expect(still.body.objects.length).toBeGreaterThan(10);
   });
+
+  // NOT VERIFIED (GPTWEB-23): no Oracle server in this environment, so no DDL change was applied and no Oracle diff was observed.
+  it.todo("Oracle: real DDL changes between two collections are reported by /changes [미검증: requires an Oracle server]");
 
   it("needed at most one transient catalog retry in this run", () => {
     expect(retries.length, `retries: ${retries.join(",")}`).toBeLessThanOrEqual(1);

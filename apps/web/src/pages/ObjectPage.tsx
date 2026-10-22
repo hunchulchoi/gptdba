@@ -3,11 +3,12 @@ import { Link, useSearchParams } from "react-router";
 import type { ColumnDto, ForeignKeyMetadata } from "@gptdba/core";
 import { ApiRequestError } from "../api/http";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
-import { kindLabels, messages, usageLabels } from "../i18n/messages";
+import { changeMessages, kindLabels, messages, usageLabels } from "../i18n/messages";
 import { RELATIONAL_KINDS, resolveTab, tabsFor, type ObjectTab } from "../lib/levels";
 import { urls } from "../lib/urls";
 import { useCanEdit, useFavorites, useToggleFavorite } from "../overlayQueries";
 import { ColumnRow } from "./overlay/ColumnRow";
+import { ObjectChangesTab } from "./changes/ObjectChangesTab";
 import { HistoryTab } from "./overlay/HistoryTab";
 import { ObjectOverlayEditor } from "./overlay/ObjectOverlayEditor";
 import { RelationsSection } from "./overlay/RelationsSection";
@@ -21,6 +22,7 @@ const tabLabels: Record<ObjectTab, string> = {
   indexes: messages.indexes,
   ddl: messages.ddl,
   history: messages.historyTab,
+  changes: changeMessages.objectTab,
 };
 
 /** "table:public.orders" -> "public.orders" */
@@ -81,6 +83,7 @@ export function ObjectPage() {
       {tab === "indexes" ? <IndexesTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "ddl" ? <DdlTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "history" ? <HistoryTab cid={cid} oid={oid} kind={object.kind} col={col} /> : null}
+      {tab === "changes" ? <ObjectChangesTab cid={cid} oid={oid} col={col} historyHref={tabHref("history")} /> : null}
     </section>
   );
 }

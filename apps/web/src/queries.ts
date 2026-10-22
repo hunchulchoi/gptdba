@@ -10,7 +10,7 @@ import type { ConnectionLevel } from "@gptdba/core";
 
 export const OBJECT_PAGE_SIZE = 500;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `?collection=`: only a UUID is a collection; anything else is "invalid" and is never sent or cached as one. */
 export function useCollectionRaw(): { raw: string | null; valid: boolean; id: string | undefined } {
@@ -208,4 +208,55 @@ export function useRegisterTab(title: string | undefined): void {
 export function useSemanticAvailability(cid: string) {
   const { api } = useEnv();
   return useQuery({ queryKey: ["conn", cid, "semantic"], queryFn: () => api.semantic(cid), staleTime: 30_000, enabled: cid !== "" });
+}
+
+export const CHANGES_PAGE_SIZE = 100;
+
+export interface ChangesQuery {
+  from?: string;
+  to?: string;
+  kind?: string;
+  change?: string;
+}
+
+/** Published (succeeded) collections, newest first: the choices for a comparison. One page (the API caps it at 100; retention keeps 30 + pinned). */
+export function usePublishedCollections(cid: string) {
+  const { api } = useEnv();
+  return useQuery({
+    queryKey: [...collectionsKey(cid), "published"],
+    queryFn: async () => (await api.collections(cid, { limit: 100 })).collections.filter((c) => c.status === "succeeded" && c.publishedAt !== null),
+  });
+}
+
+/** Changes between two collections (omitted = latest published vs the one before it). Paged by cursor. */
+export function useChanges(cid: string, q: ChangesQuery, enabled = true) {
+  const { api } = useEnv();
+  interface Param {
+    cursor: string;
+    from: string;
+    to: string;
+  }
+  return useInfiniteQuery({
+    queryKey: dataKey(cid, undefined, "changes", q.from ?? null, q.to ?? null, q.kind ?? null, q.change ?? null),
+    enabled,
+    initialPageParam: undefined as Param | undefined,
+    // Later pages pin the pair page 1 resolved: a collection published in between must not change what the cursor means.
+    queryFn: ({ pageParam }) => api.changes(cid, { ...q, ...(pageParam ? { from: pageParam.from, to: pageParam.to, cursor: pageParam.cursor } : {}), limit: CHANGES_PAGE_SIZE }),
+    getNextPageParam: (last): Param | undefined => (last.nextCursor ? { cursor: last.nextCursor, from: last.from.id, to: last.to.id } : undefined),
+  });
+}
+
+export function useObjectChanges(cid: string, oid: string | undefined, q: { from?: string; to?: string }, enabled = true) {
+  const { api } = useEnv();
+  return useQuery({
+    queryKey: dataKey(cid, undefined, "objectChanges", oid, q.from ?? null, q.to ?? null),
+    enabled: enabled && oid !== undefined,
+    queryFn: () => api.objectChanges(cid, oid as string, q),
+  });
+}
+
+/** Counts only (one object requested): for the overview card. */
+export function useChangesSummary(cid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: dataKey(cid, undefined, "changesSummary"), queryFn: () => api.changes(cid, { limit: 1 }) });
 }

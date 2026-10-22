@@ -529,3 +529,76 @@ export interface SemanticStatusDto {
 export interface SemanticToggleDto {
   enabled: boolean;
 }
+
+// ── GPTWEB-23: schema changes between two collections ──────────────────────────────────────────────────────────
+// Only collected metadata is compared; team overlays (comments, tags, virtual FKs) are never part of a diff.
+
+export type ChangeKind = "added" | "removed" | "changed";
+
+/** One changed field: old → new, rendered as strings (null = absent). */
+export interface FieldChangeDto {
+  field: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface ColumnChangeDto {
+  /** Column name (stable identity within the object). */
+  name: string;
+  change: ChangeKind;
+  /** For `changed`: dataType, nullable, defaultValue, comment, ordinal. Empty for added/removed. */
+  fields: FieldChangeDto[];
+}
+
+export interface KeyChangeDto {
+  /** "primaryKey" | "foreignKey" | "index" */
+  type: "primaryKey" | "foreignKey" | "index";
+  /** Constraint / index name. */
+  name: string;
+  change: ChangeKind;
+  /** Human-readable definition before/after (e.g. "(a, b) → public.t(id)", "UNIQUE (a)"). */
+  from: string | null;
+  to: string | null;
+}
+
+/** A changed object in the list view (counts only). */
+export interface ObjectChangeSummaryDto {
+  objectId: string;
+  kind: SchemaObjectKind;
+  schemaName: string;
+  name: string;
+  change: ChangeKind;
+  /** Counts for `changed` objects; zero for added/removed. */
+  columns: { added: number; removed: number; changed: number };
+  keys: { added: number; removed: number; changed: number };
+  /** Object-level fields that changed (e.g. comment, status, signature). */
+  objectFields: string[];
+}
+
+export interface CollectionRefDto {
+  id: string;
+  finishedAt: string | null;
+}
+
+/** `GET /connections/:cid/changes?from=&to=&kind=&change=&cursor=&limit=` (read). Defaults: to = latest published, from = the published one before it. */
+export interface SchemaChangesResponse {
+  connectionId: string;
+  from: CollectionRefDto;
+  to: CollectionRefDto;
+  summary: { added: number; removed: number; changed: number; unchanged: number };
+  objects: ObjectChangeSummaryDto[];
+  nextCursor?: string;
+}
+
+/** `GET /connections/:cid/changes/objects/:oid?from=&to=` (read): full detail for one object. */
+export interface ObjectChangesResponse {
+  connectionId: string;
+  from: CollectionRefDto;
+  to: CollectionRefDto;
+  object: ObjectChangeSummaryDto;
+  objectFields: FieldChangeDto[];
+  columns: ColumnChangeDto[];
+  keys: KeyChangeDto[];
+  /** True when the object exists in the compared collections but nothing about it differs (everything above is empty). `object.change` is then meaningless. */
+  unchanged?: boolean;
+}

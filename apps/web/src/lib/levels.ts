@@ -16,21 +16,21 @@ export const KIND_ORDER = ["table", "view", "procedure", "function", "package", 
 
 export const RELATIONAL_KINDS: readonly string[] = ["table", "view"];
 
-export type ObjectTab = "overview" | "columns" | "keys" | "indexes" | "ddl" | "history";
+export type ObjectTab = "overview" | "columns" | "keys" | "indexes" | "ddl" | "history" | "changes";
 
 /** Which tabs an object kind has, first = default. */
 export const KIND_TABS: Record<string, readonly ObjectTab[]> = {
-  table: ["overview", "columns", "keys", "indexes", "ddl", "history"],
-  view: ["overview", "columns", "ddl", "history"],
-  procedure: ["overview", "ddl", "history"],
-  function: ["overview", "ddl", "history"],
-  package: ["overview", "ddl", "history"],
-  trigger: ["overview", "ddl", "history"],
-  sequence: ["overview", "ddl", "history"],
+  table: ["overview", "columns", "keys", "indexes", "ddl", "history", "changes"],
+  view: ["overview", "columns", "ddl", "history", "changes"],
+  procedure: ["overview", "ddl", "history", "changes"],
+  function: ["overview", "ddl", "history", "changes"],
+  package: ["overview", "ddl", "history", "changes"],
+  trigger: ["overview", "ddl", "history", "changes"],
+  sequence: ["overview", "ddl", "history", "changes"],
 };
 
 export function tabsFor(kind: string): readonly ObjectTab[] {
-  return KIND_TABS[kind] ?? ["overview", "ddl", "history"];
+  return KIND_TABS[kind] ?? ["overview", "ddl", "history", "changes"];
 }
 
 /** A `?tab=` value the kind does not have (or garbage) falls back to the first tab. */

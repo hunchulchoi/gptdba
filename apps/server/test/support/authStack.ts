@@ -99,6 +99,8 @@ export interface StackOptions {
   searchRefreshWaitMs?: number;
   /** Replaces the search index and the backend the route queries (GPTWEB-22: a fake SearchBackend injected through the DI seam). */
   search?: { store: SearchIndexStore; backend: SearchBackend };
+  /** Largest collection (columns) a changes request compares (GPTWEB-23 size guard). */
+  maxChangeColumns?: number;
   /** PostgreSQL stacks: turns semantic search on with this (fake) provider; the worker is active but does not sweep by timer. */
   embedding?: { provider: EmbeddingProvider; minSimilarity?: number };
 }
@@ -198,6 +200,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
           embeddingWorker?.trigger(connectionId);
         }),
       semantic: semanticService,
+      maxChangeColumns: options.maxChangeColumns,
       searchRefreshWaitMs: options.searchRefreshWaitMs,
       adapters: registry,
       search: { service: new SearchService([searchBackend, ...(embedding && pg ? [new PostgresVectorSearchBackend(pg.pool, embedding.provider, { schema: pg.schema, ...(embedding.minSimilarity === undefined ? {} : { minSimilarity: embedding.minSimilarity }) })] : [])]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },

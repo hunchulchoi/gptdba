@@ -15,6 +15,7 @@ import {
 import type { CollectionRunner } from "../jobs/collectionRunner";
 import { CollectionService } from "../services/collectionService";
 import { MetadataQueryService } from "../services/metadataQueryService";
+import { DEFAULT_CHANGES_LIMIT, MAX_CHANGES_LIMIT, SchemaChangeService } from "../services/schemaChangeService";
 import { SearchQueryService } from "../services/searchQueryService";
 import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
 import type { AuthDeps } from "./authRoutes";
@@ -41,6 +42,8 @@ export interface CollectionApiDeps {
   refreshSearchObjects?: (connectionId: string, objectIds: string[]) => Promise<void>;
   /** How long an overlay write waits for its search refresh (default 2000 ms). */
   searchRefreshWaitMs?: number;
+  /** Largest collection (columns) a changes request compares in memory (default 2,000,000); above it METADATA_TOO_LARGE. */
+  maxChangeColumns?: number;
   /** Deadline of a connection test (default 15s). */
   testTimeoutMs?: number;
   /** Deadline of a DDL or preview call to the source database (default 30s). */
@@ -85,6 +88,8 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     sourceTimeoutMs: deps.sourceTimeoutMs,
     maxConcurrent: deps.maxConcurrentSourceCalls,
   });
+
+  const changes = new SchemaChangeService({ metadata: deps.metadata, permissions: auth.permissions, maxColumns: deps.maxChangeColumns });
 
   const actor = (request: FastifyRequest): AuthUser => {
     if (!request.user) {
@@ -203,6 +208,51 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     (request) => {
       const limit = parseInteger((request.query as { limit?: string }).limit, 1, MAX_PREVIEW_LIMIT, DEFAULT_PREVIEW_LIMIT);
       return source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
+    },
+  );
+
+  // ── schema changes between two collections (GPTWEB-23) ───────────────
+  const pairQuery = { from: collectionQuery, to: collectionQuery } as const;
+  app.get(
+    `${API}/changes`,
+    {
+      config: { access: "read" },
+      schema: {
+        params: cidParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            ...pairQuery,
+            kind: { type: "string", pattern: `^${KIND}(,${KIND})*$` },
+            change: { type: "string", enum: ["added", "removed", "changed"] },
+            cursor: cursorQuery,
+            limit: { type: "string", pattern: "^[0-9]{1,4}$" },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const query = request.query as { from?: string; to?: string; kind?: string; change?: "added" | "removed" | "changed"; cursor?: string; limit?: string };
+      return changes.list(actor(request), cid(request), {
+        ...(query.from === undefined ? {} : { from: query.from.toLowerCase() }),
+        ...(query.to === undefined ? {} : { to: query.to.toLowerCase() }),
+        ...(query.kind === undefined ? {} : { kinds: query.kind.split(",") as SchemaObjectKind[] }),
+        ...(query.change === undefined ? {} : { change: query.change }),
+        ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        limit: parseInteger(query.limit, 1, MAX_CHANGES_LIMIT, DEFAULT_CHANGES_LIMIT),
+      });
+    },
+  );
+  app.get(
+    `${API}/changes/objects/:oid`,
+    { config: { access: "read" }, schema: { params: oidParams, querystring: { type: "object", additionalProperties: false, properties: pairQuery } } },
+    async (request) => {
+      const query = request.query as { from?: string; to?: string };
+      return changes.object(actor(request), cid(request), oid(request), {
+        ...(query.from === undefined ? {} : { from: query.from.toLowerCase() }),
+        ...(query.to === undefined ? {} : { to: query.to.toLowerCase() }),
+      });
     },
   );
 

@@ -2,6 +2,7 @@ import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core
 import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { ColumnOverlayDto, ColumnOverlayWriteDto, FavoritesResponse, HistoryResponse, ObjectOverlayDto, ObjectOverlayWriteDto, RelationDto, RelationsResponse, RelationWriteDto, TaggedObjectsResponse, TagsResponse } from "@gptdba/core";
+import type { ObjectChangesResponse, SchemaChangesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { Http } from "./http";
@@ -64,6 +65,10 @@ export const paths = {
   permissions: (cid: string) => `${base(cid)}/permissions`,
   semantic: (cid: string) => `${base(cid)}/semantic`,
   semanticRetry: (cid: string) => `${base(cid)}/semantic/retry`,
+  // GPTWEB-23: schema changes between two collections
+  changes: (cid: string, opts: { from?: string; to?: string; kind?: string; change?: string; cursor?: string; limit?: number } = {}) =>
+    `${base(cid)}/changes${query({ from: opts.from, to: opts.to, kind: opts.kind, change: opts.change, cursor: opts.cursor, limit: opts.limit })}`,
+  objectChanges: (cid: string, oid: string, opts: { from?: string; to?: string } = {}) => `${base(cid)}/changes/objects/${enc(oid)}${query({ from: opts.from, to: opts.to })}`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -169,6 +174,8 @@ export function createApi(http: Http) {
     semantic: (cid: string) => http.get<SemanticStatusDto>(paths.semantic(cid)),
     putSemantic: (cid: string, body: SemanticToggleDto) => http.put<SemanticStatusDto>(paths.semantic(cid), body),
     retrySemantic: (cid: string) => http.post<SemanticStatusDto>(paths.semanticRetry(cid)),
+    changes: (cid: string, opts?: Parameters<typeof paths.changes>[1]) => http.get<SchemaChangesResponse>(paths.changes(cid, opts)),
+    objectChanges: (cid: string, oid: string, opts?: Parameters<typeof paths.objectChanges>[2]) => http.get<ObjectChangesResponse>(paths.objectChanges(cid, oid, opts)),
     users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
     createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
     updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),

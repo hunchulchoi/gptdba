@@ -21,7 +21,8 @@ export type GptdbaErrorCode =
   | "QUEUE_FULL"
   | "COLLECTOR_UNAVAILABLE"
   | "SECRET_VAULT_ERROR"
-  | "EMBEDDING_FAILED";
+  | "EMBEDDING_FAILED"
+  | "METADATA_TOO_LARGE";
 
 export abstract class GptdbaError extends Error {
   abstract readonly code: GptdbaErrorCode;
@@ -275,6 +276,14 @@ export class VersionConflictError extends GptdbaError {
     readonly actual: number | string | null,
   ) {
     super(`${resource} version conflict: expected ${String(expected)}, found ${String(actual)}`);
+  }
+}
+
+/** A collection is too big to compare in memory (GPTWEB-23 §2). */
+export class MetadataTooLargeError extends GptdbaError {
+  readonly code = "METADATA_TOO_LARGE" as const;
+  constructor(readonly limit: number) {
+    super(`Schema is too large to compare (more than ${limit} columns)`);
   }
 }
 
