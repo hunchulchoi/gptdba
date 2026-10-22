@@ -1,30 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
+import { POSTGRES_OBJECT_SOURCE_SQL, normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
 
 describe("normalizePostgresMetadataRows", () => {
+  it("loads PostgreSQL object DDL through pg_get object definition functions", () => {
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("pg_get_viewdef");
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("pg_get_functiondef");
+    expect(POSTGRES_OBJECT_SOURCE_SQL).toContain("to_regclass");
+  });
+
   it("uses the existing public schema ID convention", () => {
-    const metadata = normalizePostgresMetadataRows("shop", [
-      {
-        table_schema: "public",
-        table_name: "orders",
-        table_type: "BASE TABLE",
-        column_name: "id",
-        ordinal_position: 1,
-        data_type: "integer",
-        is_nullable: "NO",
-      },
-      {
-        table_schema: "public",
-        table_name: "orders",
-        table_type: "BASE TABLE",
-        column_name: "total_amount",
-        ordinal_position: 2,
-        data_type: "numeric",
-        is_nullable: "NO",
-      },
-    ]);
+    const metadata = normalizePostgresMetadataRows(
+      "shop",
+      [
+        {
+          table_schema: "public",
+          table_name: "orders",
+          table_type: "BASE TABLE",
+          column_name: "id",
+          ordinal_position: 1,
+          data_type: "integer",
+          column_default: "nextval('orders_id_seq'::regclass)",
+          is_nullable: "NO",
+          table_comment: "Order header",
+          column_comment: "Order id",
+        },
+        {
+          table_schema: "public",
+          table_name: "orders",
+          table_type: "BASE TABLE",
+          column_name: "total_amount",
+          ordinal_position: 2,
+          data_type: "character varying",
+          character_maximum_length: 80,
+          column_default: "'draft'::character varying",
+          is_nullable: "NO",
+          table_comment: "Order header",
+          column_comment: "Order memo",
+        },
+      ],
+      "PostgreSQL 15.17 (Debian 15.17-1.pgdg12+1) on aarch64-unknown-linux-gnu",
+    );
 
     expect(metadata.catalog).toEqual({ id: "catalog:shop", name: "shop" });
+    expect(metadata.server).toEqual({
+      adapterId: "postgres",
+      displayName: "PostgreSQL",
+      version: "15.17 (Debian 15.17-1.pgdg12+1)",
+    });
     expect(metadata.schemas).toEqual([{ id: "schema:public", catalogId: "catalog:shop", name: "public" }]);
     expect(metadata.tables).toEqual([
       {
@@ -32,7 +54,8 @@ describe("normalizePostgresMetadataRows", () => {
         schemaId: "schema:public",
         name: "orders",
         kind: "table",
-        searchText: "public orders",
+        searchText: "public orders Order header",
+        comment: "Order header",
       },
     ]);
     expect(metadata.columns).toEqual([
@@ -43,22 +66,26 @@ describe("normalizePostgresMetadataRows", () => {
         ordinal: 1,
         dataType: "integer",
         nullable: false,
-        searchText: "public orders id integer",
+        defaultValue: "nextval('orders_id_seq'::regclass)",
+        searchText: "public orders id integer Order id",
+        comment: "Order id",
       },
       {
         id: "column:orders.total_amount",
         tableId: "table:orders",
         name: "total_amount",
         ordinal: 2,
-        dataType: "numeric",
+        dataType: "VARCHAR(80)",
         nullable: false,
-        searchText: "public orders total_amount numeric",
+        defaultValue: "'draft'::character varying",
+        searchText: "public orders total_amount VARCHAR(80) Order memo",
+        comment: "Order memo",
       },
     ]);
   });
 
   it("schema-qualifies non-public table and column IDs to avoid collisions", () => {
-    const metadata = normalizePostgresMetadataRows("shop", [
+    const rows = [
       {
         table_schema: "public",
         table_name: "orders",
@@ -85,6 +112,54 @@ describe("normalizePostgresMetadataRows", () => {
         ordinal_position: 2,
         data_type: "timestamp with time zone",
         is_nullable: "YES",
+      },
+    ];
+    const metadata = normalizePostgresMetadataRows("shop", rows);
+
+    const metadataWithObjects = normalizePostgresMetadataRows(
+      "shop",
+      rows,
+      undefined,
+      [],
+      [],
+      [],
+      [
+        { schema_name: "public", object_name: "refresh_orders", object_type: "PROCEDURE" },
+        { schema_name: "public", object_name: "order_total", object_type: "FUNCTION" },
+        { schema_name: "public", object_name: "orders_audit_trg", object_type: "TRIGGER" },
+        { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
+      ],
+    );
+
+    expect(metadataWithObjects.tables).toEqual([
+      ...metadata.tables,
+      {
+        id: "procedure:public.refresh_orders",
+        schemaId: "schema:public",
+        name: "refresh_orders",
+        kind: "procedure",
+        searchText: "public refresh_orders",
+      },
+      {
+        id: "function:public.order_total",
+        schemaId: "schema:public",
+        name: "order_total",
+        kind: "function",
+        searchText: "public order_total",
+      },
+      {
+        id: "trigger:public.orders_audit_trg",
+        schemaId: "schema:public",
+        name: "orders_audit_trg",
+        kind: "trigger",
+        searchText: "public orders_audit_trg",
+      },
+      {
+        id: "sequence:public.order_seq",
+        schemaId: "schema:public",
+        name: "order_seq",
+        kind: "sequence",
+        searchText: "public order_seq",
       },
     ]);
 
@@ -124,6 +199,95 @@ describe("normalizePostgresMetadataRows", () => {
         tableId: "table:analytics.orders",
         nullable: true,
       }),
+    ]);
+  });
+
+  it("normalizes PostgreSQL foreign key constraints into ERD relationships", () => {
+    const metadata = normalizePostgresMetadataRows(
+      "shop",
+      [
+        {
+          table_schema: "public",
+          table_name: "User",
+          table_type: "BASE TABLE",
+          column_name: "id",
+          ordinal_position: 1,
+          data_type: "text",
+          is_nullable: "NO",
+        },
+        {
+          table_schema: "public",
+          table_name: "Account",
+          table_type: "BASE TABLE",
+          column_name: "userId",
+          ordinal_position: 1,
+          data_type: "text",
+          is_nullable: "NO",
+        },
+      ],
+      undefined,
+      [
+        {
+          constraint_schema: "public",
+          constraint_name: "Account_userId_fkey",
+          source_table_schema: "public",
+          source_table_name: "Account",
+          source_column_name: "userId",
+          target_table_schema: "public",
+          target_table_name: "User",
+          target_column_name: "id",
+          ordinal_position: 1,
+        },
+      ],
+      [
+        {
+          constraint_schema: "public",
+          constraint_name: "User_pkey",
+          table_schema: "public",
+          table_name: "User",
+          column_name: "id",
+          ordinal_position: 1,
+        },
+      ],
+      [
+        {
+          index_schema: "public",
+          index_name: "Account_userId_idx",
+          table_schema: "public",
+          table_name: "Account",
+          column_name: "userId",
+          unique: false,
+          ordinal_position: 1,
+        },
+      ],
+    );
+
+    expect(metadata.primaryKeys).toEqual([
+      {
+        id: "pk:public.User_pkey",
+        tableId: "table:User",
+        columnIds: ["column:User.id"],
+        name: "User_pkey",
+      },
+    ]);
+    expect(metadata.foreignKeys).toEqual([
+      {
+        id: "fk:public.Account_userId_fkey",
+        name: "Account_userId_fkey",
+        sourceTableId: "table:Account",
+        sourceColumnIds: ["column:Account.userId"],
+        targetTableId: "table:User",
+        targetColumnIds: ["column:User.id"],
+      },
+    ]);
+    expect(metadata.indexes).toEqual([
+      {
+        id: "idx:public.Account_userId_idx",
+        tableId: "table:Account",
+        name: "Account_userId_idx",
+        unique: false,
+        columnIds: ["column:Account.userId"],
+      },
     ]);
   });
 

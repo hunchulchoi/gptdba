@@ -1,0 +1,15 @@
+.git/**
+.vscode/**
+.gptdba/**
+dist-vsix/**
+docs/**
+src/**
+test/**
+coverage/**
+node_modules/.cache/**
+*.vsix
+*.log
+vitest.config.ts
+tsconfig.json
+.env
+.env.*

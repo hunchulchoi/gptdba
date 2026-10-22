@@ -1,6 +1,7 @@
-import { ConnectionProfile, DatabaseMetadata } from "../domain/types";
+import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
+import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
 import { IngestionRun, MetadataStore } from "../store/metadataStore";
 import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
 
@@ -17,6 +18,16 @@ export interface DbAdapterRegistry {
 export interface DatabaseIndexResult {
   ok: boolean;
   message: string;
+  durationMs?: number;
+}
+
+export interface TableMetadataOverlayWriter {
+  saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<unknown>;
+  getOverlay?(profileId: string): Promise<SemanticOverlay>;
+}
+
+interface DatabaseIndexingClock {
+  now(): number;
 }
 
 export class DatabaseIndexingService {
@@ -24,9 +35,12 @@ export class DatabaseIndexingService {
     private readonly profiles: ActiveDatabaseProfileSource,
     private readonly adapters: DbAdapterRegistry,
     private readonly store: MetadataStore,
+    private readonly overlayStore?: TableMetadataOverlayWriter,
+    private readonly clock: DatabaseIndexingClock = Date,
   ) {}
 
   async indexActiveDatabase(): Promise<DatabaseIndexResult> {
+    const startedAt = this.clock.now();
     const activeProfile = await this.profiles.getActiveProfile();
     if (!activeProfile) {
       return {
@@ -64,17 +78,66 @@ export class DatabaseIndexingService {
     const filtered = filterMetadataByExclusionRules(metadata, activeProfile.indexExclusions);
     const run = createIngestionRun(activeProfile);
     await this.store.saveMetadata(run, filtered.metadata);
+    await this.normalizeCollectedTableUsage(activeProfile.id, filtered.metadata);
     await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
+    const durationMs = this.clock.now() - startedAt;
 
     return {
       ok: true,
-      message: `Indexed ${filtered.metadata.tables.length} tables and ${filtered.metadata.columns.length} columns from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)}.`,
+      message: `Indexed ${formatIndexedMetadataCounts(filtered.metadata)} from ${activeProfile.name}${formatExcludedTableCount(filtered.excludedTableCount)} in ${formatDuration(durationMs)}.`,
+      durationMs,
     };
   }
+
+  private async normalizeCollectedTableUsage(profileId: string, metadata: DatabaseMetadata): Promise<void> {
+    if (!this.overlayStore) {
+      return;
+    }
+
+    const collectedTables = metadata.tables.filter(isCollectedTable);
+    const overlay = await this.overlayStore.getOverlay?.(profileId);
+    const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
+    for (const table of collectedTables) {
+      const existing = existingMetadataByTableId.get(table.id);
+      const usageStatus = table.rowCount === 0 || existing?.usageStatus === "inactive" ? "inactive" : "active";
+      const input: TableMetadataInput = { usageStatus };
+
+      if (usageStatus === "inactive") {
+        input.note = existing?.note ?? (table.rowCount === 0 ? "row없음" : undefined);
+      }
+
+      await this.overlayStore.saveTableMetadata(profileId, table.id, input);
+    }
+  }
+}
+
+function isCollectedTable(table: DatabaseMetadata["tables"][number]): table is RelationalSchemaObjectMetadata {
+  return table.kind === "table";
+}
+
+function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
+  const tableKinds = ["table", "view", "procedure", "function", "package", "trigger", "sequence"] as const;
+  const objectParts = tableKinds
+    .map((kind) => {
+      const count = metadata.tables.filter((table) => table.kind === kind).length;
+      return count > 0 ? `${count} ${kind}${count === 1 ? "" : "s"}` : undefined;
+    })
+    .filter(Boolean);
+  const columnCount = metadata.columns.length;
+  return [...objectParts, `${columnCount} column${columnCount === 1 ? "" : "s"}`].join(", ").replace(/, ([^,]*)$/, " and $1");
 }
 
 function formatExcludedTableCount(count: number): string {
   return count > 0 ? `; excluded ${count} table${count === 1 ? "" : "s"}` : "";
+}
+
+function formatDuration(durationMs: number): string {
+  const seconds = durationMs / 1000;
+  if (seconds < 10 && !Number.isInteger(seconds)) {
+    return `${seconds.toFixed(1)}s`;
+  }
+
+  return `${Math.round(seconds)}s`;
 }
 
 function createIngestionRun(activeProfile: DatabaseProfileSummary): IngestionRun {

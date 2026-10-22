@@ -16,7 +16,7 @@ export interface DatabaseProfileFormSubmission {
   username: string;
   password: string;
   themeAccent: string;
-  themeIcon: string;
+  themeIcon?: string;
 }
 
 export interface DatabaseProfileFormModel extends DatabaseProfileFormSubmission {}
@@ -58,7 +58,7 @@ export function parseDatabaseProfileFormSubmission(
     throw new Error("Port must be between 1 and 65535.");
   }
 
-  const theme = parseThemeOverride(submission.themeAccent, submission.themeIcon);
+  const theme = parseThemeOverride(submission.themeAccent, submission.themeIcon ?? "");
 
   return {
     name,

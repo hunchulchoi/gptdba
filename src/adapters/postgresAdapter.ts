@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter } from "./dbAdapter";
+import { DbAdapter, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface PostgresMetadataRow {
   table_schema: string;
@@ -9,8 +9,91 @@ export interface PostgresMetadataRow {
   column_name: string;
   ordinal_position: number;
   data_type: string;
+  character_maximum_length?: number | string | null;
+  column_default?: string | null;
   is_nullable: "YES" | "NO";
+  row_count?: number | string | null;
+  table_comment?: string | null;
+  column_comment?: string | null;
 }
+
+export interface PostgresForeignKeyRow {
+  constraint_schema: string;
+  constraint_name: string;
+  source_table_schema: string;
+  source_table_name: string;
+  source_column_name: string;
+  target_table_schema: string;
+  target_table_name: string;
+  target_column_name: string;
+  ordinal_position: number;
+}
+
+export interface PostgresPrimaryKeyRow {
+  constraint_schema: string;
+  constraint_name: string;
+  table_schema: string;
+  table_name: string;
+  column_name: string;
+  ordinal_position: number;
+}
+
+export interface PostgresIndexRow {
+  index_schema: string;
+  index_name: string;
+  table_schema: string;
+  table_name: string;
+  column_name: string;
+  unique: boolean;
+  ordinal_position: number;
+}
+
+export interface PostgresSchemaObjectRow {
+  schema_name: string;
+  object_name: string;
+  object_type: "FUNCTION" | "PROCEDURE" | "SEQUENCE" | "TRIGGER";
+}
+
+interface PostgresVersionRow {
+  version: string;
+}
+
+export const POSTGRES_OBJECT_SOURCE_SQL = `
+with relation_object as (
+  select c.oid, c.relkind
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = $1 and c.relname = $2
+),
+routine_object as (
+  select p.oid
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = $1 and p.proname = $2
+  order by p.oid
+  limit 1
+),
+table_columns as (
+  select string_agg(
+    format('  %I %s%s', column_name, data_type, case when is_nullable = 'NO' then ' NOT NULL' else '' end),
+    ',\n' order by ordinal_position
+  ) as columns_sql
+  from information_schema.columns
+  where table_schema = $1 and table_name = $2
+)
+select coalesce(
+  case
+    when $3 in ('function', 'procedure') and routine_object.oid is not null then pg_get_functiondef(routine_object.oid)
+    when relation_object.relkind in ('v', 'm') then format('CREATE VIEW %I.%I AS\n%s;', $1, $2, pg_get_viewdef(relation_object.oid, true))
+    when relation_object.relkind in ('r', 'p', 'f') then format('CREATE TABLE %I.%I (\n%s\n);', $1, $2, coalesce(table_columns.columns_sql, ''))
+    when relation_object.relkind = 'S' then format('CREATE SEQUENCE %I.%I;', $1, $2)
+  end,
+  case when to_regclass(format('%I.%I', $1, $2)) is null then null end
+) as source
+from relation_object
+full join routine_object on false
+cross join table_columns
+`;
 
 export class PostgresAdapter implements DbAdapter {
   readonly id = "postgres";
@@ -43,16 +126,181 @@ export class PostgresAdapter implements DbAdapter {
           c.column_name,
           c.ordinal_position,
           c.data_type,
-          c.is_nullable
+          c.character_maximum_length,
+          c.column_default,
+          c.is_nullable,
+          obj_description(table_class.oid) as table_comment,
+          col_description(table_class.oid, c.ordinal_position::int) as column_comment,
+          case
+            when t.table_type = 'BASE TABLE' then coalesce(table_stats.n_live_tup, 0)
+            else null
+          end as row_count
         from information_schema.columns c
         join information_schema.tables t
           on t.table_schema = c.table_schema
          and t.table_name = c.table_name
+        left join pg_namespace table_ns
+          on table_ns.nspname = c.table_schema
+        left join pg_class table_class
+          on table_class.relnamespace = table_ns.oid
+         and table_class.relname = c.table_name
+        left join pg_stat_all_tables table_stats
+          on table_stats.relid = table_class.oid
         where c.table_schema not in ('pg_catalog', 'information_schema')
         order by c.table_schema, c.table_name, c.ordinal_position
       `);
+      const versionResult = await client.query<PostgresVersionRow>("select version()");
+      const foreignKeyResult = await client.query<PostgresForeignKeyRow>(`
+        select
+          constraint_ns.nspname as constraint_schema,
+          constraint_record.conname as constraint_name,
+          source_ns.nspname as source_table_schema,
+          source_table.relname as source_table_name,
+          source_attribute.attname as source_column_name,
+          target_ns.nspname as target_table_schema,
+          target_table.relname as target_table_name,
+          target_attribute.attname as target_column_name,
+          key_columns.ordinality::int as ordinal_position
+        from pg_constraint constraint_record
+        join pg_namespace constraint_ns
+          on constraint_ns.oid = constraint_record.connamespace
+        join pg_class source_table
+          on source_table.oid = constraint_record.conrelid
+        join pg_namespace source_ns
+          on source_ns.oid = source_table.relnamespace
+        join pg_class target_table
+          on target_table.oid = constraint_record.confrelid
+        join pg_namespace target_ns
+          on target_ns.oid = target_table.relnamespace
+        join unnest(constraint_record.conkey, constraint_record.confkey) with ordinality as key_columns(source_attnum, target_attnum, ordinality)
+          on true
+        join pg_attribute source_attribute
+          on source_attribute.attrelid = source_table.oid
+         and source_attribute.attnum = key_columns.source_attnum
+        join pg_attribute target_attribute
+          on target_attribute.attrelid = target_table.oid
+         and target_attribute.attnum = key_columns.target_attnum
+        where constraint_record.contype = 'f'
+          and source_ns.nspname not in ('pg_catalog', 'information_schema')
+          and target_ns.nspname not in ('pg_catalog', 'information_schema')
+        order by constraint_ns.nspname, constraint_record.conname, key_columns.ordinality
+      `);
+      const primaryKeyResult = await client.query<PostgresPrimaryKeyRow>(`
+        select
+          constraint_ns.nspname as constraint_schema,
+          constraint_record.conname as constraint_name,
+          table_ns.nspname as table_schema,
+          table_record.relname as table_name,
+          attribute_record.attname as column_name,
+          key_columns.ordinality::int as ordinal_position
+        from pg_constraint constraint_record
+        join pg_namespace constraint_ns
+          on constraint_ns.oid = constraint_record.connamespace
+        join pg_class table_record
+          on table_record.oid = constraint_record.conrelid
+        join pg_namespace table_ns
+          on table_ns.oid = table_record.relnamespace
+        join unnest(constraint_record.conkey) with ordinality as key_columns(attnum, ordinality)
+          on true
+        join pg_attribute attribute_record
+          on attribute_record.attrelid = table_record.oid
+         and attribute_record.attnum = key_columns.attnum
+        where constraint_record.contype = 'p'
+          and table_ns.nspname not in ('pg_catalog', 'information_schema')
+        order by constraint_ns.nspname, constraint_record.conname, key_columns.ordinality
+      `);
+      const indexResult = await client.query<PostgresIndexRow>(`
+        select
+          index_ns.nspname as index_schema,
+          index_record.relname as index_name,
+          table_ns.nspname as table_schema,
+          table_record.relname as table_name,
+          attribute_record.attname as column_name,
+          index_info.indisunique as unique,
+          key_columns.ordinality::int as ordinal_position
+        from pg_index index_info
+        join pg_class index_record
+          on index_record.oid = index_info.indexrelid
+        join pg_namespace index_ns
+          on index_ns.oid = index_record.relnamespace
+        join pg_class table_record
+          on table_record.oid = index_info.indrelid
+        join pg_namespace table_ns
+          on table_ns.oid = table_record.relnamespace
+        join unnest(index_info.indkey) with ordinality as key_columns(attnum, ordinality)
+          on key_columns.attnum > 0
+        join pg_attribute attribute_record
+          on attribute_record.attrelid = table_record.oid
+         and attribute_record.attnum = key_columns.attnum
+        where table_ns.nspname not in ('pg_catalog', 'information_schema')
+        order by index_ns.nspname, index_record.relname, key_columns.ordinality
+      `);
+      const schemaObjectResult = await client.query<PostgresSchemaObjectRow>(`
+        select routine_schema as schema_name, routine_name as object_name, routine_type as object_type
+        from information_schema.routines
+        where routine_schema not in ('pg_catalog', 'information_schema')
+        union all
+        select sequence_schema as schema_name, sequence_name as object_name, 'SEQUENCE' as object_type
+        from information_schema.sequences
+        where sequence_schema not in ('pg_catalog', 'information_schema')
+        union all
+        select distinct trigger_schema as schema_name, trigger_name as object_name, 'TRIGGER' as object_type
+        from information_schema.triggers
+        where trigger_schema not in ('pg_catalog', 'information_schema')
+        order by schema_name, object_type, object_name
+      `);
 
-      return normalizePostgresMetadataRows(profile.database, result.rows);
+      return normalizePostgresMetadataRows(
+        profile.database,
+        result.rows,
+        versionResult.rows[0]?.version,
+        foreignKeyResult.rows,
+        primaryKeyResult.rows,
+        indexResult.rows,
+        schemaObjectResult.rows,
+      );
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+
+  async previewTableData(
+    profile: ConnectionProfile,
+    password: string,
+    request: TableDataPreviewRequest,
+  ): Promise<TableDataPreview> {
+    const client = createClient(profile, password);
+    const limit = normalizePreviewLimit(request.limit);
+
+    try {
+      await client.connect();
+      const result = await client.query<Record<string, unknown>>(
+        `select * from ${quotePostgresIdentifier(request.schemaName)}.${quotePostgresIdentifier(request.tableName)} limit $1`,
+        [limit + 1],
+      );
+      const columns = result.fields.map((field) => field.name);
+      const rows = result.rows.slice(0, limit).map((row) => columns.map((column) => formatPreviewValue(row[column])));
+      return {
+        columns,
+        rows,
+        limit,
+        truncated: result.rows.length > limit,
+      };
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+
+  async getObjectSource(profile: ConnectionProfile, password: string, request: DbObjectSourceRequest): Promise<string> {
+    const client = createClient(profile, password);
+    try {
+      await client.connect();
+      const result = await client.query<{ source?: string | null }>(POSTGRES_OBJECT_SOURCE_SQL, [
+        request.schemaName,
+        request.objectName,
+        request.objectKind,
+      ]);
+      return result.rows[0]?.source ?? "";
     } finally {
       await client.end().catch(() => undefined);
     }
@@ -62,6 +310,11 @@ export class PostgresAdapter implements DbAdapter {
 export function normalizePostgresMetadataRows(
   catalogName: string,
   rows: PostgresMetadataRow[],
+  serverVersion?: string,
+  foreignKeyRows: PostgresForeignKeyRow[] = [],
+  primaryKeyRows: PostgresPrimaryKeyRow[] = [],
+  indexRows: PostgresIndexRow[] = [],
+  schemaObjectRows: PostgresSchemaObjectRow[] = [],
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
@@ -76,41 +329,256 @@ export function normalizePostgresMetadataRows(
 
     const tableId = tableMetadataId(row.table_schema, row.table_name);
     if (!tableMap.has(tableId)) {
+      const rowCount = normalizeRowCount(row.row_count);
+      const tableComment = normalizeComment(row.table_comment);
       tableMap.set(tableId, {
         id: tableId,
         schemaId,
         name: row.table_name,
         kind: row.table_type === "VIEW" ? "view" : "table",
-        searchText: `${row.table_schema} ${row.table_name}`,
+        searchText: `${row.table_schema} ${row.table_name} ${tableComment ?? ""}`.trim(),
+        ...(rowCount === undefined ? {} : { rowCount }),
+        ...(tableComment === undefined ? {} : { comment: tableComment }),
       });
     }
 
+    const dataType = formatPostgresDataType(row);
+    const columnComment = normalizeComment(row.column_comment);
+    const defaultValue = normalizeDefaultValue(row.column_default);
     columns.push({
       id: columnMetadataId(row.table_schema, row.table_name, row.column_name),
       tableId,
       name: row.column_name,
       ordinal: row.ordinal_position,
-      dataType: row.data_type,
+      dataType,
+      ...(defaultValue === undefined ? {} : { defaultValue }),
       nullable: row.is_nullable === "YES",
-      searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${row.data_type}`,
+      searchText: `${row.table_schema} ${row.table_name} ${row.column_name} ${dataType} ${columnComment ?? ""}`.trim(),
+      ...(columnComment === undefined ? {} : { comment: columnComment }),
     });
+  }
+
+  for (const row of schemaObjectRows) {
+    const schemaId = `schema:${escapeMetadataIdSegment(row.schema_name)}`;
+    if (!schemaMap.has(schemaId)) {
+      schemaMap.set(schemaId, { id: schemaId, catalogId: catalog.id, name: row.schema_name });
+    }
+
+    const kind = postgresSchemaObjectKind(row.object_type);
+    const id = schemaObjectMetadataId(kind, row.schema_name, row.object_name);
+    if (!tableMap.has(id)) {
+      tableMap.set(id, {
+        id,
+        schemaId,
+        name: row.object_name,
+        kind,
+        searchText: `${row.schema_name} ${row.object_name}`.trim(),
+      });
+    }
   }
 
   return {
     catalog,
+    server: {
+      adapterId: "postgres",
+      displayName: "PostgreSQL",
+      version: formatPostgresServerVersion(serverVersion),
+    },
     schemas: [...schemaMap.values()],
     tables: [...tableMap.values()],
     columns,
-    primaryKeys: [],
-    foreignKeys: [],
-    indexes: [],
+    primaryKeys: normalizePostgresPrimaryKeys(primaryKeyRows),
+    foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),
+    indexes: normalizePostgresIndexes(indexRows),
   };
+}
+
+function normalizePostgresPrimaryKeys(rows: PostgresPrimaryKeyRow[]): DatabaseMetadata["primaryKeys"] {
+  const primaryKeyMap = new Map<string, DatabaseMetadata["primaryKeys"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = primaryKeyMetadataId(row.constraint_schema, row.constraint_name);
+    const existing = primaryKeyMap.get(id);
+    const columnId = columnMetadataId(row.table_schema, row.table_name, row.column_name);
+
+    if (existing) {
+      existing.columnIds.push(columnId);
+      continue;
+    }
+
+    primaryKeyMap.set(id, {
+      id,
+      tableId: tableMetadataId(row.table_schema, row.table_name),
+      columnIds: [columnId],
+      name: row.constraint_name,
+    });
+  }
+
+  return [...primaryKeyMap.values()];
+}
+
+function normalizePostgresIndexes(rows: PostgresIndexRow[]): DatabaseMetadata["indexes"] {
+  const indexMap = new Map<string, DatabaseMetadata["indexes"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = indexMetadataId(row.index_schema, row.index_name);
+    const existing = indexMap.get(id);
+    const columnId = columnMetadataId(row.table_schema, row.table_name, row.column_name);
+
+    if (existing) {
+      existing.columnIds.push(columnId);
+      continue;
+    }
+
+    indexMap.set(id, {
+      id,
+      tableId: tableMetadataId(row.table_schema, row.table_name),
+      name: row.index_name,
+      unique: row.unique,
+      columnIds: [columnId],
+    });
+  }
+
+  return [...indexMap.values()];
+}
+
+function normalizeRowCount(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const count = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(count) ? count : undefined;
+}
+
+function normalizeComment(value: string | null | undefined): string | undefined {
+  const comment = value?.trim();
+  return comment ? comment : undefined;
+}
+
+function normalizeDefaultValue(value: string | null | undefined): string | undefined {
+  const defaultValue = value?.trim();
+  return defaultValue ? defaultValue : undefined;
+}
+
+function normalizeOptionalInteger(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function normalizePreviewLimit(value: number): number {
+  return Math.max(1, Math.min(100, Math.trunc(value)));
+}
+
+function quotePostgresIdentifier(value: string): string {
+  return `"${value.replace(/"/g, "\"\"")}"`;
+}
+
+function formatPreviewValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function formatPostgresDataType(row: PostgresMetadataRow): string {
+  const length = normalizeOptionalInteger(row.character_maximum_length);
+  const normalized = row.data_type.toLowerCase();
+  if (length !== undefined && (normalized === "character varying" || normalized === "varchar")) {
+    return `VARCHAR(${length})`;
+  }
+
+  if (length !== undefined && (normalized === "character" || normalized === "char")) {
+    return `CHAR(${length})`;
+  }
+
+  return row.data_type;
+}
+
+function normalizePostgresForeignKeys(
+  rows: PostgresForeignKeyRow[],
+): DatabaseMetadata["foreignKeys"] {
+  const foreignKeyMap = new Map<string, DatabaseMetadata["foreignKeys"][number]>();
+
+  for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
+    const id = foreignKeyMetadataId(row.constraint_schema, row.constraint_name);
+    const existing = foreignKeyMap.get(id);
+    const sourceColumnId = columnMetadataId(row.source_table_schema, row.source_table_name, row.source_column_name);
+    const targetColumnId = columnMetadataId(row.target_table_schema, row.target_table_name, row.target_column_name);
+
+    if (existing) {
+      existing.sourceColumnIds.push(sourceColumnId);
+      existing.targetColumnIds.push(targetColumnId);
+      continue;
+    }
+
+    foreignKeyMap.set(id, {
+      id,
+      name: row.constraint_name,
+      sourceTableId: tableMetadataId(row.source_table_schema, row.source_table_name),
+      sourceColumnIds: [sourceColumnId],
+      targetTableId: tableMetadataId(row.target_table_schema, row.target_table_name),
+      targetColumnIds: [targetColumnId],
+    });
+  }
+
+  return [...foreignKeyMap.values()];
+}
+
+function foreignKeyMetadataId(schemaName: string, constraintName: string): string {
+  return `fk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function primaryKeyMetadataId(schemaName: string, constraintName: string): string {
+  return `pk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(constraintName)}`;
+}
+
+function indexMetadataId(schemaName: string, indexName: string): string {
+  return `idx:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(indexName)}`;
+}
+
+function formatPostgresServerVersion(version?: string): string | undefined {
+  const match = version?.match(/^PostgreSQL\s+(.+?)(?:\s+on\s+|$)/);
+  return match?.[1]?.trim();
 }
 
 function tableMetadataId(schemaName: string, tableName: string): string {
   return schemaName === "public"
     ? `table:${escapeMetadataIdSegment(tableName)}`
     : `table:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(tableName)}`;
+}
+
+function schemaObjectMetadataId(
+  kind: "procedure" | "function" | "sequence" | "trigger",
+  schemaName: string,
+  objectName: string,
+): string {
+  return `${kind}:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(objectName)}`;
+}
+
+function postgresSchemaObjectKind(
+  objectType: PostgresSchemaObjectRow["object_type"],
+): "procedure" | "function" | "sequence" | "trigger" {
+  if (objectType === "SEQUENCE") {
+    return "sequence";
+  }
+  if (objectType === "PROCEDURE") {
+    return "procedure";
+  }
+  if (objectType === "TRIGGER") {
+    return "trigger";
+  }
+  return "function";
 }
 
 function columnMetadataId(schemaName: string, tableName: string, columnName: string): string {

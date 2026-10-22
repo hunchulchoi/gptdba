@@ -1,4 +1,5 @@
 import { ImpactCandidate, SearchResult, SqlDraft } from "../domain/types";
+import { defaultLocalizer, Localizer } from "./i18n";
 
 export interface SearchPresentationModel {
   title: string;
@@ -16,24 +17,33 @@ export interface ImpactPresentationModel {
   lines: string[];
 }
 
-export function createSearchPresentationModel(results: SearchResult[]): SearchPresentationModel {
+export function createSearchPresentationModel(
+  results: SearchResult[],
+  localizer: Localizer = defaultLocalizer,
+): SearchPresentationModel {
   return {
-    title: "Search Results",
+    title: localizer.t("results.search.title"),
     lines: results.map((result) => `${result.label} (${result.entityType}): ${result.reason}`),
   };
 }
 
-export function createSqlDraftPresentationModel(draft: SqlDraft): SqlDraftPresentationModel {
+export function createSqlDraftPresentationModel(
+  draft: SqlDraft,
+  localizer: Localizer = defaultLocalizer,
+): SqlDraftPresentationModel {
   return {
-    title: "SQL Draft",
+    title: localizer.t("results.sqlDraft.title"),
     body: `${draft.sql}\n\n${draft.explanation}`,
     contextLines: draft.context.map((item) => `${item.label} (${item.entityType}): ${item.reason}`),
   };
 }
 
-export function createImpactPresentationModel(candidates: ImpactCandidate[]): ImpactPresentationModel {
+export function createImpactPresentationModel(
+  candidates: ImpactCandidate[],
+  localizer: Localizer = defaultLocalizer,
+): ImpactPresentationModel {
   return {
-    title: "Impact Analysis",
+    title: localizer.t("results.impact.title"),
     lines: candidates.map((candidate) => `${candidate.tableName}: ${candidate.reasons.join(", ")}`),
   };
 }

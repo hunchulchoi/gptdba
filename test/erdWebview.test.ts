@@ -3,7 +3,7 @@ import { ErdGraph } from "../src/domain/types";
 import { renderErdWebviewHtml } from "../src/views/erdWebview";
 
 describe("renderErdWebviewHtml", () => {
-  it("renders a table-centered ERD as SVG", () => {
+  it("hosts the React Flow ERD bundle with escaped model data", () => {
     const graph: ErdGraph = {
       centerTableId: "table:orders",
       nodes: [
@@ -34,77 +34,59 @@ describe("renderErdWebviewHtml", () => {
       ],
     };
 
-    const html = renderErdWebviewHtml(graph, {
-      depth: 2,
-      overlay: {
-        profileId: "profile-1",
-        tableNotes: [
-          {
-            tableId: "table:orders",
-            note: "Order header used by finance reconciliation",
-            updatedAt: "2026-05-30T00:00:00.000Z",
-          },
-        ],
-        columnNotes: [],
-        semanticRelations: [
-          {
-            id: "semantic:orders.customers",
-            sourceTableId: "table:orders",
-            targetTableId: "table:customers",
-            label: "business customer",
-            note: "Meaningful join only",
-            createdAt: "2026-05-30T00:00:00.000Z",
-          },
-        ],
+    const html = renderErdWebviewHtml(
+      graph,
+      {
+        depth: 2,
+        displayTitle: "주문 ERD",
+        overlay: {
+          profileId: "profile-1",
+          tableNotes: [],
+          columnNotes: [],
+          semanticRelations: [
+            {
+              id: "semantic:orders.customers",
+              sourceTableId: "table:orders",
+              targetTableId: "table:customers",
+              label: "business customer",
+              createdAt: "2026-06-22T00:00:00.000Z",
+            },
+          ],
+          tableMetadata: [
+            {
+              tableId: "table:orders",
+              usageStatus: "inactive",
+              tags: ["기능:주문"],
+              updatedAt: "2026-06-22T00:00:00.000Z",
+            },
+          ],
+          columnMetadata: [],
+          virtualForeignKeys: [],
+        },
       },
-      columnsByTableId: {
-        "table:orders": [
-          {
-            id: "column:orders.id",
-            tableId: "table:orders",
-            name: "id",
-            ordinal: 1,
-            dataType: "integer",
-            nullable: false,
-            searchText: "orders id",
-          },
-          {
-            id: "column:orders.total_amount",
-            tableId: "table:orders",
-            name: "total_amount",
-            ordinal: 2,
-            dataType: "numeric",
-            nullable: false,
-            searchText: "orders total amount",
-          },
-        ],
+      {
+        scriptUri: "vscode-resource:/dist-webview/erd/erd.js",
+        styleUri: "vscode-resource:/dist-webview/erd/erd.css",
       },
-    });
+    );
 
-    expect(html).toContain("<svg");
-    expect(html).toContain("orders");
-    expect(html).toContain("customers");
-    expect(html).toContain("orders_customer_id_fkey");
-    expect(html).toContain("2 tables");
-    expect(html).toContain("1 relationship");
-    expect(html).toContain("data-table-id=\"table:customers\"");
-    expect(html).toContain("navigateToTable");
-    expect(html).toContain("data-depth=\"1\"");
-    expect(html).toContain("data-depth=\"2\"");
-    expect(html).toContain("changeDepth");
-    expect(html).toContain("2-hop");
-    expect(html).toContain("id");
-    expect(html).toContain("integer");
-    expect(html).toContain("total_amount");
-    expect(html).toContain("numeric");
-    expect(html).toContain("Order header used by finance ...");
-    expect(html).toContain("business customer");
-    expect(html).toContain("semantic-edge");
-    expect(html).toContain("addTableNote");
-    expect(html).toContain("addSemanticRelation");
+    expect(html).toContain('<div id="root"></div>');
+    expect(html).toContain('href="vscode-resource:/dist-webview/erd/erd.css"');
+    expect(html).toContain('type="module" src="vscode-resource:/dist-webview/erd/erd.js"');
+    expect(html).toContain("window.__GPTDBA_ERD_MODEL__");
+    expect(html).toContain("window.__GPTDBA_ERD_VIEW__");
+    expect(html).toContain('"centerTableName":"orders"');
+    expect(html).toContain('"tableCountText":"2 tables"');
+    expect(html).toContain('"relationshipCountText":"1 relationship"');
+    expect(html).toContain('"title":"주문 ERD"');
+    expect(html).toContain('"toolbarMode":"default"');
+    expect(html).toContain('"usageStatus":"inactive"');
+    expect(html).toContain('"business customer"');
+    expect(html).not.toContain("<svg");
+    expect(html).not.toContain("startNodeDrag");
   });
 
-  it("escapes table and relationship labels", () => {
+  it("escapes model JSON so table names cannot break out of the script", () => {
     const graph: ErdGraph = {
       centerTableId: "table:danger",
       nodes: [
@@ -121,7 +103,30 @@ describe("renderErdWebviewHtml", () => {
 
     const html = renderErdWebviewHtml(graph);
 
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("\\u003cscript>alert(1)\\u003c/script>");
     expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain('src="erd.js"');
+    expect(html).toContain('href="erd.css"');
+  });
+
+  it("marks tag ERDs with tag toolbar mode", () => {
+    const graph: ErdGraph = {
+      centerTableId: "table:orders",
+      nodes: [
+        {
+          id: "table:orders",
+          schemaId: "schema:public",
+          name: "orders",
+          kind: "table",
+          searchText: "orders",
+        },
+      ],
+      edges: [],
+    };
+
+    const html = renderErdWebviewHtml(graph, { depth: 2, displayTitle: "기능:주문", toolbarMode: "tag" });
+
+    expect(html).toContain('"title":"기능:주문"');
+    expect(html).toContain('"toolbarMode":"tag"');
   });
 });

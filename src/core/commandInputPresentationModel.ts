@@ -1,4 +1,5 @@
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
+import { defaultLocalizer, Localizer } from "./i18n";
 
 export interface DatabaseProfileSelectionOption {
   profileId: string;
@@ -24,26 +25,28 @@ export interface SemanticRelationPresentationModel {
   title: string;
   fields: {
     sourceTableId: SemanticRelationFieldModel;
+    sourceColumnId: SemanticRelationFieldModel;
     targetTableId: SemanticRelationFieldModel;
+    targetColumnId: SemanticRelationFieldModel;
     label: SemanticRelationFieldModel;
     note: SemanticRelationFieldModel;
   };
-  actions: {
-    submit: string;
-    cancel: string;
-  };
+  actions: { submit: string; cancel: string };
 }
 
 export function createDatabaseProfileSelectionPresentationModel(
   profiles: DatabaseProfileSummary[],
+  localizer: Localizer = defaultLocalizer,
 ): DatabaseProfileSelectionPresentationModel {
   return {
-    title: "Select the active database profile",
-    emptyStateMessage: "No database profiles yet. Run GPTDBA: Add Database Profile first.",
+    title: localizer.t("profiles.select.title"),
+    emptyStateMessage: localizer.t("profiles.select.empty"),
     options: profiles.map((profile) => ({
       profileId: profile.id,
       label: profile.name,
-      description: profile.active ? "Active" : `${profile.host}:${profile.port}/${profile.database}`,
+      description: profile.active
+        ? localizer.t("profiles.select.active")
+        : `${profile.host}:${profile.port}/${profile.database}`,
       detail: formatDatabaseProfileConnection(profile),
       selected: profile.active,
     })),
@@ -52,39 +55,48 @@ export function createDatabaseProfileSelectionPresentationModel(
 
 export function createSemanticRelationPresentationModel(
   sourceTableId: string,
+  localizer: Localizer = defaultLocalizer,
 ): SemanticRelationPresentationModel {
   return {
-    title: "Add Semantic Relation",
+    title: localizer.t("semanticRelation.title"),
     fields: {
       sourceTableId: {
-        label: "Source table id",
+        label: localizer.t("semanticRelation.sourceTableId.label"),
         value: sourceTableId,
       },
+      sourceColumnId: {
+        label: localizer.t("semanticRelation.sourceColumnId.label"),
+        placeholder: "column:orders.customer_id",
+        value: "",
+      },
       targetTableId: {
-        label: "Target table id",
+        label: localizer.t("semanticRelation.targetTableId.label"),
         placeholder: "table:customers",
         value: "",
       },
+      targetColumnId: {
+        label: localizer.t("semanticRelation.targetColumnId.label"),
+        placeholder: "column:customers.id",
+        value: "",
+      },
       label: {
-        label: "Label",
-        placeholder: "business customer",
+        label: localizer.t("semanticRelation.label.label"),
+        placeholder: localizer.t("semanticRelation.label.placeholder"),
         value: "",
       },
       note: {
-        label: "Optional note",
-        placeholder: "Why this relation matters even without a real FK",
+        label: localizer.t("semanticRelation.note.label"),
+        placeholder: localizer.t("semanticRelation.note.placeholder"),
         value: "",
       },
     },
     actions: {
-      submit: "Save Relation",
-      cancel: "Cancel",
+      submit: localizer.t("semanticRelation.actions.submit"),
+      cancel: localizer.t("semanticRelation.actions.cancel"),
     },
   };
 }
 
-function formatDatabaseProfileConnection(
-  profile: Pick<DatabaseProfileSummary, "username" | "host" | "port" | "database">,
-): string {
+export function formatDatabaseProfileConnection(profile: Pick<DatabaseProfileSummary, "database" | "host" | "port" | "username">): string {
   return `${profile.username}@${profile.host}:${profile.port}/${profile.database}`;
 }

@@ -4,6 +4,7 @@ import {
   createDatabaseProfileFormModel,
   parseDatabaseProfileFormSubmission,
 } from "../src/core/databaseProfileForm";
+import { createFallbackLocalizer } from "../src/core/i18n";
 import {
   DatabaseProfileInput,
   DatabaseProfileManager,
@@ -13,6 +14,25 @@ import {
 import { renderDatabaseProfileFormHtml } from "../src/views/databaseProfileFormWebview";
 
 describe("databaseProfileFormWebview", () => {
+  it("renders localized profile form chrome", () => {
+    const localizer = createFallbackLocalizer({
+      "profileForm.title": "새 연결",
+      "profileForm.subtitle": "GPTDBA에서 재사용할 데이터베이스 연결 프로필을 저장합니다.",
+      "profileForm.sections.primaryTitle": "연결 정보",
+      "profileForm.fields.name.label": "연결 이름",
+      "profileForm.actions.submit": "저장",
+      "profileForm.actions.testConnection": "연결 테스트",
+      "profileForm.actions.cancel": "취소",
+      "webview.profileForm.documentTitle": "GPTDBA 연결",
+    });
+
+    const html = renderDatabaseProfileFormHtml(createDatabaseProfileFormModel(), "vscode-resource:", localizer);
+
+    expect(html).toContain("<title>GPTDBA 연결</title>");
+    expect(html).toContain("새 연결");
+    expect(html).toContain("연결 이름");
+    expect(html).toContain("연결 테스트");
+  });
   it("renders a sectioned database profile form with theme and validation hooks", () => {
     const html = renderDatabaseProfileFormHtml({
       name: "Warehouse",
@@ -29,12 +49,34 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('class="profile-shell"');
     expect(html).toContain('class="profile-card theme-rose"');
     expect(html).toContain('data-theme-accent="rose"');
-    expect(html).toContain('data-theme-icon="rocket"');
+    expect(html).toContain('data-role="profile-card"');
+    expect(html).toContain('data-role="profile-icon"');
+    expect(html).toContain('data-role="profile-badge"');
+    expect(html).not.toContain('data-theme-icon="rocket"');
     expect(html).toContain("PostgreSQL");
     expect(html).toContain('name="name"');
     expect(html).toContain('value="Warehouse"');
     expect(html).toContain('name="name"');
     expect(html).toContain('name="adapterId"');
+    expect(html.indexOf('data-field="adapterId"')).toBeLessThan(html.indexOf('data-field="name"'));
+    expect(html.indexOf('data-field="name"')).toBeLessThan(html.indexOf('data-field="themeAccent"'));
+    expect(html.indexOf('data-field="themeAccent"')).toBeLessThan(html.indexOf('data-field="host"'));
+    expect(html).toContain('class="field-grid primary-grid"');
+    expect(html).toContain('class="field-grid connection-grid"');
+    expect(html.indexOf('data-field="host"')).toBeLessThan(html.indexOf('data-field="port"'));
+    expect(html.indexOf('data-field="port"')).toBeLessThan(html.indexOf('data-field="database"'));
+    expect(html).not.toContain('class="field full-width" data-field="database"');
+    expect(html).toContain('data-role="visual-select"');
+    expect(html).toContain('data-role="visual-select-menu"');
+    expect(html).toContain('class="visual-select-swatch"');
+    expect(html).not.toContain('class="visual-select-icon"');
+    expect(html).toContain('class="visual-select-dbms-icon"');
+    expect(html).toContain('data-dbms-icon-svg="true"');
+    expect(html).toContain('data-default-accent="violet"');
+    expect(html).toContain('data-default-port="5432"');
+    expect(html).toContain('data-default-port="1521"');
+    expect(html).toContain("updateProfilePreview");
+    expect(html).toContain("updateAdapterDefaultPort");
     expect(html).toContain('<option value="postgres" selected');
     expect(html).toContain('<option value="mysql" disabled');
     expect(html).toContain('name="host"');
@@ -45,12 +87,12 @@ describe("databaseProfileFormWebview", () => {
     expect(html).not.toContain('data-required-message="Password is required."');
     expect(html).toContain('name="themeAccent"');
     expect(html).toContain('<option value="rose" selected');
-    expect(html).toContain('name="themeIcon"');
-    expect(html).toContain('<option value="rocket" selected');
-    expect(html).toContain('data-role="advanced-toggle"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('data-role="advanced-panel"');
-    expect(html).toContain("hidden");
+    expect(html).toContain('data-accent-color="#e46b93"');
+    expect(html).toContain('style="--option-color: #e46b93"');
+    expect(html).not.toContain('name="themeIcon"');
+    expect(html).not.toContain('data-profile-icon=');
+    expect(html).not.toContain('data-role="advanced-toggle"');
+    expect(html).not.toContain('data-role="advanced-panel"');
     expect(html).toContain('data-field="name"');
     expect(html).toContain('data-field="port"');
     expect(html).toContain('data-role="field-error"');
@@ -59,8 +101,12 @@ describe("databaseProfileFormWebview", () => {
     expect(html).toContain('data-port-message-range="Port must be between 1 and 65535."');
     expect(html).toContain("focusFirstInvalidField");
     expect(html).toContain('themeAccent: String(data.get("themeAccent") ?? "")');
-    expect(html).toContain('themeIcon: String(data.get("themeIcon") ?? "")');
+    expect(html).not.toContain('themeIcon: String(data.get("themeIcon") ?? "")');
     expect(html).toContain('adapterId: String(data.get("adapterId") ?? "")');
+    expect(html).toContain("Test Connection");
+    expect(html).toContain('id="test-connection-button"');
+    expect(html).toContain('id="save-button" disabled');
+    expect(html).toContain("data-dbms-icon");
     expect(html).toContain('type="submit"');
   });
 
@@ -75,7 +121,7 @@ describe("databaseProfileFormWebview", () => {
     expect(cspMatch?.[1]).toMatch(/^[A-Za-z0-9_-]{20,}$/);
   });
 
-  it("submits blank passwords while including adapter and theme fields in the payload", () => {
+  it("blocks saving until a connection test succeeds", () => {
     const runtime = mountWebviewRuntime({
       name: "Warehouse",
       adapterId: "postgres",
@@ -87,6 +133,16 @@ describe("databaseProfileFormWebview", () => {
       themeAccent: "rose",
       themeIcon: "rocket",
     });
+
+    expect(runtime.saveButton.disabled).toBe(true);
+
+    runtime.submitForm();
+
+    expect(runtime.messages).toEqual([]);
+
+    runtime.receiveTestConnectionResult(true);
+
+    expect(runtime.saveButton.disabled).toBe(false);
 
     runtime.submitForm();
 
@@ -102,27 +158,77 @@ describe("databaseProfileFormWebview", () => {
           username: "reader",
           password: "",
           themeAccent: "rose",
-          themeIcon: "rocket",
         },
       },
     ]);
     expect(runtime.fields.password.focused).toBe(false);
   });
 
-  it("expands advanced settings inline and sends cancel messages", () => {
+  it("disables saving again when tested connection fields change", () => {
     const runtime = mountWebviewRuntime();
 
-    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(runtime.advancedPanel.hidden).toBe(true);
+    runtime.receiveTestConnectionResult(true);
+    expect(runtime.saveButton.disabled).toBe(false);
 
-    runtime.clickAdvancedToggle();
+    runtime.fields.host.value = "db.changed.internal";
+    runtime.fields.host.dispatch("input");
 
-    expect(runtime.advancedToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(runtime.advancedPanel.hidden).toBe(false);
+    expect(runtime.saveButton.disabled).toBe(true);
+  });
+
+  it("sends cancel messages", () => {
+    const runtime = mountWebviewRuntime();
 
     runtime.clickCancel();
 
     expect(runtime.messages).toEqual([{ type: "cancel" }]);
+  });
+
+  it("posts a test connection message without submitting the form", () => {
+    const runtime = mountWebviewRuntime({
+      name: "Warehouse",
+      adapterId: "oracle",
+      host: "db.internal",
+      port: "1521",
+      database: "XEPDB1",
+      username: "reader",
+      password: "secret",
+    });
+
+    runtime.clickTestConnection();
+
+    expect(runtime.messages).toEqual([
+      {
+        type: "testConnection",
+        profile: {
+          name: "Warehouse",
+          adapterId: "oracle",
+          host: "db.internal",
+          port: "1521",
+          database: "XEPDB1",
+          username: "reader",
+          password: "secret",
+          themeAccent: "",
+        },
+      },
+    ]);
+  });
+
+  it("blocks test connection when required fields are invalid", () => {
+    const runtime = mountWebviewRuntime({
+      name: "Warehouse",
+      adapterId: "postgres",
+      host: "db.internal",
+      port: "0",
+      database: "analytics",
+      username: "reader",
+      password: "",
+    });
+
+    runtime.clickTestConnection();
+
+    expect(runtime.messages).toEqual([]);
+    expect(runtime.fieldContainers.port.getAttribute("data-invalid")).toBe("true");
   });
 
   it("blocks invalid submit, shows inline errors, and focuses the first invalid field", () => {
@@ -192,6 +298,32 @@ describe("databaseProfileFormWebview", () => {
     expect(profile.theme).toBeUndefined();
   });
 
+  it("parses Oracle profiles using database as service name", () => {
+    const profile = parseDatabaseProfileFormSubmission({
+      name: "Local Oracle",
+      adapterId: "oracle",
+      host: "localhost",
+      port: "1521",
+      database: "XEPDB1",
+      username: "app",
+      password: "secret",
+      themeAccent: "",
+      themeIcon: "",
+    });
+
+    expect(profile).toEqual({
+      name: "Local Oracle",
+      adapterId: "oracle",
+      host: "localhost",
+      port: 1521,
+      database: "XEPDB1",
+      username: "app",
+      password: "secret",
+      theme: undefined,
+    });
+  });
+
+
   it("rejects invalid ports", () => {
     expect(() =>
       parseDatabaseProfileFormSubmission({
@@ -259,7 +391,7 @@ describe("databaseProfileFormWebview", () => {
         themeAccent: "",
         themeIcon: "",
       }),
-    ).toThrowError('Unsupported adapter: mysql. Supported adapters: postgres.');
+    ).toThrowError('Unsupported adapter: mysql. Supported adapters: postgres, oracle.');
   });
 
   it("creates a default database profile form model in the core layer", () => {
@@ -300,7 +432,7 @@ describe("databaseProfileFormWebview", () => {
     [
       "unsupported adapter",
       { adapterId: "mysql" as DatabaseProfileInput["adapterId"] },
-      "Unsupported adapter: mysql. Supported adapters: postgres.",
+      "Unsupported adapter: mysql. Supported adapters: postgres, oracle.",
     ],
     [
       "port above range",
@@ -399,11 +531,9 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
   const elements = new TestElements(fields);
   const form = new TestForm(fieldContainers, elements);
   const cancelButton = new TestElement();
-  const advancedToggle = new TestElement();
-  advancedToggle.setAttribute("aria-expanded", "false");
-  const advancedPanel = new TestElement();
-  advancedPanel.hidden = true;
-
+  const testConnectionButton = new TestElement();
+  const saveButton = new TestElement();
+  const windowListeners = new Map<string, Array<(event: { data: unknown }) => void>>();
   const document = {
     getElementById(id: string) {
       if (id === "profile-form") {
@@ -412,15 +542,15 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
       if (id === "cancel-button") {
         return cancelButton;
       }
+      if (id === "test-connection-button") {
+        return testConnectionButton;
+      }
+      if (id === "save-button") {
+        return saveButton;
+      }
       return null;
     },
     querySelector(selector: string) {
-      if (selector === '[data-role="advanced-toggle"]') {
-        return advancedToggle;
-      }
-      if (selector === '[data-role="advanced-panel"]') {
-        return advancedPanel;
-      }
       return null;
     },
   };
@@ -432,6 +562,13 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
       },
     }),
     document,
+    window: {
+      addEventListener(type: string, listener: (event: { data: unknown }) => void): void {
+        const listeners = windowListeners.get(type) ?? [];
+        listeners.push(listener);
+        windowListeners.set(type, listeners);
+      },
+    },
     FormData: class {
       constructor(private readonly target: TestForm) {}
 
@@ -453,18 +590,22 @@ function mountWebviewRuntime(overrides: RuntimeModelOverrides = {}) {
     messages,
     form,
     fields,
+    saveButton,
     fieldContainers,
     fieldErrors,
-    advancedToggle,
-    advancedPanel,
     submitForm() {
       form.dispatch("submit");
     },
     clickCancel() {
       cancelButton.dispatch("click");
     },
-    clickAdvancedToggle() {
-      advancedToggle.dispatch("click");
+    clickTestConnection() {
+      testConnectionButton.dispatch("click");
+    },
+    receiveTestConnectionResult(ok: boolean) {
+      for (const listener of windowListeners.get("message") ?? []) {
+        listener({ data: { type: "testConnectionResult", ok } });
+      }
     },
   };
 }
@@ -495,6 +636,7 @@ function createNamedRecord<T>(factory: () => T): Record<string, T> {
 class TestElement {
   readonly dataset: Record<string, string>;
   hidden = false;
+  disabled = false;
   textContent = "";
   focused = false;
   private readonly attributes = new Map<string, string>();
@@ -524,10 +666,16 @@ class TestElement {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
+    if (name === "disabled") {
+      this.disabled = true;
+    }
   }
 
   removeAttribute(name: string): void {
     this.attributes.delete(name);
+    if (name === "disabled") {
+      this.disabled = false;
+    }
   }
 
   focus(): void {

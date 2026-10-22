@@ -2,15 +2,13 @@ import { DatabaseProfileFormModel } from "./databaseProfileForm";
 import {
   DATABASE_PROFILE_FORM_ADAPTER_OPTIONS,
   DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
-  DATABASE_PROFILE_THEME_ICON_OPTIONS,
-  DatabaseProfileThemeOption,
   DatabaseProfileThemeAccent,
-  DatabaseProfileThemeIcon,
+  DatabaseProfileThemeOption,
   ResolvedDatabaseProfileTheme,
   isDatabaseProfileThemeAccent,
-  isDatabaseProfileThemeIcon,
   resolveDatabaseProfileTheme,
 } from "./databaseProfileTheme";
+import { defaultLocalizer, Localizer } from "./i18n";
 
 export interface DatabaseProfileFormFieldModel {
   label: string;
@@ -24,6 +22,7 @@ export interface DatabaseProfileFormSelectOption {
   value: string;
   label: string;
   disabled: boolean;
+  icon?: string;
 }
 
 export interface DatabaseProfileFormSelectFieldModel {
@@ -36,113 +35,88 @@ export interface DatabaseProfileFormPresentationModel {
   title: string;
   subtitle: string;
   theme: ResolvedDatabaseProfileTheme;
-  sections: {
-    primaryTitle: string;
-    advancedTitle: string;
-  };
+  sections: { primaryTitle: string };
   fields: {
     name: DatabaseProfileFormFieldModel;
     adapterId: DatabaseProfileFormSelectFieldModel;
+    themeAccent: {
+      label: string;
+      value: string;
+      options: DatabaseProfileThemeOption<DatabaseProfileThemeAccent>[];
+    };
     host: DatabaseProfileFormFieldModel;
     port: DatabaseProfileFormFieldModel;
     database: DatabaseProfileFormFieldModel;
     username: DatabaseProfileFormFieldModel;
     password: DatabaseProfileFormFieldModel;
   };
-  advanced: {
-    title: string;
-    description: string;
-    themeAccent: {
-      label: string;
-      value: string;
-      options: DatabaseProfileThemeOption<DatabaseProfileThemeAccent>[];
-    };
-    themeIcon: {
-      label: string;
-      value: string;
-      options: DatabaseProfileThemeOption<DatabaseProfileThemeIcon>[];
-    };
-  };
-  actions: {
-    submit: string;
-    cancel: string;
-  };
+  actions: { submit: string; testConnection: string; cancel: string };
 }
 
 export function createDatabaseProfileFormPresentationModel(
   model: DatabaseProfileFormModel,
+  localizer: Localizer = defaultLocalizer,
 ): DatabaseProfileFormPresentationModel {
   const themeAccent = isDatabaseProfileThemeAccent(model.themeAccent) ? model.themeAccent : undefined;
-  const themeIcon = isDatabaseProfileThemeIcon(model.themeIcon) ? model.themeIcon : undefined;
 
   return {
-    title: "New Connection",
-    subtitle: "Save a reusable database connection profile for GPTDBA.",
+    title: localizer.t("profileForm.title"),
+    subtitle: localizer.t("profileForm.subtitle"),
     theme: resolveDatabaseProfileTheme(model.adapterId, {
       accent: themeAccent,
-      icon: themeIcon,
     }),
     sections: {
-      primaryTitle: "Connection details",
-      advancedTitle: "Advanced settings",
+      primaryTitle: localizer.t("profileForm.sections.primaryTitle"),
     },
     fields: {
       name: {
-        label: "Connection name",
-        placeholder: "Production Postgres",
+        label: localizer.t("profileForm.fields.name.label"),
+        placeholder: localizer.t("profileForm.fields.name.placeholder"),
         value: model.name,
         inputType: "text",
       },
       adapterId: {
-        label: "Database type",
+        label: localizer.t("profileForm.fields.adapterId.label"),
         value: model.adapterId,
         options: DATABASE_PROFILE_FORM_ADAPTER_OPTIONS,
       },
+      themeAccent: {
+        label: localizer.t("profileForm.fields.themeAccent.label"),
+        value: model.themeAccent,
+        options: DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
+      },
       host: {
-        label: "Host",
+        label: localizer.t("profileForm.fields.host.label"),
         value: model.host,
         inputType: "text",
       },
       port: {
-        label: "Port",
+        label: localizer.t("profileForm.fields.port.label"),
         value: model.port,
         inputType: "number",
       },
       database: {
-        label: "Database",
-        placeholder: "app",
+        label: localizer.t("profileForm.fields.database.label"),
+        placeholder: localizer.t("profileForm.fields.database.placeholder"),
         value: model.database,
         inputType: "text",
       },
       username: {
-        label: "Username",
-        placeholder: "postgres",
+        label: localizer.t("profileForm.fields.username.label"),
+        placeholder: localizer.t("profileForm.fields.username.placeholder"),
         value: model.username,
         inputType: "text",
       },
       password: {
-        label: "Password",
+        label: localizer.t("profileForm.fields.password.label"),
         value: model.password,
         inputType: "password",
       },
     },
-    advanced: {
-      title: "Advanced settings",
-      description: "Adjust a visual identity for this profile without changing the active VS Code theme.",
-      themeAccent: {
-        label: "Theme accent",
-        value: model.themeAccent,
-        options: DATABASE_PROFILE_THEME_ACCENT_OPTIONS,
-      },
-      themeIcon: {
-        label: "Profile icon",
-        value: model.themeIcon,
-        options: DATABASE_PROFILE_THEME_ICON_OPTIONS,
-      },
-    },
     actions: {
-      submit: "Save",
-      cancel: "Cancel",
+      submit: localizer.t("profileForm.actions.submit"),
+      testConnection: localizer.t("profileForm.actions.testConnection"),
+      cancel: localizer.t("profileForm.actions.cancel"),
     },
   };
 }

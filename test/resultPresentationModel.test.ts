@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createFallbackLocalizer } from "../src/core/i18n";
 import {
   createImpactPresentationModel,
   createSearchPresentationModel,
@@ -6,7 +7,7 @@ import {
 } from "../src/core/resultPresentationModel";
 
 describe("resultPresentationModel", () => {
-  it("formats search results for a plain text presentation", () => {
+  it("formats search results for plain text presentation", () => {
     const model = createSearchPresentationModel([
       {
         entityId: "table:orders",
@@ -31,7 +32,7 @@ describe("resultPresentationModel", () => {
     ]);
   });
 
-  it("formats sql draft output for a plain text presentation", () => {
+  it("formats sql draft output for plain text presentation", () => {
     const model = createSqlDraftPresentationModel({
       sql: "select * from orders",
       explanation: "Draft generated from metadata",
@@ -51,7 +52,7 @@ describe("resultPresentationModel", () => {
     expect(model.contextLines).toEqual(["orders (table): matches order amount"]);
   });
 
-  it("formats impact analysis output for a plain text presentation", () => {
+  it("formats impact analysis output for plain text presentation", () => {
     const model = createImpactPresentationModel([
       {
         tableId: "table:customers",
@@ -63,5 +64,19 @@ describe("resultPresentationModel", () => {
 
     expect(model.title).toBe("Impact Analysis");
     expect(model.lines).toEqual(["customers: referenced by orders"]);
+  });
+
+  it("localizes result titles with an injected localizer", () => {
+    const localizer = createFallbackLocalizer({
+      "results.search.title": "검색 결과",
+      "results.sqlDraft.title": "SQL 초안",
+      "results.impact.title": "영향도 분석",
+    });
+
+    expect(createSearchPresentationModel([], localizer).title).toBe("검색 결과");
+    expect(createSqlDraftPresentationModel({ sql: "", explanation: "", context: [] }, localizer).title).toBe(
+      "SQL 초안",
+    );
+    expect(createImpactPresentationModel([], localizer).title).toBe("영향도 분석");
   });
 });

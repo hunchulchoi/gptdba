@@ -1,73 +1,35 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <radialGradient id="bgGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 196) rotate(90) scale(230 230)">
-      <stop offset="0" stop-color="#1FB6FF" stop-opacity="0.55"/>
-      <stop offset="0.55" stop-color="#1669C7" stop-opacity="0.18"/>
-      <stop offset="1" stop-color="#0B1020" stop-opacity="0"/>
+    <radialGradient id="panelGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(188 138) rotate(58.3925) scale(366.31)">
+      <stop stop-color="#203D69"/>
+      <stop offset="0.48" stop-color="#0E2340"/>
+      <stop offset="1" stop-color="#07172F"/>
     </radialGradient>
-    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4A4A4A"/>
-      <stop offset="1" stop-color="#1F2430"/>
+    <linearGradient id="lineGradient" x1="126" y1="168" x2="394" y2="365" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#32A8FF"/>
+      <stop offset="0.5" stop-color="#2AE4D7"/>
+      <stop offset="1" stop-color="#7B54FF"/>
     </linearGradient>
-    <linearGradient id="dbTop" x1="176" y1="132" x2="336" y2="132" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#35C8FF"/>
-      <stop offset="1" stop-color="#1796E8"/>
+    <linearGradient id="lowerGradient" x1="203" y1="260" x2="322" y2="395" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6D7DFF"/>
+      <stop offset="1" stop-color="#7453F7"/>
     </linearGradient>
-    <linearGradient id="dbBody" x1="176" y1="162" x2="336" y2="310" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0F84EA"/>
-      <stop offset="0.55" stop-color="#0A68C7"/>
-      <stop offset="1" stop-color="#07376F"/>
+    <linearGradient id="sparkGradient" x1="344" y1="313" x2="404" y2="373" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFE05A"/>
+      <stop offset="1" stop-color="#FF9E2F"/>
     </linearGradient>
-    <linearGradient id="diag" x1="312" y1="188" x2="312" y2="336" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#34B3FF"/>
-      <stop offset="1" stop-color="#4A7BFF"/>
-    </linearGradient>
-    <filter id="shadow" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.35"/>
+    <filter id="softShadow" x="48" y="68" width="416" height="396" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.38"/>
     </filter>
   </defs>
 
-  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-  <rect width="512" height="512" rx="96" fill="url(#bgGlow)"/>
-
-  <g filter="url(#shadow)">
-    <g opacity="0.95">
-      <ellipse cx="240" cy="170" rx="86" ry="28" fill="url(#dbTop)"/>
-      <path d="M154 170V262C154 277.464 192.448 290 240 290C287.552 290 326 277.464 326 262V170" fill="url(#dbBody)"/>
-      <path d="M154 170C154 154.536 192.448 142 240 142C287.552 142 326 154.536 326 170C326 185.464 287.552 198 240 198C192.448 198 154 185.464 154 170Z" fill="#2BAEFF"/>
-      <path d="M154 170C154 185.464 192.448 198 240 198C287.552 198 326 185.464 326 170" stroke="#A9ECFF" stroke-opacity="0.45" stroke-width="3"/>
-      <path d="M154 212C154 227.464 192.448 240 240 240C287.552 240 326 227.464 326 212" stroke="#8FE4FF" stroke-opacity="0.24" stroke-width="3"/>
-      <path d="M154 254C154 269.464 192.448 282 240 282C287.552 282 326 269.464 326 254" stroke="#8FE4FF" stroke-opacity="0.22" stroke-width="3"/>
-    </g>
-
-    <g stroke="#1F3E78" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M114 214H140V290"/>
-      <path d="M114 214H136"/>
-      <path d="M114 248H136"/>
-      <path d="M114 282H136"/>
-      <rect x="94" y="200" width="30" height="30" rx="4" fill="#1A7DFF"/>
-      <rect x="94" y="236" width="30" height="30" rx="4" fill="#1A7DFF"/>
-      <rect x="94" y="272" width="30" height="30" rx="4" fill="#1A7DFF"/>
-    </g>
-
-    <g stroke="#1F3E78" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M326 232H362V206H432V150H326"/>
-      <path d="M362 206V248"/>
-      <path d="M294 248H362"/>
-      <path d="M362 248V290"/>
-      <path d="M362 290H282"/>
-      <rect x="302" y="126" width="130" height="38" rx="8" fill="#C6D2E8" fill-opacity="0.12"/>
-      <rect x="404" y="268" width="72" height="40" rx="8" fill="#C6D2E8" fill-opacity="0.12"/>
-      <rect x="266" y="268" width="72" height="40" rx="8" fill="#C6D2E8" fill-opacity="0.12"/>
-      <path d="M308 150H424"/>
-      <path d="M276 268H346"/>
-      <path d="M384 268H454"/>
-    </g>
-
-    <path d="M258 236L312 202L366 236L312 270L258 236Z" fill="url(#diag)" stroke="#163872" stroke-width="8" stroke-linejoin="round"/>
-    <path d="M276 236L312 214L348 236L312 258L276 236Z" fill="#BFEAFF" fill-opacity="0.35"/>
+  <circle cx="256" cy="256" r="232" fill="url(#panelGlow)"/>
+  <g filter="url(#softShadow)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M174 214H338" stroke="url(#lineGradient)" stroke-width="34"/>
+    <path d="M256 214V286" stroke="url(#lineGradient)" stroke-width="34"/>
+    <rect x="106" y="166" width="96" height="96" rx="22" fill="#10233F" stroke="url(#lineGradient)" stroke-width="28"/>
+    <rect x="310" y="166" width="96" height="96" rx="22" fill="#10233F" stroke="url(#lineGradient)" stroke-width="28"/>
+    <path d="M256 286H218C206.954 286 198 294.954 198 306V365C198 376.046 206.954 385 218 385H308C319.046 385 328 376.046 328 365V348" stroke="url(#lowerGradient)" stroke-width="34"/>
+    <path d="M356 317L370 349L402 363L370 377L356 409L342 377L310 363L342 349L356 317Z" fill="url(#sparkGradient)"/>
   </g>
-
-  <circle cx="182" cy="132" r="76" fill="#1FB6FF" fill-opacity="0.12"/>
-  <circle cx="330" cy="212" r="110" fill="#1A6AE0" fill-opacity="0.08"/>
 </svg>

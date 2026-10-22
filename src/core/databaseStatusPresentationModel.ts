@@ -1,5 +1,6 @@
-import { IngestionRun } from "../store/metadataStore";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
+import { IngestionRun } from "../store/metadataStore";
+import { defaultLocalizer, Localizer } from "./i18n";
 
 export interface DatabaseStatusSnapshot {
   activeProfile?: DatabaseProfileSummary;
@@ -13,19 +14,26 @@ export interface DatabaseStatusPresentationModel {
 
 export function createDatabaseStatusPresentationModel(
   snapshot: DatabaseStatusSnapshot,
+  localizer: Localizer = defaultLocalizer,
 ): DatabaseStatusPresentationModel {
   if (!snapshot.activeProfile) {
     return {
-      text: "GPTDBA: No active database",
-      tooltip: "No active database profile selected",
+      text: localizer.t("status.noActiveDatabase.text"),
+      tooltip: localizer.t("status.noActiveDatabase.tooltip"),
     };
   }
 
   const indexedAt = snapshot.activeProfile.lastIndexedAt ?? snapshot.latestRun?.completedAt;
-  const indexedText = indexedAt ? `Indexed ${formatIsoTimestamp(indexedAt)}` : "Not indexed yet";
+  const indexedText = indexedAt
+    ? localizer.t("status.indexedAt", { time: formatIsoTimestamp(indexedAt) })
+    : localizer.t("status.notIndexedYet");
+
   return {
-    text: `GPTDBA: ${snapshot.activeProfile.name} · ${indexedText}`,
-    tooltip: `Active database profile: ${snapshot.activeProfile.name}`,
+    text: localizer.t("status.activeDatabase.text", {
+      name: snapshot.activeProfile.name,
+      indexedText,
+    }),
+    tooltip: localizer.t("status.activeDatabase.tooltip", { name: snapshot.activeProfile.name }),
   };
 }
 

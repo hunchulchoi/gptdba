@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-webview/
+dist-vsix/
 *.vsix
 
 .DS_Store
@@ -7,3 +9,8 @@ dist/
 
 coverage/
 .nyc_output/
+
+# Local connection credentials
+.env
+.env.*
+!.env.example

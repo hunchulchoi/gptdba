@@ -15,12 +15,19 @@ export interface ConnectionTestResult {
 
 export interface DatabaseMetadata {
   catalog: DatabaseCatalog;
+  server?: DatabaseServerMetadata;
   schemas: SchemaMetadata[];
   tables: TableMetadata[];
   columns: ColumnMetadata[];
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
+}
+
+export interface DatabaseServerMetadata {
+  adapterId: string;
+  displayName: string;
+  version?: string;
 }
 
 export interface DatabaseCatalog {
@@ -34,13 +41,42 @@ export interface SchemaMetadata {
   name: string;
 }
 
-export interface TableMetadata {
+export type SchemaObjectKind = "table" | "view" | "procedure" | "function" | "package" | "trigger" | "sequence";
+
+export interface BaseSchemaObjectMetadata {
   id: string;
   schemaId: string;
   name: string;
-  kind: "table" | "view";
+  kind: SchemaObjectKind;
   searchText: string;
+  comment?: string;
+  objectStatus?: "valid" | "invalid";
 }
+
+export interface RelationalSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "table" | "view";
+  rowCount?: number;
+}
+
+export interface RoutineSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "procedure" | "function" | "package";
+}
+
+export interface SequenceSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "sequence";
+}
+
+export interface TriggerSchemaObjectMetadata extends BaseSchemaObjectMetadata {
+  kind: "trigger";
+}
+
+export type SchemaObjectMetadata =
+  | RelationalSchemaObjectMetadata
+  | RoutineSchemaObjectMetadata
+  | SequenceSchemaObjectMetadata
+  | TriggerSchemaObjectMetadata;
+
+export type TableMetadata = SchemaObjectMetadata;
 
 export interface ColumnMetadata {
   id: string;
@@ -48,8 +84,10 @@ export interface ColumnMetadata {
   name: string;
   ordinal: number;
   dataType: string;
+  defaultValue?: string;
   nullable: boolean;
   searchText: string;
+  comment?: string;
 }
 
 export interface PrimaryKeyMetadata {
@@ -83,7 +121,7 @@ export interface SearchQuery {
 
 export interface SearchResult {
   entityId: string;
-  entityType: "table" | "column";
+  entityType: SchemaObjectKind | "column";
   label: string;
   score: number;
   reason: string;

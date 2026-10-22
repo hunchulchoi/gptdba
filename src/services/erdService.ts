@@ -7,4 +7,8 @@ export class ErdService {
   async aroundTable(tableId: string, depth = 1): Promise<ErdGraph> {
     return this.store.getTableNeighborhood(tableId, depth);
   }
+
+  async schema(schemaId: string): Promise<ErdGraph> {
+    return this.store.getSchemaGraph(schemaId);
+  }
 }

@@ -1,0 +1,266 @@
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+button {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  min-height: 28px;
+  padding: 0 10px;
+  font: inherit;
+}
+
+button.active {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.erd-page {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+}
+
+.erd-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  padding-bottom: 12px;
+}
+
+.erd-toolbar h1 {
+  margin: 0 0 5px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.erd-meta,
+.erd-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.erd-meta {
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+
+.erd-flow {
+  min-height: 0;
+  border: 1px solid var(--vscode-panel-border);
+  background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-sideBar-background) 22%);
+}
+
+.erd-table-node {
+  width: 372px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBar-background);
+  color: var(--vscode-editor-foreground);
+  font-size: 12px;
+}
+
+.erd-table-node.center {
+  border-color: var(--vscode-focusBorder);
+  box-shadow: 0 0 0 1px var(--vscode-focusBorder);
+}
+
+.erd-table-node.muted {
+  opacity: 0.58;
+}
+
+.erd-table-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground), var(--vscode-sideBar-background) 42%);
+  cursor: grab;
+}
+
+.erd-table-icon {
+  color: var(--vscode-descriptionForeground);
+  font-size: 17px;
+}
+
+.erd-table-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.erd-table-name,
+.erd-table-title-comment {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erd-table-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.erd-table-title-comment {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  opacity: 0.82;
+}
+
+.erd-table-muted {
+  color: var(--vscode-errorForeground);
+  font-size: 15px;
+}
+
+.erd-table-tags,
+.erd-column-list,
+.erd-key-columns {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+.erd-table-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.erd-table-tags span {
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 999px;
+  padding: 1px 6px;
+  color: var(--vscode-editor-foreground);
+  font-size: 11px;
+}
+
+.erd-column-row {
+  padding: 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border), transparent 52%);
+}
+
+.erd-column-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.erd-column-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.erd-column-type {
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.erd-column-comment {
+  display: block;
+  margin-top: 3px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.erd-column-security-icons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.erd-key-role {
+  color: var(--vscode-charts-yellow);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.erd-security-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+.erd-pii-icon {
+  color: var(--vscode-charts-yellow);
+}
+
+.erd-pii-icon::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 5px 0 -1px currentColor;
+}
+
+.erd-encrypted-icon {
+  color: var(--vscode-charts-blue);
+}
+
+.erd-encrypted-icon::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 7px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+
+.erd-column-collapse-toggle {
+  width: 100%;
+  margin: 6px 0 8px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+}
+
+.erd-key-columns h3 {
+  margin: 12px 0 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
+.react-flow__edge.semantic-edge path {
+  stroke: var(--vscode-charts-purple);
+  stroke-dasharray: 6 5;
+}

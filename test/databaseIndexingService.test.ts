@@ -8,6 +8,7 @@ import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profi
 import { MetadataStore, IngestionRun } from "../src/store/metadataStore";
 import { JsonMetadataStore } from "../src/store/jsonMetadataStore";
 import { DbAdapter } from "../src/adapters/dbAdapter";
+import { SemanticOverlay, TableMetadataInput } from "../src/domain/semanticOverlay";
 
 class MemoryKeyValueStore implements KeyValueStore {
   private readonly values = new Map<string, unknown>();
@@ -65,6 +66,10 @@ class RecordingMetadataStore implements MetadataStore {
     return this.latestRun;
   }
 
+  async getServerMetadata(): Promise<undefined> {
+    throw new Error("not used");
+  }
+
   async searchEntities(): Promise<never[]> {
     throw new Error("not used");
   }
@@ -81,12 +86,38 @@ class RecordingMetadataStore implements MetadataStore {
     throw new Error("not used");
   }
 
+  async getKeyColumnsForTables(): Promise<Record<string, { primaryKeyColumnIds: never[]; foreignKeyColumnIds: never[] }>> {
+    throw new Error("not used");
+  }
+
   async getTableNeighborhood(): Promise<never> {
     throw new Error("not used");
   }
 
   async getImpactCandidates(): Promise<never[]> {
     throw new Error("not used");
+  }
+}
+
+class RecordingOverlayStore {
+  tableMetadata: Array<{ profileId: string; tableId: string; input: TableMetadataInput }> = [];
+
+  constructor(private readonly overlay?: SemanticOverlay) {}
+
+  async getOverlay(profileId: string): Promise<SemanticOverlay> {
+    return this.overlay ?? {
+      profileId,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    };
+  }
+
+  async saveTableMetadata(profileId: string, tableId: string, input: TableMetadataInput): Promise<void> {
+    this.tableMetadata.push({ profileId, tableId, input });
   }
 }
 
@@ -106,16 +137,25 @@ describe("DatabaseIndexingService", () => {
         username: "app",
         password: "secret",
       });
+      const timestamps = [
+        new Date("2026-06-20T00:00:00.000Z").getTime(),
+        new Date("2026-06-20T00:00:10.000Z").getTime(),
+      ];
       const service = new DatabaseIndexingService(
         profiles,
         { get: (adapterId) => (adapterId === "postgres" ? new FakeAdapter(sampleMetadata) : undefined) },
         metadataStore,
+        undefined,
+        { now: () => timestamps.shift() ?? new Date("2026-06-20T00:00:10.000Z").getTime() },
       );
 
       const result = await service.indexActiveDatabase();
 
       expect(result.ok).toBe(true);
-      expect(result.message).toContain("Indexed");
+      expect(result.message).toContain(
+        "Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 trigger, 1 sequence and 1 column from Primary in 10s.",
+      );
+      expect(result.durationMs).toBe(10000);
       expect(await metadataStore.getTable("table:orders")).toMatchObject({ name: "orders" });
       expect((await profiles.getActiveProfile())?.lastIndexedAt).toBeDefined();
       expect(active.active).toBe(true);
@@ -232,6 +272,201 @@ describe("DatabaseIndexingService", () => {
       await rm(storeDir, { recursive: true, force: true });
     }
   });
+
+  it("normalizes collected table usage while skipping views", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const overlayStore = new RecordingOverlayStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [
+                  { ...sampleMetadata.tables[0], rowCount: 0 },
+                  {
+                    id: "table:customers",
+                    schemaId: "schema:public",
+                    name: "customers",
+                    kind: "table",
+                    searchText: "public customers",
+                    rowCount: 12,
+                  },
+                  {
+                    id: "table:order_summary",
+                    schemaId: "schema:public",
+                    name: "order_summary",
+                    kind: "view",
+                    searchText: "public order_summary",
+                    rowCount: 0,
+                  },
+                ],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:orders",
+        input: {
+          usageStatus: "inactive",
+          note: "row없음",
+        },
+      },
+      {
+        profileId: active.id,
+        tableId: "table:customers",
+        input: {
+          usageStatus: "active",
+        },
+      },
+    ]);
+  });
+
+  it("preserves existing notes while normalizing collected table usage", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const overlayStore = new RecordingOverlayStore({
+      profileId: active.id,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [
+        {
+          tableId: "table:orders",
+          usageStatus: "active",
+          comment: "사용자 코멘트",
+          note: "사용자 노트",
+          tags: ["회원"],
+          updatedAt: "2026-06-19T00:00:00.000Z",
+        },
+      ],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [{ ...sampleMetadata.tables[0], rowCount: 0 }],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:orders",
+        input: {
+          usageStatus: "inactive",
+          note: "사용자 노트",
+        },
+      },
+    ]);
+  });
+
+  it("keeps existing inactive usage for non-empty tables", async () => {
+    const metadataStore = new RecordingMetadataStore();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const active = await profiles.addProfile({
+      name: "Primary",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "app",
+      username: "app",
+      password: "secret",
+    });
+    const overlayStore = new RecordingOverlayStore({
+      profileId: active.id,
+      tableNotes: [],
+      columnNotes: [],
+      semanticRelations: [],
+      tableMetadata: [
+        {
+          tableId: "table:customers",
+          usageStatus: "inactive",
+          note: "현재 미사용",
+          updatedAt: "2026-06-19T00:00:00.000Z",
+        },
+      ],
+      columnMetadata: [],
+      virtualForeignKeys: [],
+    });
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: (adapterId) =>
+          adapterId === "postgres"
+            ? new FakeAdapter({
+                ...sampleMetadata,
+                tables: [
+                  {
+                    id: "table:customers",
+                    schemaId: "schema:public",
+                    name: "customers",
+                    kind: "table",
+                    searchText: "public customers",
+                    rowCount: 12,
+                  },
+                ],
+              })
+            : undefined,
+      },
+      metadataStore,
+      overlayStore,
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(overlayStore.tableMetadata).toEqual([
+      {
+        profileId: active.id,
+        tableId: "table:customers",
+        input: {
+          usageStatus: "inactive",
+          note: "현재 미사용",
+        },
+      },
+    ]);
+  });
 });
 
 const sampleMetadata: DatabaseMetadata = {
@@ -244,6 +479,49 @@ const sampleMetadata: DatabaseMetadata = {
       name: "orders",
       kind: "table",
       searchText: "public orders",
+      rowCount: 1,
+    },
+    {
+      id: "table:order_summary",
+      schemaId: "schema:public",
+      name: "order_summary",
+      kind: "view",
+      searchText: "public order summary",
+    },
+    {
+      id: "procedure:public.refresh_orders",
+      schemaId: "schema:public",
+      name: "refresh_orders",
+      kind: "procedure",
+      searchText: "public refresh orders",
+    },
+    {
+      id: "function:public.order_total",
+      schemaId: "schema:public",
+      name: "order_total",
+      kind: "function",
+      searchText: "public order total",
+    },
+    {
+      id: "package:public.order_pkg",
+      schemaId: "schema:public",
+      name: "order_pkg",
+      kind: "package",
+      searchText: "public order package",
+    },
+    {
+      id: "trigger:public.orders_audit_trg",
+      schemaId: "schema:public",
+      name: "orders_audit_trg",
+      kind: "trigger",
+      searchText: "public orders audit trigger",
+    },
+    {
+      id: "sequence:public.order_seq",
+      schemaId: "schema:public",
+      name: "order_seq",
+      kind: "sequence",
+      searchText: "public order sequence",
     },
   ],
   columns: [
