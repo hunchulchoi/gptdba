@@ -9,3 +9,5 @@ export * from "./contracts/diagramRepositoryContract";
 export * from "./contracts/searchBackendContract";
 export * from "./inMemoryAccessControl";
 export * from "./contracts/accessControlContract";
+export * from "./inMemoryCollectionJobStore";
+export * from "./contracts/collectionJobStoreContract";

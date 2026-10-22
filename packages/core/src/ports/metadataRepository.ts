@@ -43,6 +43,14 @@ export interface VersionedPage<T> extends Versioned<T[]> {
   nextCursor?: string;
 }
 
+export interface SaveCollectionOptions {
+  /**
+   * Publish into a run the CollectionJobStore already reserved (pending/running) instead of creating a new one:
+   * the returned run keeps this id. The reservation must belong to the same connection (NotFoundError otherwise).
+   */
+  collectionId?: string;
+}
+
 export interface ReadOptions {
   /** Defaults to the latest completed collection. */
   collectionId?: string;
@@ -103,5 +111,5 @@ export interface MetadataRepository {
    * Objects are listed in object id order (code point order). A cursor is bound to the collection it was issued for:
    * alone it continues that collection, with a different `collectionId` it is an InvalidArgumentError.
    */
-  saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun>;
+  saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata, options?: SaveCollectionOptions): Promise<CollectionRun>;
 }

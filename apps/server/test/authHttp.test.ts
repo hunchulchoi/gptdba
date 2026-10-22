@@ -316,7 +316,7 @@ describe.each(kinds)("auth + connection permissions over HTTP (%s)", (kind) => {
       expect(routes.length).toBeGreaterThanOrEqual(6);
       expect(routes.map((r) => `${r.method} ${r.url}`)).toEqual(expect.arrayContaining(["GET /connections/:cid", "PATCH /connections/:cid", "DELETE /connections/:cid", "GET /connections/:cid/permissions", "PUT /connections/:cid/permissions", "GET /connections/:cid/objects/:oid/preview"]));
       for (const route of routes) {
-        const path = (id: string) => route.url.replace(":cid", id).replace(":oid", "obj1");
+        const path = (id: string) => route.url.replace(":cid", id).replace(":oid", "obj1").replace(":colId", "00000000-0000-4000-8000-0000000000aa");
         const payload = route.method === "GET" || route.method === "DELETE" ? undefined : { grants: "garbage", host: 5 };
         const real = await request(s, route.method as "GET", path(cid), { cookie: stranger.cookie, body: payload });
         const none = await request(s, route.method as "GET", path(GHOST), { cookie: stranger.cookie, body: payload });
@@ -357,10 +357,11 @@ describe.each(kinds)("auth + connection permissions over HTTP (%s)", (kind) => {
       expect((await request(s, "GET", url, { cookie: readOnly.cookie })).status).toBe(403);
       expect((await request(s, "GET", url, { cookie: adminNoPreview.cookie })).status).toBe(403);
       expect((await request(s, "GET", url, { cookie: stranger.cookie })).status).toBe(404);
+      // Allowed through the guard: the object is simply unknown (no collection yet), so the answer is 404, not 403.
       const allowed = await request(s, "GET", url, { cookie: withPreview.cookie });
-      expect(allowed.status).toBe(501);
-      expect(allowed.body.code).toBe("NOT_IMPLEMENTED");
-      expect((await request(s, "GET", url, { cookie: rootCookie })).status).toBe(501);
+      expect(allowed.status).toBe(404);
+      expect(allowed.body.code).toBe("NOT_FOUND");
+      expect((await request(s, "GET", url, { cookie: rootCookie })).status).toBe(404);
       expect((await request(s, "GET", `/connections/${cid}`, { cookie: readOnly.cookie })).status).toBe(200);
     });
 

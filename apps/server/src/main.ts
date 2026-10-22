@@ -1,7 +1,14 @@
 import { Pool } from "pg";
+import { createDefaultAdapterRegistry } from "@gptdba/adapters";
 import { EnvelopeSecretVault, PasswordAuthProvider, SessionService, keyRingFromEnv } from "@gptdba/core";
 import { loadAuthConfig } from "./http/authConfig";
 import { loggerOptions } from "./http/logging";
+import { CollectionRunner } from "./jobs/collectionRunner";
+import { Collector } from "./jobs/collector";
+import { PostgresCollectorLock } from "./store/postgres/postgresCollectorLock";
+import { PostgresCollectionJobStore } from "./store/postgres/postgresCollectionJobStore";
+import { PostgresMetadataRepository } from "./store/postgres/postgresMetadataRepository";
+import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepository";
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "./store/postgres/postgresPermissionService";
@@ -12,6 +19,19 @@ import { buildServer } from "./server";
 import { installShutdown } from "./shutdown";
 import { DEFAULT_APP_SCHEMA, createApplicationPool, runMigrations } from "./store/postgres/migrate";
 import { createPostgresSchemaVersionCheck } from "./store/postgres/schemaVersionCheck";
+
+/** A positive integer from the environment, or the default. A malformed value stops the start instead of being ignored. */
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+}
 
 async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? 8787);
@@ -39,28 +59,90 @@ async function main(): Promise<void> {
   const pool = await createApplicationPool(databaseUrl, { schema });
   const storeOptions = { schema };
   const users = new PostgresUserRepository(pool, storeOptions);
+  const permissions = new PostgresPermissionService(pool, storeOptions);
+  const connections = new PostgresConnectionRepository(pool, vault, storeOptions);
+  const metadata = new PostgresMetadataRepository(pool, storeOptions);
+  const jobs = new PostgresCollectionJobStore(pool, storeOptions);
+  const adapters = createDefaultAdapterRegistry();
+  const logger = loggerOptions({ level: process.env.LOG_LEVEL ?? "info" });
+  const runner = new CollectionRunner({
+    jobs,
+    metadata,
+    adapters,
+    connections,
+    // Re-checked right before a queued run executes: the requester may have been disabled or demoted meanwhile.
+    authorize: async (userId, connectionId) => {
+      const user = await users.getById(userId);
+      if (!user || user.disabledAt) {
+        return false;
+      }
+      return permissions.assert(userId, connectionId, "collect").then(
+        () => true,
+        () => false,
+      );
+    },
+    retention: (connectionId) => metadata.pruneCollections(connectionId),
+    listConnectionIds: async () => (await connections.list()).map((record) => record.id),
+    // `app` exists by the time any job logs (jobs only start after listen).
+    log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
+    options: {
+      maxConcurrent: positiveInt("GPTDBA_COLLECT_CONCURRENCY", 2),
+      timeoutMs: positiveInt("GPTDBA_COLLECT_TIMEOUT_MS", 10 * 60 * 1000),
+      shutdownWaitMs: positiveInt("GPTDBA_SHUTDOWN_WAIT_MS", 8000),
+      releaseGraceMs: positiveInt("GPTDBA_COLLECT_RELEASE_GRACE_MS", 60_000),
+      maxQueued: positiveInt("GPTDBA_COLLECT_MAX_QUEUED", 50),
+      maxQueuedPerUser: positiveInt("GPTDBA_COLLECT_MAX_QUEUED_PER_USER", 5),
+      maxObjects: positiveInt("GPTDBA_COLLECT_MAX_OBJECTS", 200_000),
+      maxColumns: positiveInt("GPTDBA_COLLECT_MAX_COLUMNS", 2_000_000),
+      maxBytes: positiveInt("GPTDBA_COLLECT_MAX_BYTES", 256 * 1024 * 1024),
+      retentionIntervalMs: positiveInt("GPTDBA_RETENTION_INTERVAL_MS", 60 * 60 * 1000),
+      // Only the instance holding the collector lease runs collections (see Collector).
+      requireActivation: true,
+    },
+  });
+  const collector = new Collector({
+    lock: new PostgresCollectorLock(pool, { schema }),
+    runner,
+    retryMs: positiveInt("GPTDBA_COLLECTOR_RETRY_MS", 15_000),
+    log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
+  });
   const app = buildServer({
     healthCheck: createPostgresHealthProbe(databaseUrl),
     schemaVersionCheck: createPostgresSchemaVersionCheck(pool, { schema }),
-    logger: loggerOptions({ level: process.env.LOG_LEVEL ?? "info" }),
+    logger,
     trustProxy: authConfig.trustProxy,
+    collectorStatus: () => collector.status,
+    collections: {
+      runner,
+      jobs,
+      metadata,
+      overlays: new PostgresOverlayRepository(pool, storeOptions),
+      adapters,
+      testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),
+      sourceTimeoutMs: positiveInt("GPTDBA_SOURCE_TIMEOUT_MS", 30_000),
+      maxConcurrentSourceCalls: positiveInt("GPTDBA_SOURCE_CONCURRENCY", 8),
+    },
     auth: {
       authProvider: new PasswordAuthProvider({ users }),
       sessions: new SessionService({ store: new PostgresSessionStore(pool, storeOptions), users, idleTimeoutMs: authConfig.idleTimeoutMs, absoluteTimeoutMs: authConfig.absoluteTimeoutMs }),
       users,
-      permissions: new PostgresPermissionService(pool, storeOptions),
-      connections: new PostgresConnectionRepository(pool, vault, storeOptions),
+      permissions,
+      connections,
       grants: new PostgresGrantRepository(pool, storeOptions),
       allowedOrigins: authConfig.allowedOrigins,
       cookieSecure: authConfig.cookieSecure,
     },
   });
   app.addHook("onClose", async () => {
+    await collector.stop(); // abort running collections and give the lease back before the pool goes away
     await pool.end();
   });
-  installShutdown(app);
+  installShutdown(app, { deadlineMs: positiveInt("GPTDBA_SHUTDOWN_WAIT_MS", 8000) + 4000 });
   await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
   app.log.info(`gptdba server listening on :${port}`);
+  // Takes the collector lease (and abandons a dead holder's leftovers) or stays standby and keeps retrying.
+  await collector.start();
+  app.log.info({ collector: collector.status }, "collector status");
 }
 
 main().catch((error: unknown) => {

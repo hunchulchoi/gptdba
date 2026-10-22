@@ -16,6 +16,10 @@ export type GptdbaErrorCode =
   | "FORBIDDEN"
   | "UNAUTHENTICATED"
   | "CONFLICT"
+  | "COLLECTION_IN_PROGRESS"
+  | "SHUTTING_DOWN"
+  | "QUEUE_FULL"
+  | "COLLECTOR_UNAVAILABLE"
   | "SECRET_VAULT_ERROR";
 
 export abstract class GptdbaError extends Error {
@@ -304,6 +308,38 @@ export class ConflictError extends GptdbaError {
   readonly code = "CONFLICT" as const;
   constructor(message: string) {
     super(message);
+  }
+}
+
+/** A collection is already pending/running for the connection (one active run per connection). */
+export class CollectionInProgressError extends GptdbaError {
+  readonly code = "COLLECTION_IN_PROGRESS" as const;
+  constructor(readonly collectionId?: string) {
+    super("A collection is already running for this connection");
+  }
+}
+
+/** Too many collections are waiting (globally, or for this requester). Retry later. */
+export class QueueFullError extends GptdbaError {
+  readonly code = "QUEUE_FULL" as const;
+  constructor(readonly scope: "global" | "user") {
+    super("Too many collections are queued; try again later");
+  }
+}
+
+/** This server instance is not the collection runner (another instance holds the collector lease). */
+export class CollectorUnavailableError extends GptdbaError {
+  readonly code = "COLLECTOR_UNAVAILABLE" as const;
+  constructor() {
+    super("This server instance is not running collections right now");
+  }
+}
+
+/** The server is stopping and accepts no new work. */
+export class ShuttingDownError extends GptdbaError {
+  readonly code = "SHUTTING_DOWN" as const;
+  constructor() {
+    super("The server is shutting down");
   }
 }
 

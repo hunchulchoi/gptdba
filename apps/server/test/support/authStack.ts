@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import type { Pool } from "pg";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
@@ -16,7 +17,13 @@ import {
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
-import { createInMemoryAccessControl } from "@gptdba/core/testing";
+import { AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository } from "@gptdba/core";
+import { InMemoryCollectionJobStore, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
+import { FakeAdapter } from "./fakeAdapter";
+import { PostgresCollectionJobStore } from "../../src/store/postgres/postgresCollectionJobStore";
+import { PostgresMetadataRepository } from "../../src/store/postgres/postgresMetadataRepository";
+import { PostgresOverlayRepository } from "../../src/store/postgres/postgresOverlayRepository";
 import { buildServer } from "../../src/server";
 import { loggerOptions } from "../../src/http/logging";
 import { PostgresConnectionRepository } from "../../src/store/postgres/postgresConnectionRepository";
@@ -41,6 +48,14 @@ export interface Stack {
   vault: SecretVault;
   sessionService: SessionService;
   logs: string[];
+  fake: FakeAdapter;
+  runner: CollectionRunner;
+  /** PostgreSQL stacks only: the pool and the throwaway schema, to build a second server on the same store. */
+  pool?: Pool;
+  schema?: string;
+  metadata: MetadataRepository;
+  jobs: CollectionJobStore;
+  overlays: OverlayRepository;
   /** How many password verifications reached the AuthProvider (i.e. would have run scrypt). */
   authCalls: { count: number; inFlight: number; peak: number };
   clock: { now: number };
@@ -54,6 +69,12 @@ export interface StackOptions {
   /** Leave the app un-started so routes can still be added (tests of registration-time checks). */
   skipReady?: boolean;
   maxConcurrentHashes?: number;
+  runner?: CollectionRunnerOptions;
+  testTimeoutMs?: number;
+  sourceTimeoutMs?: number;
+  /** Replaces the fake adapter registry (end-to-end tests with the real adapters). */
+  adapters?: AdapterRegistry;
+  collectorStatus?: () => "active" | "standby";
 }
 
 export async function makeStack(kind: "memory" | "postgres", options: StackOptions = {}): Promise<Stack> {
@@ -68,13 +89,18 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   });
 
   let parts: Pick<Stack, "users" | "sessions" | "connections" | "grants" | "permissions">;
+  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
+  let pg: { pool: Pool; schema: string } | undefined;
   if (kind === "memory") {
     const mem = createInMemoryAccessControl(vault);
     parts = mem;
+    const metadata = new InMemoryMetadataRepository();
+    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository() };
   } else {
     const t = await migratedSchema();
     const schema = { schema: t.schema };
+    pg = { pool: t.pool, schema: t.schema };
     const users = new PostgresUserRepository(t.pool, schema);
     parts = {
       users,
@@ -83,14 +109,42 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       grants: new PostgresGrantRepository(t.pool, schema),
       permissions: new PostgresPermissionService(t.pool, schema),
     };
+    const metadata = new PostgresMetadataRepository(t.pool, schema);
+    store = {
+      metadata,
+      jobs: new PostgresCollectionJobStore(t.pool, schema),
+      overlays: new PostgresOverlayRepository(t.pool, schema),
+      retention: (id: string) => metadata.pruneCollections(id),
+    };
     cleanup = () => t.drop();
   }
+  const fake = new FakeAdapter();
+  const registry = options.adapters ?? new AdapterRegistry().register(fake);
+  const runner = new CollectionRunner({
+    jobs: store.jobs,
+    metadata: store.metadata,
+    adapters: registry,
+    connections: parts.connections,
+    retention: store.retention,
+    // Tests use adapters that never settle; the real default (60s) would hold their slots for the whole run.
+    options: { releaseGraceMs: 50, ...options.runner },
+  });
   const authCalls = { count: 0, inFlight: 0, peak: 0 };
   const realProvider = new PasswordAuthProvider({ users: parts.users, params: FAST_SCRYPT });
   const sessionService = new SessionService({ store: parts.sessions, users: parts.users, now: () => clock.now, idleTimeoutMs: options.idleTimeoutMs });
   const app = buildServer({
     healthCheck: { async check() { return { connected: true, extensions: {} }; } },
     logger: loggerOptions({ level: "info", stream }),
+    collectorStatus: options.collectorStatus,
+    collections: {
+      runner,
+      jobs: store.jobs,
+      metadata: store.metadata,
+      overlays: store.overlays,
+      adapters: registry,
+      testTimeoutMs: options.testTimeoutMs,
+      sourceTimeoutMs: options.sourceTimeoutMs,
+    },
     auth: {
       authProvider: { async authenticate(login, password) {
           authCalls.count += 1;
@@ -123,6 +177,12 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     vault,
     sessionService,
     logs,
+    fake,
+    runner,
+    ...(pg ?? {}),
+    metadata: store.metadata,
+    jobs: store.jobs,
+    overlays: store.overlays,
     authCalls,
     clock,
     async cleanup() {
