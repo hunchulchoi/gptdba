@@ -29,6 +29,7 @@ import {
   normalizeDatabaseMetadata,
 } from "@gptdba/core";
 import { DEFAULT_APP_SCHEMA, assertSchemaName, quoteIdent } from "./migrate";
+import { applyCollectedUsageOverlays } from "./overlayStore";
 import { PruneOptions, PruneResult, pruneConnectionCollections } from "./retention";
 
 export type { PruneOptions, PruneResult } from "./retention";
@@ -112,6 +113,10 @@ export class PostgresMetadataRepository implements MetadataRepository {
       await client.query("begin");
       await client.query(`set local statement_timeout = '${Math.trunc(this.options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS)}ms'`);
       await this.loadRows(client, connectionId, collectionId, load);
+      if (run.source !== "import") {
+        // GPTWEB-3: auto usage overlays + history in THIS transaction, so a failed publish leaves overlays untouched.
+        await applyCollectedUsageOverlays(client, this.t, connectionId, data.objects);
+      }
       await this.options.hooks?.beforePublish?.(client);
       const published = await client.query(
         `update ${this.t("collections")}
@@ -145,10 +150,10 @@ export class PostgresMetadataRepository implements MetadataRepository {
     try {
       const inserted = await client.query(
         `insert into ${this.t("collections")}
-           (connection_id, status, adapter_id, server_version, catalog_key, catalog_name, started_at, source_run_id)
-         select c.id, 'running', coalesce($2, c.adapter_id), $3, $4, $5, $6::timestamptz, $7 from ${this.t("connections")} c where c.id = $1
+           (connection_id, status, adapter_id, server_version, catalog_key, catalog_name, started_at, source_run_id, source, adapter_version)
+         select c.id, 'running', coalesce($2, c.adapter_id), $3, $4, $5, $6::timestamptz, $7, $8, $9 from ${this.t("connections")} c where c.id = $1
          returning id`,
-        [connectionId, data.server?.adapterId ?? null, data.server?.version ?? null, data.catalog.id, data.catalog.name, startedAt, run.id],
+        [connectionId, data.server?.adapterId ?? null, data.server?.version ?? null, data.catalog.id, data.catalog.name, startedAt, run.id, run.source === "import" ? "import" : "adapter", run.source === "import" ? "legacy" : null],
       );
       if (inserted.rowCount === 0) {
         throw new NotFoundError("Connection", connectionId);
@@ -221,7 +226,7 @@ export class PostgresMetadataRepository implements MetadataRepository {
   }
 }
 
-const COLLECTION_COLUMNS = "id, source_run_id, started_at, finished_at, warnings";
+const COLLECTION_COLUMNS = "id, source_run_id, source, started_at, finished_at, warnings";
 
 function parseTimestamp(value: string, field: string): Date {
   const date = new Date(value);
@@ -231,10 +236,11 @@ function parseTimestamp(value: string, field: string): Date {
   return date;
 }
 
-function toRun(row: { id: string; source_run_id: string | null; started_at: Date | null; finished_at: Date | null; warnings: string[] }): CollectionRun {
+function toRun(row: { id: string; source_run_id: string | null; source: string; started_at: Date | null; finished_at: Date | null; warnings: string[] }): CollectionRun {
   return {
     id: row.id,
     ...(row.source_run_id === null ? {} : { sourceRunId: row.source_run_id }),
+    ...(row.source === "import" ? { source: "import" as const } : {}),
     startedAt: (row.started_at ?? row.finished_at ?? new Date(0)).toISOString(),
     ...(row.finished_at === null ? {} : { completedAt: row.finished_at.toISOString() }),
     ...(row.warnings.length > 0 ? { warnings: row.warnings } : {}),

@@ -24,6 +24,11 @@ export interface CollectionRun {
   startedAt: string;
   completedAt?: string;
   warnings?: string[];
+  /**
+   * `import` marks a collection rebuilt from legacy JSON: the backend records it as such and does NOT
+   * derive auto usage overlays from it (the importer brings the legacy overlays itself). Default `adapter`. Readers report it back only when it is `import`.
+   */
+  source?: "adapter" | "import";
 }
 
 /** Every read result says which connection and which collection version it was answered from. */

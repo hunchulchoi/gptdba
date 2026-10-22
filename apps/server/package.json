@@ -12,7 +12,9 @@
     "pretest": "npm run build -w @gptdba/adapters",
     "test": "vitest run",
     "premigrate": "npm run build",
-    "migrate": "node --env-file-if-exists=../../.env dist/store/postgres/migrateCli.js"
+    "migrate": "node --env-file-if-exists=../../.env dist/store/postgres/migrateCli.js",
+    "import:legacy": "node --env-file-if-exists=../../.env dist/import/importCli.js",
+    "preimport:legacy": "npm run build"
   },
   "dependencies": {
     "@gptdba/adapters": "0.0.1",
