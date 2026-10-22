@@ -21,9 +21,10 @@ import { DbAdapter, TableDataPreview } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
 import { ConnectionProfile, ConnectionTestResult, ErdGraph, TableMetadata } from "./domain/types";
-import { JsonMetadataStore } from "./store/jsonMetadataStore";
+import { resolveCommandProfileId } from "./core/profileScope";
+import { JsonProfileMetadataStores } from "./store/jsonProfileMetadataStores";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
-import { MetadataStore } from "./store/metadataStore";
+import { IngestionRun, MetadataStore, ProfileMetadataStores } from "./store/metadataStore";
 import {
   DatabaseProfileManager,
   DatabaseProfileSummary,
@@ -87,21 +88,35 @@ export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
   const localizer = createLocalizerFromLookup((key) => vscodeApi.l10n.t(key));
   const metadataDirectory = resolveMetadataStorageDirectory(vscodeApi, context);
-  const store = new JsonMetadataStore(metadataDirectory);
+  const stores = new JsonProfileMetadataStores(metadataDirectory);
+  const erdServices = new Map<string, ErdService>();
+  const erdServiceFor = (profileId: string): ErdService => {
+    let service = erdServices.get(profileId);
+    if (!service) {
+      service = new ErdService(stores.forProfile(profileId));
+      erdServices.set(profileId, service);
+    }
+
+    return service;
+  };
+  const resolveActiveProfileStore = async (): Promise<MetadataStore> => stores.forProfile(await requireActiveProfileId(profiles));
+  const resolveActiveProfile = async (): Promise<{ profileId: string; store: MetadataStore; erdService: ErdService }> => {
+    const profileId = await requireActiveProfileId(profiles);
+    return { profileId, store: stores.forProfile(profileId), erdService: erdServiceFor(profileId) };
+  };
   const overlayStore = new JsonSemanticOverlayStore(metadataDirectory);
   const profiles = new DatabaseProfileManager(context.globalState, context.secrets);
-  const handlers = createCommandHandlers(store, new MockAiProvider(), localizer);
-  const erdService = new ErdService(store);
+  const handlers = createCommandHandlers(resolveActiveProfileStore, new MockAiProvider(), localizer);
   const adapterRegistry = new AdapterRegistry([new PostgresAdapter(), new OracleAdapter()]);
   const indexingService = new DatabaseIndexingService(
     profiles,
     adapterRegistry,
-    store,
+    stores,
     overlayStore,
   );
   const profilesTreeProvider = new DatabaseProfilesTreeDataProvider(
     profiles,
-    store,
+    stores,
     {},
     (iconId, color) => {
       const iconFile = TREE_ICON_FILES[iconId];
@@ -123,7 +138,7 @@ export function activate(context: vscode.ExtensionContext): void {
     notifications: createVsCodeNotifications(vscodeApi),
     context: createVsCodeCommandContext(vscodeApi),
     tree: profilesTreeProvider,
-    refreshStatus: () => refreshDatabaseStatus(statusBar, profiles, store, localizer),
+    refreshStatus: () => refreshDatabaseStatus(statusBar, profiles, stores, localizer),
     state: context.globalState,
     overlayStore,
     formatError: messageFromError,
@@ -146,7 +161,7 @@ export function activate(context: vscode.ExtensionContext): void {
           }
         }
         profilesTreeProvider.refresh();
-        await refreshDatabaseStatus(statusBar, profiles, store, localizer);
+        await refreshDatabaseStatus(statusBar, profiles, stores, localizer);
         await vscodeApi.window.showInformationMessage(
           `${added.name} saved as a global database profile${added.active ? " and set as active" : ""}.`,
         );
@@ -161,7 +176,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       profilesTreeProvider.refresh();
-      await refreshDatabaseStatus(statusBar, profiles, store, localizer);
+      await refreshDatabaseStatus(statusBar, profiles, stores, localizer);
       await vscodeApi.window.showInformationMessage(`Active database set to ${activated.name}.`);
     }),
     vscodeApi.commands.registerCommand("gptdba.setActiveDatabase", async () => {
@@ -176,7 +191,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       profilesTreeProvider.refresh();
-      await refreshDatabaseStatus(statusBar, profiles, store, localizer);
+      await refreshDatabaseStatus(statusBar, profiles, stores, localizer);
       await vscodeApi.window.showInformationMessage(`Active database set to ${activated.name}.`);
     }),
     vscodeApi.commands.registerCommand("gptdba.listDatabaseProfiles", async () => {
@@ -235,7 +250,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
-      const rules = await promptForIndexExclusions(vscodeApi, store, profile.indexExclusions);
+      const rules = await promptForIndexExclusions(vscodeApi, stores.forProfile(profile.id), profile.indexExclusions);
       if (!rules) {
         return;
       }
@@ -254,7 +269,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
-        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdService, item.profileId, item.tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, stores.forProfile(item.profileId), overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdServiceFor(item.profileId), item.profileId, item.tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -321,14 +336,14 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscodeApi.window.showTextDocument(document);
     }),
     vscodeApi.commands.registerCommand("gptdba.searchTables", async (item?: DatabaseProfilesTreeItem) => {
-      const activeProfile = await profiles.getActiveProfile();
-      if (!activeProfile) {
+      const searchProfileId = resolveCommandProfileId(item, (await profiles.getActiveProfile())?.id);
+      if (!searchProfileId) {
         await vscodeApi.window.showInformationMessage("No active database profile.");
         return;
       }
 
       try {
-        const tableId = await showTableSearchQuickPick(vscodeApi, store, overlayStore, activeProfile.id, {
+        const tableId = await showTableSearchQuickPick(vscodeApi, stores.forProfile(searchProfileId), overlayStore, searchProfileId, {
           hideUnusedTables: profilesTreeProvider.isUnusedTablesFilterActive(),
           schemaId: item?.contextValue === "databaseSchema" ? item.schemaId : undefined,
           onUnusedTablesFilterChange: (hidden) => setUnusedTablesFilter(vscodeApi, profilesTreeProvider, hidden, context.globalState),
@@ -337,7 +352,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openTableDetailsWebview(vscodeApi, context.extensionUri, store, overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdService, activeProfile.id, tableId);
+        await openTableDetailsWebview(vscodeApi, context.extensionUri, stores.forProfile(searchProfileId), overlayStore, profilesTreeProvider, profiles, adapterRegistry, erdServiceFor(searchProfileId), searchProfileId, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -366,7 +381,8 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        await openErdWebviewWithAutoIndex(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, indexingService, tableId);
+        const active = await resolveActiveProfile();
+        await openErdWebviewWithAutoIndex(vscodeApi, context.extensionUri, context.globalState, active.profileId, active.store, overlayStore, active.erdService, indexingService, tableId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -382,8 +398,14 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       try {
+        const nodeProfileId = resolveCommandProfileId(item, (await profiles.getActiveProfile())?.id);
+        if (!nodeProfileId) {
+          await vscodeApi.window.showInformationMessage("No active database profile.");
+          return;
+        }
+
         if (item.contextValue === "databaseTablesTag") {
-          await openTagErdWebview(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, item);
+          await openTagErdWebview(vscodeApi, context.extensionUri, context.globalState, stores.forProfile(nodeProfileId), overlayStore, erdServiceFor(nodeProfileId), { ...item, profileId: nodeProfileId });
           return;
         }
 
@@ -391,7 +413,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        await openSchemaErdWebview(vscodeApi, context.extensionUri, context.globalState, profiles, store, overlayStore, erdService, item.schemaId);
+        await openSchemaErdWebview(vscodeApi, context.extensionUri, context.globalState, nodeProfileId, stores.forProfile(nodeProfileId), overlayStore, erdServiceFor(nodeProfileId), item.schemaId);
       } catch (error) {
         if (isMissingMetadataError(error)) {
           await vscodeApi.window.showInformationMessage(FIRST_RUN_MESSAGE);
@@ -420,7 +442,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  void refreshDatabaseStatus(statusBar, profiles, store, localizer);
+  void refreshDatabaseStatus(statusBar, profiles, stores, localizer);
   void databaseCommands.restoreTreeFilterState();
   void vscodeApi.commands.executeCommand("setContext", "gptdba.tablesByTagViewActive", profilesTreeProvider.isTablesByTagViewActive());
 }
@@ -540,41 +562,61 @@ async function setTableFavorite(
   profilesTreeProvider.refresh();
 }
 
+async function requireActiveProfileId(profiles: DatabaseProfileManager): Promise<string> {
+  const active = await profiles.getActiveProfile();
+  if (!active) {
+    // ENOENT-coded so callers show the "index first" message instead of a raw failure.
+    throw Object.assign(new Error("No active database profile."), { code: "ENOENT" });
+  }
+
+  return active.id;
+}
+
 export function deactivate(): void {
   // No extension resources to release yet.
 }
 
 export function createCommandHandlers(
-  store: MetadataStore,
+  storeSource: MetadataStore | (() => Promise<MetadataStore>),
   aiProvider: AiProvider,
   localizer: Localizer = createLocalizerFromLookup(() => undefined),
 ): CommandHandlers {
-  const searchService = new SearchService(store);
-  const erdService = new ErdService(store);
-  const sqlService = new TextToSqlService(searchService, aiProvider);
-  const impactService = new ImpactAnalysisService(store);
+  const resolveServices = async () => {
+    const store = typeof storeSource === "function" ? await storeSource() : storeSource;
+    const searchService = new SearchService(store);
+    return {
+      searchService,
+      erdService: new ErdService(store),
+      sqlService: new TextToSqlService(searchService, aiProvider),
+      impactService: new ImpactAnalysisService(store),
+    };
+  };
 
   return {
     async searchTablesAndColumns(query: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
+        const { searchService } = await resolveServices();
         const results = await searchService.search(query, 5);
       return createSearchPresentationModel(results, localizer).lines.join("\n");
       });
     },
     async openErdAroundTable(tableId: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
+        const { erdService } = await resolveServices();
         const graph = await erdService.aroundTable(tableId, 1);
         return graph.nodes.map((node) => node.name).join(", ");
       });
     },
     async generateSqlDraft(question: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
+        const { sqlService } = await resolveServices();
         const draft = await sqlService.generateDraft(question);
       return createSqlDraftPresentationModel(draft, localizer).body;
       });
     },
     async analyzeTableImpact(tableId: string): Promise<string> {
       return runWithFirstRunMessage(async () => {
+        const { impactService } = await resolveServices();
         const candidates = await impactService.analyze(tableId, 1);
       return createImpactPresentationModel(candidates, localizer).lines.join("\n");
       });
@@ -743,7 +785,11 @@ async function runWithFirstRunMessage(operation: () => Promise<string>): Promise
 }
 
 function isMissingMetadataError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+  // A snapshot owned by another profile counts as "this profile is not indexed".
+  return (
+    (error instanceof Error && error.name === "MetadataProfileMismatchError") ||
+    (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
+  );
 }
 
 async function promptForDatabaseProfile(
@@ -1378,23 +1424,22 @@ async function openErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
   state: vscode.Memento,
-  profiles: DatabaseProfileManager,
+  profileId: string,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   erdService: ErdService,
   tableId: string,
 ): Promise<void> {
   let depth: 1 | 2 = 1;
-  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.aroundTable(tableId, depth);
-  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${tableId}`);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, profileId, graph, depth, `GPTDBA ERD: ${tableId}`);
 }
 
 async function openErdWebviewWithAutoIndex(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
   state: vscode.Memento,
-  profiles: DatabaseProfileManager,
+  profileId: string,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   erdService: ErdService,
@@ -1402,20 +1447,20 @@ async function openErdWebviewWithAutoIndex(
   tableId: string,
 ): Promise<void> {
   try {
-    await openErdWebview(vscodeApi, extensionUri, state, profiles, store, overlayStore, erdService, tableId);
+    await openErdWebview(vscodeApi, extensionUri, state, profileId, store, overlayStore, erdService, tableId);
   } catch (error) {
     if (!isMissingMetadataError(error)) {
       throw error;
     }
 
-    const result = await indexingService.indexActiveDatabase();
+    const result = await indexingService.indexProfile(profileId);
     if (!result.ok) {
       await vscodeApi.window.showWarningMessage(`Could not auto-index metadata before opening ERD: ${result.message}`);
       return;
     }
 
     await vscodeApi.window.showInformationMessage(result.message);
-    await openErdWebview(vscodeApi, extensionUri, state, profiles, store, overlayStore, erdService, tableId);
+    await openErdWebview(vscodeApi, extensionUri, state, profileId, store, overlayStore, erdService, tableId);
   }
 }
 
@@ -1423,23 +1468,21 @@ async function openSchemaErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
   state: vscode.Memento,
-  profiles: DatabaseProfileManager,
+  profileId: string,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   erdService: ErdService,
   schemaId: string,
 ): Promise<void> {
   const depth: 1 | 2 = 2;
-  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? "default";
   const graph = await erdService.schema(schemaId);
-  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, graph, depth, `GPTDBA ERD: ${schemaId}`, schemaId);
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, profileId, graph, depth, `GPTDBA ERD: ${schemaId}`, schemaId);
 }
 
 async function openTagErdWebview(
   vscodeApi: typeof vscode,
   extensionUri: vscode.Uri,
   state: vscode.Memento,
-  profiles: DatabaseProfileManager,
   store: MetadataStore,
   overlayStore: JsonSemanticOverlayStore,
   erdService: ErdService,
@@ -1453,7 +1496,6 @@ async function openTagErdWebview(
   const category = item.category;
   const tag = item.tag;
   const objectKind = item.objectKind;
-  const overlayProfileId = (await profiles.getActiveProfile())?.id ?? item.profileId;
   const [graph, overlay] = await Promise.all([erdService.schema(item.schemaId), overlayStore.getOverlay(item.profileId)]);
   const metadataByObjectId = new Map((overlay.tableMetadata ?? []).map((metadata) => [metadata.objectId ?? metadata.tableId, metadata]));
   const taggedNodeIds = new Set(
@@ -1467,7 +1509,7 @@ async function openTagErdWebview(
     return;
   }
 
-  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, overlayProfileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`, "tag");
+  await openErdPanel(vscodeApi, extensionUri, state, store, overlayStore, erdService, item.profileId, filteredGraph, depth, `GPTDBA ERD: ${category}:${tag}`, `${category}:${tag}`, "tag");
 }
 
 function objectHasTag(metadata: { tags?: string[] } | undefined, category: string, tag: string): boolean {
@@ -1713,10 +1755,21 @@ async function promptForIndexExclusions(
 async function refreshDatabaseStatus(
   statusBar: vscode.StatusBarItem,
   profiles: DatabaseProfileManager,
-  store: MetadataStore,
+  stores: ProfileMetadataStores,
   localizer: Localizer = createLocalizerFromLookup(() => undefined),
 ): Promise<void> {
-  const [activeProfile, latestRun] = await Promise.all([profiles.getActiveProfile(), store.getLatestRun()]);
+  const activeProfile = await profiles.getActiveProfile();
+  let latestRun: IngestionRun | undefined;
+  if (activeProfile) {
+    try {
+      latestRun = await stores.forProfile(activeProfile.id).getLatestRun();
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "MetadataProfileMismatchError")) {
+        throw error;
+      }
+    }
+  }
+
   const presentation = createDatabaseStatusPresentationModel({ activeProfile, latestRun }, localizer);
   statusBar.text = presentation.text;
   statusBar.tooltip = presentation.tooltip;

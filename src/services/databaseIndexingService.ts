@@ -2,12 +2,14 @@ import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata } f
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
 import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
-import { IngestionRun, MetadataStore } from "../store/metadataStore";
+import { IngestionRun, MetadataStore, ProfileMetadataStores, toProfileMetadataStores } from "../store/metadataStore";
 import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
 
 export interface ActiveDatabaseProfileSource {
   getActiveProfile(): Promise<DatabaseProfileSummary | undefined>;
   getActivePassword(): Promise<string | undefined>;
+  listProfiles(): Promise<DatabaseProfileSummary[]>;
+  getPassword(profileId: string): Promise<string | undefined>;
   markProfileIndexed(profileId: string, indexedAt: string): Promise<DatabaseProfileSummary | undefined>;
 }
 
@@ -31,13 +33,17 @@ interface DatabaseIndexingClock {
 }
 
 export class DatabaseIndexingService {
+  private readonly stores: ProfileMetadataStores;
+
   constructor(
     private readonly profiles: ActiveDatabaseProfileSource,
     private readonly adapters: DbAdapterRegistry,
-    private readonly store: MetadataStore,
+    stores: MetadataStore | ProfileMetadataStores,
     private readonly overlayStore?: TableMetadataOverlayWriter,
     private readonly clock: DatabaseIndexingClock = Date,
-  ) {}
+  ) {
+    this.stores = toProfileMetadataStores(stores);
+  }
 
   async indexActiveDatabase(): Promise<DatabaseIndexResult> {
     const startedAt = this.clock.now();
@@ -49,6 +55,25 @@ export class DatabaseIndexingService {
       };
     }
 
+    return this.indexResolvedProfile(activeProfile, () => this.profiles.getPassword(activeProfile.id), startedAt);
+  }
+
+  /** Indexes an explicit profile, independent of which profile is currently active. */
+  async indexProfile(profileId: string): Promise<DatabaseIndexResult> {
+    const startedAt = this.clock.now();
+    const profile = (await this.profiles.listProfiles()).find((candidate) => candidate.id === profileId);
+    if (!profile) {
+      return { ok: false, message: `Database profile ${profileId} no longer exists.` };
+    }
+
+    return this.indexResolvedProfile(profile, () => this.profiles.getPassword(profileId), startedAt);
+  }
+
+  private async indexResolvedProfile(
+    activeProfile: DatabaseProfileSummary,
+    getPassword: () => Promise<string | undefined>,
+    startedAt: number,
+  ): Promise<DatabaseIndexResult> {
     const adapter = this.adapters.get(activeProfile.adapterId);
     if (!adapter) {
       return {
@@ -57,7 +82,7 @@ export class DatabaseIndexingService {
       };
     }
 
-    const password = await this.profiles.getActivePassword();
+    const password = await getPassword();
     if (!password) {
       return {
         ok: false,
@@ -77,7 +102,7 @@ export class DatabaseIndexingService {
     const metadata = await adapter.introspect(connectionProfile, password);
     const filtered = filterMetadataByExclusionRules(metadata, activeProfile.indexExclusions);
     const run = createIngestionRun(activeProfile);
-    await this.store.saveMetadata(run, filtered.metadata);
+    await this.stores.forProfile(activeProfile.id).saveMetadata(run, filtered.metadata);
     await this.normalizeCollectedTableUsage(activeProfile.id, filtered.metadata);
     await this.profiles.markProfileIndexed(activeProfile.id, run.completedAt ?? run.startedAt);
     const durationMs = this.clock.now() - startedAt;

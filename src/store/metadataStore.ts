@@ -45,3 +45,17 @@ export interface MetadataStore {
   getSchemaGraph(schemaId: string): Promise<ErdGraph>;
   getImpactCandidates(tableId: string, depth: number): Promise<ImpactCandidate[]>;
 }
+
+/** Resolves the metadata snapshot store that belongs to one database profile. */
+export interface ProfileMetadataStores {
+  forProfile(profileId: string): MetadataStore;
+}
+
+export function isProfileMetadataStores(value: unknown): value is ProfileMetadataStores {
+  return typeof value === "object" && value !== null && typeof (value as ProfileMetadataStores).forProfile === "function";
+}
+
+/** Adapts a single store (e.g. tests, single-profile hosts) to the per-profile port. */
+export function toProfileMetadataStores(source: MetadataStore | ProfileMetadataStores): ProfileMetadataStores {
+  return isProfileMetadataStores(source) ? source : { forProfile: () => source };
+}

@@ -539,3 +539,121 @@ const sampleMetadata: DatabaseMetadata = {
   foreignKeys: [],
   indexes: [],
 };
+
+describe("DatabaseIndexingService profile isolation", () => {
+  it("saves metadata only into the active profile's store", async () => {
+    const stores = new Map<string, RecordingMetadataStore>();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const first = await profiles.addProfile({
+      name: "First", adapterId: "postgres", host: "h", port: 5432, database: "a", username: "u", password: "p",
+    });
+    const second = await profiles.addProfile({
+      name: "Second", adapterId: "postgres", host: "h", port: 5432, database: "b", username: "u", password: "p",
+    });
+    await profiles.setActiveProfile(second.id);
+    const service = new DatabaseIndexingService(
+      profiles,
+      { get: () => new FakeAdapter(sampleMetadata) },
+      {
+        forProfile: (profileId: string) => {
+          if (!stores.has(profileId)) stores.set(profileId, new RecordingMetadataStore());
+          return stores.get(profileId) as RecordingMetadataStore;
+        },
+      },
+    );
+
+    const result = await service.indexActiveDatabase();
+
+    expect(result.ok).toBe(true);
+    expect(stores.get(second.id)?.saveCalls).toBe(1);
+    expect(stores.has(first.id)).toBe(false);
+  });
+});
+
+describe("DatabaseIndexingService.indexProfile", () => {
+  it("indexes an explicit profile even when another profile is active", async () => {
+    const stores = new Map<string, RecordingMetadataStore>();
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const first = await profiles.addProfile({
+      name: "First", adapterId: "postgres", host: "h", port: 5432, database: "a", username: "u", password: "pw-first",
+    });
+    const second = await profiles.addProfile({
+      name: "Second", adapterId: "postgres", host: "h", port: 5432, database: "b", username: "u", password: "pw-second",
+    });
+    await profiles.setActiveProfile(second.id);
+    const seen: string[] = [];
+    const service = new DatabaseIndexingService(
+      profiles,
+      {
+        get: () => ({
+          id: "postgres",
+          displayName: "PostgreSQL",
+          testConnection: async (_p: unknown, password: string) => {
+            seen.push(password);
+            return { ok: true, message: "ok" };
+          },
+          introspect: async () => sampleMetadata,
+        }) as unknown as DbAdapter,
+      },
+      {
+        forProfile: (id: string) => {
+          if (!stores.has(id)) stores.set(id, new RecordingMetadataStore());
+          return stores.get(id) as RecordingMetadataStore;
+        },
+      },
+    );
+
+    const result = await service.indexProfile(first.id);
+
+    expect(result.ok).toBe(true);
+    expect(seen).toEqual(["pw-first"]);
+    expect(stores.get(first.id)?.saveCalls).toBe(1);
+    expect(stores.has(second.id)).toBe(false);
+    expect((await profiles.listProfiles()).find((p) => p.id === first.id)?.lastIndexedAt).toBeDefined();
+    expect((await profiles.listProfiles()).find((p) => p.id === second.id)?.lastIndexedAt).toBeUndefined();
+  });
+
+  it("fails clearly for an unknown profile id", async () => {
+    const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const service = new DatabaseIndexingService(profiles, { get: () => undefined }, new RecordingMetadataStore());
+    const result = await service.indexProfile("missing");
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("missing");
+  });
+});
+
+describe("DatabaseIndexingService password pairing", () => {
+  it("uses the password of the profile it resolved, not a later active profile", async () => {
+    const profileA = {
+      id: "A",
+      name: "A",
+      adapterId: "postgres",
+      host: "h",
+      port: 5432,
+      database: "d",
+      username: "u",
+      active: true,
+      indexExclusions: { tableIds: [], patterns: [] },
+    };
+    const passwordsSeen: string[] = [];
+    const adapter = new FakeAdapter({ server: undefined, catalogs: [], schemas: [], tables: [], columns: [], primaryKeys: [], foreignKeys: [], indexes: [] } as unknown as DatabaseMetadata);
+    adapter.testConnection = async (_profile: unknown, password?: string) => {
+      passwordsSeen.push(String(password));
+      return { ok: true, message: "ok" };
+    };
+    const source = {
+      getActiveProfile: async () => profileA,
+      // Simulates the active profile switching to B between the two reads.
+      getActivePassword: async () => "password-of-B",
+      getPassword: async (id: string) => (id === "A" ? "password-of-A" : "password-of-B"),
+      listProfiles: async () => [profileA],
+      markProfileIndexed: async () => profileA,
+    };
+    const store = new RecordingMetadataStore();
+    const service = new DatabaseIndexingService(source as never, { get: () => adapter }, store);
+
+    await service.indexActiveDatabase();
+
+    expect(passwordsSeen).toEqual(["password-of-A"]);
+  });
+});
