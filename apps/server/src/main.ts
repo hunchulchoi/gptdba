@@ -1,6 +1,9 @@
+import { Pool } from "pg";
 import { createPostgresHealthProbe } from "./postgresHealthProbe";
 import { buildServer } from "./server";
 import { installShutdown } from "./shutdown";
+import { DEFAULT_APP_SCHEMA, createApplicationPool, runMigrations } from "./store/postgres/migrate";
+import { createPostgresSchemaVersionCheck } from "./store/postgres/schemaVersionCheck";
 
 async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? 8787);
@@ -8,7 +11,27 @@ async function main(): Promise<void> {
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required");
   }
-  const app = buildServer({ healthCheck: createPostgresHealthProbe(databaseUrl) });
+  const schema = process.env.GPTDBA_SCHEMA || DEFAULT_APP_SCHEMA;
+  if (process.argv.includes("--migrate-on-start")) {
+    // Development convenience only; production runs `npm run migrate` as a deploy step.
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("--migrate-on-start is not allowed in production");
+    }
+    const migrator = new Pool({ connectionString: databaseUrl, max: 2 });
+    try {
+      await runMigrations(migrator, { schema });
+    } finally {
+      await migrator.end();
+    }
+  }
+  const pool = await createApplicationPool(databaseUrl, { schema });
+  const app = buildServer({
+    healthCheck: createPostgresHealthProbe(databaseUrl),
+    schemaVersionCheck: createPostgresSchemaVersionCheck(pool, { schema }),
+  });
+  app.addHook("onClose", async () => {
+    await pool.end();
+  });
   installShutdown(app);
   await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
   console.log(`gptdba server listening on :${port}`);

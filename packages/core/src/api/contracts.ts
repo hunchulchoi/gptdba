@@ -23,7 +23,19 @@ export interface HealthDbUnreachable {
   error: string;
 }
 
+/** Application schema migration state: the server refuses API traffic while `current` is behind `expected`. */
+export interface HealthSchemaStatus {
+  expected: number;
+  /** Newest applied migration; null when the schema was never migrated or could not be read. */
+  current: number | null;
+  ok: boolean;
+  /** Error code only (e.g. TIMEOUT) when the check itself failed; never a message. */
+  error?: string;
+}
+
 export interface HealthResponse {
   status: "ok" | "degraded";
   db: HealthDbConnected | HealthDbUnreachable;
+  /** Present when the server was started with a schema version check. */
+  schema?: HealthSchemaStatus;
 }

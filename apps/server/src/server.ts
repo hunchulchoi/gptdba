@@ -1,11 +1,20 @@
 import Fastify, { FastifyInstance } from "fastify";
 import { PermissionDeniedError } from "@gptdba/core";
-import type { ApiError, HealthResponse } from "@gptdba/core";
+import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
+import type { SchemaVersionCheck } from "./schemaVersionCheck";
 
 export interface ServerDeps {
   healthCheck: HealthProbe;
+  /** When set, API routes answer 503 SCHEMA_OUTDATED while the migrated schema is behind this build. */
+  schemaVersionCheck?: SchemaVersionCheck;
+  /** How long an ok schema check is trusted (default 5s). A failing check is never cached. */
+  schemaCheckCacheMs?: number;
+  /** Upper bound for one schema check (default 3s); a stalled database counts as "not ok" with error TIMEOUT. */
+  schemaCheckDeadlineMs?: number;
 }
+
+const HEALTH_PATH = "/api/v1/health";
 
 const SAFE_CODE = /^[A-Z0-9_]{2,32}$/;
 
@@ -17,14 +26,71 @@ function errorCode(error: unknown): string {
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
+  const cacheMs = deps.schemaCheckCacheMs ?? 5000;
+  let cached: { at: number; status: HealthSchemaStatus } | undefined;
 
-  app.get("/api/v1/health", async (_request, reply): Promise<HealthResponse> => {
+  const deadlineMs = deps.schemaCheckDeadlineMs ?? 3000;
+  let inflight: Promise<HealthSchemaStatus> | undefined;
+
+  function runCheck(check: SchemaVersionCheck): Promise<HealthSchemaStatus> {
+    inflight ??= (async () => {
+      let timer: NodeJS.Timeout | undefined;
+      const deadline = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("schema check deadline exceeded"), { code: "TIMEOUT" })), deadlineMs);
+      });
+      const work = check.check();
+      work.catch(() => undefined); // no unhandled rejection if the deadline wins
+      try {
+        return await Promise.race([work, deadline]);
+      } catch (error) {
+        // Fail closed; only a safe code survives, never the driver text.
+        return { expected: check.expected, current: null, ok: false, error: errorCode(error) };
+      } finally {
+        clearTimeout(timer);
+        inflight = undefined;
+      }
+    })();
+    return inflight;
+  }
+
+  async function schemaStatus(): Promise<HealthSchemaStatus | undefined> {
+    const check = deps.schemaVersionCheck;
+    if (!check) {
+      return undefined;
+    }
+    if (cached && Date.now() - cached.at < cacheMs) {
+      return cached.status;
+    }
+    const status = await runCheck(check);
+    cached = status.ok ? { at: Date.now(), status } : undefined;
+    return status;
+  }
+
+  app.addHook("onRequest", async (request, reply) => {
+    const path = request.url.split("?")[0];
+    if (!path.startsWith("/api/") || path === HEALTH_PATH) {
+      return;
+    }
+    const status = await schemaStatus();
+    if (status && !status.ok) {
+      const body: ApiError = { code: status.error === "TIMEOUT" ? "TIMEOUT" : "SCHEMA_OUTDATED", message: "Database schema is not up to date. Run the migrations and restart." };
+      reply.code(503).send(body);
+    }
+  });
+
+  app.get(HEALTH_PATH, async (_request, reply): Promise<HealthResponse> => {
+    const schema = await schemaStatus();
+    const schemaPart = schema ? { schema } : {};
     try {
       const db = await deps.healthCheck.check();
-      return { status: "ok", db };
+      if (schema && !schema.ok) {
+        reply.code(503);
+        return { status: "degraded", db, ...schemaPart };
+      }
+      return { status: "ok", db, ...schemaPart };
     } catch (error) {
       reply.code(503);
-      return { status: "degraded", db: { connected: false, error: errorCode(error) } };
+      return { status: "degraded", db: { connected: false, error: errorCode(error) }, ...schemaPart };
     }
   });
 

@@ -1,0 +1,195 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  MigrationChecksumError,
+  MigrationPreflightError,
+  createApplicationPool,
+  expectedSchemaVersion,
+  readSchemaVersion,
+  runMigrations,
+} from "../src/store/postgres/migrate";
+import { TestSchema, freshSchema, hasTestDatabase, migratedSchema } from "./support/pgTestDb";
+
+function dirWith(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "gptdba-mig-"));
+  for (const [name, body] of Object.entries(files)) {
+    writeFileSync(join(dir, name), body);
+  }
+  return dir;
+}
+
+describe.skipIf(!hasTestDatabase)("migration runner (PostgreSQL)", () => {
+  const cleanups: TestSchema[] = [];
+  const fresh = async (): Promise<TestSchema> => {
+    const t = await freshSchema();
+    cleanups.push(t);
+    return t;
+  };
+  afterAll(async () => {
+    await Promise.all(cleanups.map((t) => t.drop()));
+  });
+
+  it("migrates an empty database to the latest version and records name, checksum, duration and app version", async () => {
+    const t = await fresh();
+    const result = await runMigrations(t.pool, { schema: t.schema, appVersion: "9.9.9" });
+
+    expect(result.current).toBe(expectedSchemaVersion());
+    expect(result.applied).toEqual(Array.from({ length: result.current }, (_, i) => i + 1));
+    expect(result.searchPath[0]).toBe(t.schema);
+    expect(result.searchPath).not.toContain("pg_catalog"); // implicit and first, see the hijack test
+    const rows = await t.pool.query(
+      `select version, name, octet_length(checksum) as len, duration_ms, app_version from "${t.schema}".schema_migrations order by version`,
+    );
+    expect(rows.rows[0]).toMatchObject({ version: 1, name: "init", len: 32, app_version: "9.9.9" });
+    expect(Number(rows.rows[0].duration_ms)).toBeGreaterThanOrEqual(0);
+    expect(await readSchemaVersion(t.pool, t.schema)).toBe(result.current);
+  });
+
+  it("is idempotent: a second run applies nothing", async () => {
+    const t = await fresh();
+    await runMigrations(t.pool, { schema: t.schema });
+    const second = await runMigrations(t.pool, { schema: t.schema });
+
+    expect(second.applied).toEqual([]);
+    expect(second.current).toBe(expectedSchemaVersion());
+  });
+
+  it("serializes two concurrent runs: every version is applied exactly once", async () => {
+    const t = await fresh();
+    const [a, b] = await Promise.all([runMigrations(t.pool, { schema: t.schema }), runMigrations(t.pool, { schema: t.schema })]);
+
+    expect([...a.applied, ...b.applied].sort()).toEqual(Array.from({ length: expectedSchemaVersion() }, (_, i) => i + 1));
+    const rows = await t.pool.query(`select count(*)::int as n from "${t.schema}".schema_migrations`);
+    expect(rows.rows[0].n).toBe(expectedSchemaVersion());
+  });
+
+  it("leaves the version and tables unchanged when a statement in the middle of a file fails", async () => {
+    const t = await fresh();
+    const dir = dirWith({
+      "0001_ok.sql": "create table keep_me (id int primary key);",
+      "0002_bad.sql": "create table half_done (id int); insert into half_done values (1); select 1/0;",
+    });
+
+    await expect(runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] })).rejects.toThrow();
+
+    expect(await readSchemaVersion(t.pool, t.schema)).toBe(1);
+    const tables = await t.pool.query("select table_name from information_schema.tables where table_schema = $1", [t.schema]);
+    expect(tables.rows.map((r) => r.table_name).sort()).toEqual(["keep_me", "schema_migrations"]);
+  });
+
+  it("refuses to run when an applied file was changed (checksum mismatch) and applies nothing new", async () => {
+    const t = await fresh();
+    const dir = dirWith({ "0001_a.sql": "create table a (id int);" });
+    await runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] });
+    writeFileSync(join(dir, "0001_a.sql"), "create table a (id int, tampered int);");
+    writeFileSync(join(dir, "0002_b.sql"), "create table b (id int);");
+
+    await expect(runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] })).rejects.toBeInstanceOf(
+      MigrationChecksumError,
+    );
+    expect(await readSchemaVersion(t.pool, t.schema)).toBe(1);
+  });
+
+  it("refuses a database that is ahead of the code (applied version without a file)", async () => {
+    const t = await fresh();
+    const dir = dirWith({ "0001_a.sql": "select 1;", "0002_b.sql": "select 1;" });
+    await runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] });
+
+    await expect(
+      runMigrations(t.pool, { schema: t.schema, migrationsDir: dirWith({ "0001_a.sql": "select 1;" }), requiredExtensions: [] }),
+    ).rejects.toThrow(/ahead|newer/i);
+  });
+
+  it("fails preflight naming the missing extension, creates nothing, and does not leak the connection string", async () => {
+    const t = await fresh();
+    const error = await runMigrations(t.pool, {
+      schema: t.schema,
+      requiredExtensions: [{ name: "gptdba_fake_ext" }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(MigrationPreflightError);
+    expect((error as MigrationPreflightError).message).toContain("gptdba_fake_ext");
+    expect((error as MigrationPreflightError).message).toContain("CREATE EXTENSION gptdba_fake_ext");
+    expect((error as MigrationPreflightError).missingExtension).toBe("gptdba_fake_ext");
+    expect((error as Error).message).not.toContain(process.env.GPTDBA_TEST_DATABASE_URL!);
+    expect(await readSchemaVersion(t.pool, t.schema)).toBeNull();
+    const created = await t.pool.query("select 1 from pg_namespace where nspname = $1", [t.schema]);
+    expect(created.rowCount).toBe(0);
+  });
+
+  it("fails preflight when an extension is older than required", async () => {
+    const t = await fresh();
+    await expect(
+      runMigrations(t.pool, { schema: t.schema, requiredExtensions: [{ name: "pg_trgm", minVersion: "99.0" }] }),
+    ).rejects.toMatchObject({ code: "MIGRATION_PREFLIGHT", message: expect.stringContaining("pg_trgm") });
+  });
+
+  it("runs a -- gptdba:no-transaction file outside a transaction (create index concurrently)", async () => {
+    const t = await fresh();
+    const dir = dirWith({
+      "0001_t.sql": "create table t (a int);",
+      "0002_idx.sql": "-- gptdba:no-transaction\ncreate index concurrently t_a_idx on t (a);",
+    });
+    const result = await runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] });
+
+    expect(result.applied).toEqual([1, 2]);
+    const idx = await t.pool.query("select 1 from pg_indexes where schemaname = $1 and indexname = 't_a_idx'", [t.schema]);
+    expect(idx.rowCount).toBe(1);
+  });
+
+  it("resolves built-in names from pg_catalog even if the app schema holds a shadowing function (search_path hijack)", async () => {
+    const t = await fresh();
+    // The app schema pre-exists and contains a hostile now(); the migration's `default now()` must still bind pg_catalog.now().
+    await t.pool.query(`create schema "${t.schema}"`);
+    await t.pool.query(`create function "${t.schema}".now() returns timestamptz language sql as $$ select timestamptz '1999-01-01' $$`);
+    const dir = dirWith({ "0001_t.sql": "create table t (a timestamptz not null default now()); insert into t default values;" });
+
+    await runMigrations(t.pool, { schema: t.schema, migrationsDir: dir, requiredExtensions: [] });
+
+    const row = await t.pool.query(`select extract(year from a)::int as y from "${t.schema}".t`);
+    expect(row.rows[0].y).not.toBe(1999);
+  });
+
+  it("gives the runtime pool the same search_path (app schema, extension schemas; pg_catalog implicitly first)", async () => {
+    const t = await fresh();
+    const result = await runMigrations(t.pool, { schema: t.schema });
+    const pool = await createApplicationPool(process.env.GPTDBA_TEST_DATABASE_URL!, { schema: t.schema, max: 1 });
+    try {
+      const effective = await pool.query("select current_schemas(true)::text[] as s");
+      expect(effective.rows[0].s[0]).toBe("pg_catalog");
+      const shown = await pool.query("show search_path");
+      expect(shown.rows[0].search_path.replace(/"/g, "").split(/,\s*/)).toEqual(result.searchPath);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("reports no schema as null", async () => {
+    const t = await fresh();
+    expect(await readSchemaVersion(t.pool, t.schema)).toBeNull();
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
+  let t: TestSchema;
+  beforeAll(async () => {
+    t = await migratedSchema();
+  });
+  afterAll(async () => {
+    await t?.drop();
+  });
+
+  it("creates every table of the v1 design plus user_favorites", async () => {
+    const rows = await t.pool.query("select table_name from information_schema.tables where table_schema = $1 order by 1", [t.schema]);
+    expect(rows.rows.map((r) => r.table_name)).toEqual(
+      [
+        "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
+        "connections", "diagrams", "embedding_models", "embeddings", "foreign_keys", "indexes", "object_overlays",
+        "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "sessions",
+        "user_favorites", "users", "virtual_relations",
+      ].sort(),
+    );
+  });
+});

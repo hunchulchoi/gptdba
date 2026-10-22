@@ -12,9 +12,15 @@ import {
   SchemaObjectMetadata,
 } from "../domain/types";
 
-/** One completed collection run; `id` is the collection version readers pass as `collectionId`. */
+/**
+ * One completed collection run; `id` is the collection version readers pass as `collectionId`.
+ * On input to `saveCollection`, `id` is the caller's run id. Backends may keep it as the collection id (in-memory) or
+ * mint their own (PostgreSQL: server uuid) and keep the caller's value as `sourceRunId`. Always use the returned `id`.
+ */
 export interface CollectionRun {
   id: string;
+  /** The caller's run id when the backend assigned a different `id` (e.g. a legacy `index:<profile>:<ts>`). */
+  sourceRunId?: string;
   startedAt: string;
   completedAt?: string;
   warnings?: string[];
@@ -86,7 +92,11 @@ export interface MetadataRepository {
   /**
    * Publishes a finished collection atomically: readers see all of it or none of it, and a failed save leaves the
    * previous latest collection in place. Legacy `tables` snapshots are normalized. A run id already stored for the
-   * connection throws VersionConflictError. Stamps `completedAt` when the run has none.
+   * connection (as `id` or `sourceRunId`) throws VersionConflictError, as does a second collection running at once
+   * for the same connection. Stamps `completedAt` when the run has none. The returned run carries the authoritative `id`.
+   *
+   * Objects are listed in object id order (code point order). A cursor is bound to the collection it was issued for:
+   * alone it continues that collection, with a different `collectionId` it is an InvalidArgumentError.
    */
   saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun>;
 }

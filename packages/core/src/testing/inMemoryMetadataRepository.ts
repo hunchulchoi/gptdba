@@ -1,3 +1,4 @@
+import { inferSchemaForeignKeys } from "../domain/inferForeignKeys";
 import { isRelationalObject, normalizeDatabaseMetadata } from "../domain/schemaObjects";
 import {
   ColumnMetadata,
@@ -47,7 +48,7 @@ export class InMemoryMetadataRepository implements MetadataRepository {
     const stored: StoredCollection = {
       run: { ...structuredClone(run), completedAt: run.completedAt ?? new Date().toISOString() },
       // Deep copy so later caller mutation cannot change a published collection.
-      metadata: structuredClone(normalizeDatabaseMetadata(metadata)),
+      metadata: sortObjectsById(structuredClone(normalizeDatabaseMetadata(metadata))),
     };
     // Single reassignment = atomic publish.
     this.collections.set(connectionId, [...existing, stored]);
@@ -262,11 +263,17 @@ class InMemoryConnectionReader implements ConnectionMetadataReader {
 
   private resolve(opts: ReadOptions): { collectionId: string; metadata: DatabaseMetadata } {
     const all = this.sorted();
-    const stored = opts.collectionId === undefined ? all[0] : all.find((candidate) => candidate.run.id === opts.collectionId);
+    const cursor = parseCursor((opts as { cursor?: string }).cursor);
+    if (cursor && opts.collectionId !== undefined && cursor.collectionId !== opts.collectionId) {
+      throw new InvalidArgumentError("Cursor belongs to another collection");
+    }
+    // A cursor pins its page sequence to the collection it was issued for.
+    const wanted = opts.collectionId ?? cursor?.collectionId;
+    const stored = wanted === undefined ? all[0] : all.find((candidate) => candidate.run.id === wanted);
     if (!stored) {
-      throw opts.collectionId === undefined
+      throw wanted === undefined
         ? new NotFoundError("Collection", `latest of ${this.connectionId}`)
-        : new NotFoundError("Collection", opts.collectionId);
+        : new NotFoundError("Collection", wanted);
     }
     return { collectionId: stored.run.id, metadata: stored.metadata };
   }
@@ -277,27 +284,40 @@ class InMemoryConnectionReader implements ConnectionMetadataReader {
   }
 
   private page<T>(collectionId: string, items: T[], query: { cursor?: string; limit?: number }): VersionedPage<T> {
-    const offset = parseCursor(query.cursor);
+    const offset = parseCursor(query.cursor)?.offset ?? 0;
     if (query.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1)) {
       throw new InvalidArgumentError("limit must be a positive integer");
     }
     const end = query.limit === undefined ? items.length : offset + query.limit;
     return {
       ...this.versioned(collectionId, items.slice(offset, end)),
-      ...(end < items.length ? { nextCursor: `o:${end}` } : {}),
+      ...(end < items.length ? { nextCursor: encodeCursor(collectionId, end) } : {}),
     };
   }
 }
 
-function parseCursor(cursor: string | undefined): number {
+function encodeCursor(collectionId: string, offset: number): string {
+  return Buffer.from(JSON.stringify({ c: collectionId, o: offset }), "utf8").toString("base64url");
+}
+
+function parseCursor(cursor: string | undefined): { collectionId: string; offset: number } | undefined {
   if (cursor === undefined) {
-    return 0;
+    return undefined;
   }
-  const match = /^o:(\d+)$/.exec(cursor);
-  if (!match) {
-    throw new InvalidArgumentError("Invalid cursor");
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as { c?: unknown; o?: unknown };
+    if (typeof parsed.c === "string" && Number.isInteger(parsed.o) && (parsed.o as number) >= 0) {
+      return { collectionId: parsed.c, offset: parsed.o as number };
+    }
+  } catch {
+    // fall through
   }
-  return Number(match[1]);
+  throw new InvalidArgumentError("Invalid cursor");
+}
+
+function sortObjectsById(metadata: DatabaseMetadata): DatabaseMetadata {
+  metadata.objects.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return metadata;
 }
 
 /** Keeps only ids that are relational objects of this collection: unknown and non-relational ids yield nothing. */
@@ -312,52 +332,4 @@ function relationalIdSet(metadata: DatabaseMetadata): Set<string> {
 
 function emptyRecord<T>(ids: string[]): Record<string, T[]> {
   return Object.fromEntries(ids.map((id) => [id, [] as T[]]));
-}
-
-function inferSchemaForeignKeys(tables: RelationalSchemaObjectMetadata[], columns: ColumnMetadata[]): ForeignKeyMetadata[] {
-  const tablesByName = new Map(tables.map((table) => [normalizeTableName(table.name), table]));
-  const columnsByTable = new Map<string, ColumnMetadata[]>();
-  for (const column of columns) {
-    columnsByTable.set(column.tableId, [...(columnsByTable.get(column.tableId) ?? []), column]);
-  }
-
-  const edges = new Map<string, ForeignKeyMetadata>();
-  for (const source of tables) {
-    for (const sourceColumn of columnsByTable.get(source.id) ?? []) {
-      const targetName = conventionalReferenceName(sourceColumn.name);
-      const target = targetName ? tablesByName.get(normalizeTableName(targetName)) : undefined;
-      if (!target || target.id === source.id) {
-        continue;
-      }
-      const targetColumn = (columnsByTable.get(target.id) ?? []).find((column) => column.name.toLowerCase() === "id");
-      if (!targetColumn) {
-        continue;
-      }
-      const id = `inferred:${source.id}:${sourceColumn.id}:${target.id}:${targetColumn.id}`;
-      edges.set(id, {
-        id,
-        name: `${source.name}.${sourceColumn.name} -> ${target.name}.${targetColumn.name}`,
-        sourceTableId: source.id,
-        targetTableId: target.id,
-        sourceColumnIds: [sourceColumn.id],
-        targetColumnIds: [targetColumn.id],
-      });
-    }
-  }
-  return [...edges.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-function conventionalReferenceName(columnName: string): string | undefined {
-  if (columnName.toLowerCase() === "id") {
-    return undefined;
-  }
-  if (columnName.endsWith("_id")) {
-    return columnName.slice(0, -3);
-  }
-  return columnName.endsWith("Id") ? columnName.slice(0, -2) : undefined;
-}
-
-function normalizeTableName(name: string): string {
-  const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return normalized.endsWith("s") ? normalized.slice(0, -1) : normalized;
 }
