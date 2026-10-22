@@ -1,0 +1,27 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEnv } from "./context";
+
+export function useAdapters(enabled = true) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["adapters"], queryFn: () => api.adapters(), enabled, staleTime: 5 * 60_000 });
+}
+
+export function useAdminConnections(includeArchived: boolean, enabled = true) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["connections", "admin", includeArchived], queryFn: () => api.connectionList(includeArchived), enabled });
+}
+
+export function useExclusions(cid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["conn", cid, "exclusions"], queryFn: () => api.exclusions(cid), staleTime: 0, gcTime: 0 });
+}
+
+export function useGrants(cid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["conn", cid, "permissions"], queryFn: () => api.permissions(cid), staleTime: 0, gcTime: 0 });
+}
+
+export function useUserSearch(q: string, limit: number, enabled = true) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["users", q, limit], queryFn: () => api.users({ q: q || undefined, limit }), enabled, staleTime: 0 });
+}

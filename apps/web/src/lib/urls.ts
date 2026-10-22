@@ -15,6 +15,11 @@ export function searchUrl(cid: string, q: string, kinds: readonly string[] = [])
 export const urls = {
   search: searchUrl,
   home: () => "/",
+  adminConnections: () => "/admin/connections",
+  adminNewConnection: () => "/admin/connections/new",
+  adminUsers: () => "/admin/users",
+  account: () => "/account",
+  settings: (cid: string, tab?: string) => `/c/${enc(cid)}/settings${tab ? `?tab=${tab}` : ""}`,
   login: (next?: string) => (next ? `/login?next=${enc(next)}` : "/login"),
   connection: (cid: string, col?: string | null) => withCollection(`/c/${enc(cid)}`, col),
   schema: (cid: string, schema: string, col?: string | null) => withCollection(`/c/${enc(cid)}/s/${enc(schema)}`, col),

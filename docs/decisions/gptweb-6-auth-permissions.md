@@ -48,9 +48,9 @@
 - `can_preview`는 단계와 **독립**이다. admin이어도 플래그가 없으면 미리보기 불가(스스로 켤 수는 있다(권한 변경은 admin의 몫이며 감사 로그는 후속)). read + preview 조합이 가능하다.
 - 시스템 관리자(`users.is_system_admin`)는 모든 연결에서 admin + preview. 아카이브된 연결도 볼 수 있다(영구 삭제를 위해).
 - 비활성(`disabled_at`) 사용자는 모든 권한이 사라진다. 판정은 캐시 없이 매 요청 DB 기준이다.
-- 연결 생성은 **시스템 관리자만**(보수적 기본값). 연결 정의·비밀번호 변경(`PATCH`), 아카이브, 권한 관리는 연결 `admin`. 영구 삭제(`DELETE ?hard=true`)는 시스템 관리자만.
+- 연결 생성은 **시스템 관리자만**(보수적 기본값). 연결 정의·비밀번호 변경(`PATCH`)과 권한 관리는 연결 `admin`. 아카이브(`DELETE`)와 영구 삭제(`DELETE ?hard=true`)는 시스템 관리자만(GPTWEB-37 §1로 정정). `GET /connections?includeArchived=true`는 시스템 관리자만(그 외 403), 항목의 `archivedAt`으로 보관 여부를 구분한다.
 - `PermissionService.listAccessibleConnectionIds(userId)`가 검색의 신뢰된 `SearchScope`다. 아카이브·비활성은 제외한다.
-- 라우트별 필요 권한: `GET /connections/:cid` read, `PATCH`/`DELETE`/`GET|PUT .../permissions` admin, `.../objects/:oid/preview` preview(현재 501 스텁, GPTWEB-9/14에서 구현).
+- 라우트별 필요 권한: `GET /connections/:cid` read, `PATCH`/`GET|PUT .../permissions` admin, `DELETE`는 admin 확인 후 시스템 관리자 필수, `.../objects/:oid/preview` preview(현재 501 스텁, GPTWEB-9/14에서 구현).
 - `PUT .../permissions`는 권한 집합 전체를 한 트랜잭션으로 교체한다. 마지막 admin을 스스로 제거해도 막지 않는다(시스템 관리자가 복구).
 
 ## 5. 비밀번호 해시

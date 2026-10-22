@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiRequestError } from "../api/http";
 import { TabsContext, useEnv, useTabs } from "../context";
-import { badgeLabels, messages } from "../i18n/messages";
+import { adminMessages, badgeLabels, messages } from "../i18n/messages";
 import { forgetErdState } from "../lib/erdState";
 import { addTab, closeTab, loadTabs, saveTabs, type Tab } from "../lib/tabs";
 import { searchUrl, urls } from "../lib/urls";
@@ -142,7 +142,12 @@ function Header({ cid }: { cid: string | undefined }) {
       {cid ? <SearchBox cid={cid} /> : null}
       {cid ? <Link to={urls.diagrams(cid)}>{messages.diagramsLink}</Link> : null}
       <span className="spacer" />
-      {me ? <span className="user">{me.user.displayName}</span> : null}
+      {me?.user.isSystemAdmin ? <Link to={urls.adminConnections()}>{adminMessages.adminLink}</Link> : null}
+      {me ? (
+        <Link to={urls.account()} className="user">
+          {me.user.displayName}
+        </Link>
+      ) : null}
       <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>
         {messages.logout}
       </button>

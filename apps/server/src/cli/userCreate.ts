@@ -1,4 +1,4 @@
-import { InvalidArgumentError, ScryptParams, UserRepository, hashPassword } from "@gptdba/core";
+import { MIN_PASSWORD_LENGTH, ScryptParams, UserRepository, assertValidNewPassword, hashPassword } from "@gptdba/core";
 
 export interface UserCreateArgs {
   login: string;
@@ -6,7 +6,7 @@ export interface UserCreateArgs {
   systemAdmin: boolean;
 }
 
-export const MIN_PASSWORD_LENGTH = 12;
+export { MIN_PASSWORD_LENGTH };
 
 export function parseUserCreateArgs(argv: string[]): UserCreateArgs {
   let login: string | undefined;
@@ -41,9 +41,7 @@ export async function readPasswordFromStream(stream: AsyncIterable<string | Buff
 }
 
 export async function runUserCreate(options: { users: UserRepository; args: UserCreateArgs; password: string; params?: ScryptParams }): Promise<{ id: string; login: string; isSystemAdmin: boolean }> {
-  if (options.password.length < MIN_PASSWORD_LENGTH) {
-    throw new InvalidArgumentError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
-  }
+  assertValidNewPassword(options.password);
   const user = await options.users.create({
     login: options.args.login,
     displayName: options.args.displayName,

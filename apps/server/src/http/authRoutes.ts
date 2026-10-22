@@ -9,6 +9,7 @@ import {
   ForbiddenError,
   PermissionNeed,
   PermissionService,
+  ScryptParams,
   SessionService,
   UnauthenticatedError,
   UserRepository,
@@ -49,6 +50,8 @@ export interface AuthDeps {
   rateLimit?: LoginRateLimiterOptions;
   /** Upper bound on password verifications running at once (scrypt is memory hungry). Default 4. */
   maxConcurrentHashes?: number;
+  /** scrypt parameters for passwords hashed by the admin API (tests lower them). Default: core defaults. */
+  passwordParams?: ScryptParams;
 }
 
 const API = "/api/v1";
@@ -241,9 +244,18 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
   // ── connections ───────────────────────────────────────────────────────
   const cidParams = { type: "object", properties: { cid: { type: "string" } } } as const;
 
-  app.get(`${API}/connections`, { schema: { response: { 200: { type: "object", properties: { connections: { type: "array", items: connectionDto } } } } } }, async (request) => ({
-    connections: await service.list(actor(request)),
-  }));
+  app.get(
+    `${API}/connections`,
+    {
+      schema: {
+        querystring: { type: "object", additionalProperties: false, properties: { includeArchived: { type: "string", enum: ["true", "false"] } } },
+        response: { 200: { type: "object", properties: { connections: { type: "array", items: connectionDto } } } },
+      },
+    },
+    async (request) => ({
+      connections: await service.list(actor(request), { includeArchived: (request.query as { includeArchived?: string }).includeArchived === "true" }),
+    }),
+  );
 
   app.post(
     `${API}/connections`,

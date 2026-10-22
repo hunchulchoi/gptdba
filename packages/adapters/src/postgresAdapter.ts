@@ -414,6 +414,7 @@ export const POSTGRES_ERROR_RULES: DriverErrorRules = {
 export class PostgresAdapter implements DatabaseAdapter {
   readonly id = "postgres";
   readonly displayName = "PostgreSQL";
+  readonly connectionForm = { defaultPort: 5432, databaseLabel: "데이터베이스" };
   readonly capabilities: DbAdapterCapabilities = {
     // information_schema tables/views + routines + sequences + triggers; no packages. POSTGRES_OBJECT_SOURCE_SQL has no trigger branch.
     objectKinds: ["table", "view", "procedure", "function", "trigger", "sequence"],

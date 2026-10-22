@@ -183,6 +183,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
           }
         } },
       maxConcurrentHashes: options.maxConcurrentHashes,
+      passwordParams: FAST_SCRYPT,
       sessions: sessionService,
       users: parts.users,
       permissions: parts.permissions,

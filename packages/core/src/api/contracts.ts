@@ -425,3 +425,59 @@ export interface VersionConflictResponse<T = ObjectOverlayDto | ColumnOverlayDto
   code: "VERSION_CONFLICT";
   current: T | null;
 }
+
+// ── GPTWEB-37: admin screens (users, password, adapters) ───────────────────────────────────────────────────────
+
+/** Minimal directory entry: what a connection admin needs to grant access. */
+export interface UserLookupDto {
+  id: string;
+  login: string;
+  displayName: string;
+}
+
+/** Full user record, system admins only. Never carries password material. */
+export interface UserAdminDto extends UserLookupDto {
+  isSystemAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+}
+
+/** `GET /users?q=&limit=`: system admins get `UserAdminDto` rows (incl. disabled), connection admins `UserLookupDto` (active only). */
+export interface UsersResponse {
+  users: (UserLookupDto | UserAdminDto)[];
+}
+
+/** `POST /users` (system admin). */
+export interface UserCreateDto {
+  login: string;
+  displayName: string;
+  password: string;
+  isSystemAdmin?: boolean;
+}
+
+/** `PATCH /users/:uid` (system admin). `password` = reset (revokes the user's sessions); disabling also revokes them. */
+export interface UserUpdateDto {
+  displayName?: string;
+  disabled?: boolean;
+  isSystemAdmin?: boolean;
+  password?: string;
+}
+
+/** `POST /auth/password` (self). Other sessions of the user are revoked; the current one stays. */
+export interface PasswordChangeDto {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface AdapterInfoDto {
+  id: string;
+  displayName: string;
+  defaultPort: number;
+  /** Connection-form hints, e.g. Oracle service name vs database name. */
+  databaseLabel: string;
+}
+
+/** `GET /adapters`: registered DB adapters for the connection form. */
+export interface AdaptersResponse {
+  adapters: AdapterInfoDto[];
+}

@@ -62,9 +62,17 @@ export interface DbAdapterCapabilities {
  * ConnectionFailedError, OperationTimeoutError, OperationCancelledError, UnsupportedCapabilityError.
  * `testConnection` is a probe: a failed connection resolves `{ ok: false }`; timeout and cancellation still throw.
  */
+/** Hints for the connection form; DB differences are data here, not branches in the UI. */
+export interface ConnectionFormHints {
+  defaultPort: number;
+  /** What the "database" field is called for this DB (Oracle: service name). */
+  databaseLabel: string;
+}
+
 export interface DatabaseAdapter {
   readonly id: string;
   readonly displayName: string;
+  readonly connectionForm: ConnectionFormHints;
   readonly capabilities: DbAdapterCapabilities;
   testConnection(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ConnectionTestResult>;
   getServerInfo(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ServerInfo>;

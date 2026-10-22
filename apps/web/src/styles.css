@@ -160,3 +160,14 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .history-entry { padding: 6px 0; border-bottom: 1px solid var(--border); }
 .history-entry ul { margin-top: 2px; }
 .title-row { display: flex; align-items: center; gap: 6px; }
+
+/* GPTWEB-37: admin screens */
+.adminform { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
+.adminform label { display: flex; flex-direction: column; gap: 4px; }
+.adminform label.inline, label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.adminform .field { display: flex; align-items: flex-end; gap: 8px; }
+.adminform textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.adminform fieldset { border: 1px solid var(--border); border-radius: 6px; }
+.state-ok { color: var(--ok); }
+.conflict { background: var(--warn-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+.header .user { color: inherit; }

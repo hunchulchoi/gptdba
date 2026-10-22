@@ -19,6 +19,12 @@ import { SchemaPage } from "./pages/SchemaPage";
 import { DiagramList } from "./pages/erd/DiagramList";
 import { DiagramPage } from "./pages/erd/DiagramPage";
 import { AroundPage } from "./pages/erd/AroundPage";
+import { Account } from "./pages/Account";
+import { AdminConnections } from "./pages/admin/AdminConnections";
+import { AdminGate } from "./pages/admin/AdminGate";
+import { ConnectionSettings } from "./pages/admin/ConnectionSettings";
+import { NewConnection } from "./pages/admin/NewConnection";
+import { UsersAdmin } from "./pages/admin/UsersAdmin";
 
 export interface AppProps {
   /** Injected in tests; defaults to the global fetch. */
@@ -29,10 +35,12 @@ export interface AppProps {
   erdLayout?: LayoutFn;
   /** Debounce before an owner's ERD layout changes are saved (default 1s). */
   layoutSaveDebounceMs?: number;
+  /** Test hook: receives the QueryClient (to inspect caches). */
+  onClient?: (client: QueryClient) => void;
 }
 
 /** Must be rendered inside a Router (BrowserRouter in main.tsx, MemoryRouter in tests). */
-export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000 }: AppProps) {
+export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000, onClient }: AppProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const navigateRef = useRef(navigate);
@@ -55,6 +63,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
       mutationCache: new MutationCache({ onError }),
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
+    onClient?.(queryClient);
     return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
   }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs]);
 
@@ -74,7 +83,14 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="d" element={<DiagramList />} />
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />
+              <Route path="settings" element={<ConnectionSettings />} />
             </Route>
+            <Route path="/admin" element={<AdminGate />}>
+              <Route path="connections" element={<AdminConnections />} />
+              <Route path="connections/new" element={<NewConnection />} />
+              <Route path="users" element={<UsersAdmin />} />
+            </Route>
+            <Route path="/account" element={<Account />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

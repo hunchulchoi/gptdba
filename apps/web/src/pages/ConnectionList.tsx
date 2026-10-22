@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { QueryError, Loading } from "../components/QueryError";
-import { levelLabels, messages } from "../i18n/messages";
+import { adminMessages, levelLabels, messages } from "../i18n/messages";
 import { urls } from "../lib/urls";
 import { useConnections, useMe } from "../queries";
 
@@ -19,7 +19,10 @@ export function ConnectionList() {
     <section>
       <h1>{messages.connections}</h1>
       {list.length === 0 ? (
-        <p className="state muted">{messages.noConnections}</p>
+        <>
+          <p className="state muted">{messages.noConnections}</p>
+          {me.data?.user.isSystemAdmin ? <Link to={urls.adminNewConnection()}>{adminMessages.createConnectionCta}</Link> : null}
+        </>
       ) : (
         <ul className="cards">
           {list.map((c) => {

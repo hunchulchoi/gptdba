@@ -128,9 +128,14 @@ export class PostgresConnectionRepository implements ConnectionRepository {
     const envelope = typeof options.password === "string" ? await this.vault.seal(id, JSON.stringify({ password: options.password })) : undefined;
     try {
       await withTransaction(this.pool, async (client) => {
-        const locked = await client.query(`select 1 from ${this.t("connections")} where id = $1 for update`, [id]);
+        const locked = await client.query<{ options: Record<string, unknown> | null }>(`select options from ${this.t("connections")} where id = $1 for update`, [id]);
         if (locked.rowCount === 0) {
           throw new NotFoundError("Connection");
+        }
+        // Exclusions are owned by PUT /exclusions: an options patch that omits them keeps the stored rules.
+        const stored = locked.rows[0].options?.indexExclusions;
+        if (fields.options && !("indexExclusions" in fields.options) && stored !== undefined) {
+          fields.options = { ...fields.options, indexExclusions: stored };
         }
         const sets: string[] = [];
         const values: unknown[] = [id];
