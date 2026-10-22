@@ -50,6 +50,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 | `06-connection-isolation` | 연결 전환 시 트리·객체·ERD·다이어그램이 상대 연결 것을 보이지 않음(다른 연결 URL에서 객체·다이어그램 id 불명, API 404), 연결별 다이어그램 목록, 뒤로/앞으로, 탭 링크가 각자 연결로 |
 | `07-overlay` | 팀 설명·메모·사용 상태·태그 저장(수집 주석과 분리 표시) · 검색 가능(설명 단어·태그), 태그 페이지/개수 · 열 overlay·이력 탭 · 가상 FK 생성 → ERD 점선 간선 + 범례 토글 · **원본 변경 후 재수집**(새 열 반영)에서도 overlay·열 overlay·가상 FK·검색 유지 · **동시 편집 충돌**: 충돌 패널(내 입력/현재 값), "현재 값 불러오기"와 "내 값으로 다시 저장" · 가상 FK 수정·삭제와 간선 제거 · overlay 삭제 → 검색에서 즉시 사라지고 수집 데이터는 그대로 |
 | `08-admin` | 사용자 생성(짧은 비밀번호·중복 아이디 거절) → 권한 부여 → 그 사용자는 부여된 연결만 보고 나머지는 "찾을 수 없음", 단계별 UI(조회 → 편집 → 회수) · 두 관리자의 권한 목록 동시 편집(낡은 목록 경고, 아무것도 쓰이지 않음) · 자기 보호 · 비밀번호 재설정은 기존 세션을 끊음 · 본인 비밀번호 변경 · 비활성화는 세션·다음 로그인 차단 |
+| `09-changes` | (GPTWEB-23) MariaDB fixture에 실제 DDL(열 추가·타입 변경) → UI에서 재수집 → 개요 "지난 수집 이후 변경" 카드(추가 0 · 삭제 0 · 변경 2) → 변경 화면(목록·탭 "변경: 연결명") → 객체 상세(추가 열, 타입 이전 → 이후) → 필터 URL·뒤로 가기 → 객체 "변경" 탭 |
 
 서버 쪽(vitest, `apps/server/test`)에서 이번에 보강한 것: 가짜 제공자 훅(`fakeEmbeddingHook`), 임베딩 워커의 **모델·차원 일관성**(제공자가 선언한 차원과 다른 길이/개수의 벡터를 돌려주면 저장하지 않고 `DIMENSION_MISMATCH`로 종결 — 아래 §3), 마이그레이션 **실패 후 복구**(`migrate.test.ts`). 이미 있던 것: 마이그레이션 중간 실패 롤백(`migrate.test.ts`), 변경된 문서의 낡은 벡터 제외·삭제된 문서 제외(`vectorSearchBackendContract`), overlay 편집 시 해당 객체만 재임베딩(`embeddingWorker`, `semanticHttp`), DB 수준 차원 CHECK(`postgresStore`), 임베딩 장애 시 문자열 검색 대체(`semanticHttp`), 권한 필터 누출(`crossDb.acceptance`, `semanticHttp`).
 

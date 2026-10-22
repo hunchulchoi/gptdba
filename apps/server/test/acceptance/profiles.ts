@@ -85,6 +85,8 @@ export interface AcceptanceProfile {
   deltas: Deltas;
   /** DDL that adds a column to `audit_log` (second collection must show it). */
   addColumnStatement(schema: string): string;
+  /** GPTWEB-23: real DDL that changes the fixture between two collections (see the schema-changes step of the suite). Empty = not verified. */
+  schemaChangeStatements(schema: string): string[];
   /** A name fragment the DDL of the table `Orders` must contain, in the quoting style of the database. */
   quotedOrdersInDdl: RegExp;
   /** Version pattern a successful connection test must report. */
@@ -289,6 +291,16 @@ export const PROFILES: AcceptanceProfile[] = [
     provision: provisionPostgres,
     deltas: postgresDeltas,
     addColumnStatement: (schema) => `alter table "${schema}".audit_log add column created_by text`,
+    schemaChangeStatements: (schema) => [
+      `alter table "${schema}".audit_log add column extra_flag integer`,
+      `alter table "${schema}".categories alter column name type varchar(120)`,
+      `alter table "${schema}"."Orders" alter column status set not null`,
+      `alter table "${schema}".orders alter column memo set default 'n/a'`,
+      `create index orders_memo_ix on "${schema}".orders (memo)`,
+      `alter table "${schema}"."OrderItems" drop constraint orderitems_order_fk`,
+      `create table "${schema}".shipments (id integer primary key)`,
+      `drop table "${schema}"."Order Notes"`,
+    ],
     quotedOrdersInDdl: /CREATE TABLE [^\n]*"Orders"/i,
     versionPattern: /^\d+\.\d+/,
   },
@@ -300,6 +312,16 @@ export const PROFILES: AcceptanceProfile[] = [
     provision: provisionMariadb,
     deltas: mariadbDeltas,
     addColumnStatement: (schema) => `ALTER TABLE \`${schema}\`.\`audit_log\` ADD COLUMN created_by VARCHAR(50)`,
+    schemaChangeStatements: (schema) => [
+      `ALTER TABLE \`${schema}\`.audit_log ADD COLUMN extra_flag INT`,
+      `ALTER TABLE \`${schema}\`.categories MODIFY name VARCHAR(120)`,
+      `ALTER TABLE \`${schema}\`.\`Orders\` MODIFY status VARCHAR(20) NOT NULL`,
+      `ALTER TABLE \`${schema}\`.orders ALTER COLUMN memo SET DEFAULT 'n/a'`,
+      `CREATE INDEX orders_memo_ix ON \`${schema}\`.orders (memo)`,
+      `ALTER TABLE \`${schema}\`.\`OrderItems\` DROP FOREIGN KEY orderitems_order_fk`,
+      `CREATE TABLE \`${schema}\`.shipments (id INT PRIMARY KEY) ENGINE=InnoDB`,
+      `DROP TABLE \`${schema}\`.\`Order Notes\``,
+    ],
     quotedOrdersInDdl: /CREATE TABLE `Orders`/i,
     versionPattern: /^\d+\.\d+\.\d+/,
   },
@@ -311,6 +333,8 @@ export const PROFILES: AcceptanceProfile[] = [
     provision: provisionOracle,
     deltas: oracleDeltas,
     addColumnStatement: (schema) => `ALTER TABLE "${schema}"."audit_log" ADD ("created_by" VARCHAR2(50))`,
+    // NOT VERIFIED: no Oracle server; the suite records a todo instead of guessing DDL.
+    schemaChangeStatements: () => [],
     quotedOrdersInDdl: /CREATE TABLE "[^"]+"\."Orders"/i,
     versionPattern: /^\d+/,
   },

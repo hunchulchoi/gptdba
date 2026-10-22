@@ -10,6 +10,7 @@ import { urls } from "./lib/urls";
 import { ConnectionGate } from "./pages/ConnectionGate";
 import { ConnectionList } from "./pages/ConnectionList";
 import { ConnectionOverview } from "./pages/ConnectionOverview";
+import { ChangesPage } from "./pages/changes/ChangesPage";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { ObjectPage } from "./pages/ObjectPage";
@@ -83,6 +84,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="d" element={<DiagramList />} />
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />
+              <Route path="changes" element={<ChangesPage />} />
               <Route path="settings" element={<ConnectionSettings />} />
             </Route>
             <Route path="/admin" element={<AdminGate />}>

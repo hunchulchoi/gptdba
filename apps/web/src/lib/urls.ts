@@ -42,5 +42,14 @@ export const urls = {
   tag: (cid: string, tag: string, col?: string | null) => withCollection(`/c/${enc(cid)}/tags/${enc(tag)}`, col),
   /** Object keys tab with the relation add form open (ERD side panel "관계 추가"). */
   addRelation: (cid: string, oid: string, col?: string | null) => `/c/${enc(cid)}/o/${enc(oid)}?${col ? `collection=${enc(col)}&` : ""}tab=keys&addRelation=1`,
+  /** Schema changes between two collections; every part is optional (defaults: latest vs previous). */
+  changes: (cid: string, o: { from?: string; to?: string; kind?: string; change?: string; object?: string } = {}) => {
+    const params = new URLSearchParams();
+    for (const key of ["from", "to", "kind", "change", "object"] as const) {
+      if (o[key]) params.set(key, o[key] as string);
+    }
+    const q = params.toString();
+    return `/c/${enc(cid)}/changes${q ? `?${q}` : ""}`;
+  },
   object: (cid: string, oid: string, col?: string | null) => withCollection(`/c/${enc(cid)}/o/${enc(oid)}`, col),
 };
