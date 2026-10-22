@@ -1,4 +1,6 @@
+import path from "node:path";
 import { Pool } from "pg";
+import { resolveWebDist } from "./http/staticWeb";
 import { createDefaultAdapterRegistry } from "@gptdba/adapters";
 import { EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
 import { loadAuthConfig } from "./http/authConfig";
@@ -163,6 +165,9 @@ async function main(): Promise<void> {
     schemaVersionCheck: createPostgresSchemaVersionCheck(pool, { schema }),
     logger,
     trustProxy: authConfig.trustProxy,
+    // Production image: the built web app sits next to the server (apps/web/dist) and is served from the same origin.
+    webDist: resolveWebDist(process.env, path.resolve(__dirname, "../../web/dist")),
+    version: process.env.GPTDBA_VERSION?.trim() || undefined,
     collectorStatus: () => collector.status,
     collections: {
       runner,

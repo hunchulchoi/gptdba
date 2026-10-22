@@ -87,7 +87,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - 검색: 문자열(exact/partial)만. 의미 검색은 GPTWEB-18/19. 열 overlay 설명은 색인 안 됨, overlay 편집은 다음 수집·스윕 때 반영(GPTWEB-11에서 훅). 색인 중엔 결과가 limit보다 적을 수 있음(`indexedCollectionId`로 표시)
 - PostgreSQL DDL은 카탈로그로 재구성(테이블스페이스·소유자·권한·테이블 트리거 제외). Oracle DDL은 실서버 미검증
 - 어댑터 통합 테스트는 DB 전체 스키마를 수집하므로, 동시에 다른 `gptdba_test_*` 스키마가 있으면 흔들릴 수 있음(테스트 병렬 실행 금지)
-- 웹: 운영 정적 서빙·SPA fallback 없음(개발은 Vite 프록시, GPTWEB-13). 웹 검증은 jsdom 단위 테스트 + 스테이지 임시 스키마 Playwright 수동 점검(자동 E2E는 GPTWEB-12)
+- 웹: 운영은 서버가 apps/web/dist를 같은 origin으로 서빙(SPA fallback 포함, GPTWEB-13). 개발은 Vite 프록시. 웹 검증은 jsdom 단위 테스트 + 스테이지 임시 스키마 Playwright 수동 점검(자동 E2E는 GPTWEB-12)
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 쿠키+Origin 인증이라 IDE 클라이언트용 토큰 경로 없음
 - 감사 로그(GPTWEB-31), OIDC 미구현. 사용자 변경은 서버 로그(필드 이름만)에만 남음

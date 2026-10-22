@@ -44,6 +44,8 @@ export interface HealthResponse {
   schema?: HealthSchemaStatus;
   /** `active` = this instance runs collections (holds the collector lease); `standby` = another instance does. */
   collector?: "active" | "standby";
+  /** Deployed build (`GPTDBA_VERSION`, normally the release tag); absent when the server was started without one. */
+  version?: string;
 }
 
 // ── GPTWEB-7: collections, exclusions, collected metadata, source access ───────────────────────────────────
