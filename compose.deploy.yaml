@@ -60,6 +60,8 @@ services:
       traefik.http.routers.gptdba.rule: Host(`gptdba.devfor.link`)
       traefik.http.routers.gptdba.entrypoints: web,websecure
       traefik.http.routers.gptdba.tls: "true"
+      # 내부망(Tailscale) 전용 주소라 Cloudflare 프록시가 없다 → Traefik이 DNS-01로 직접 인증서를 받는다(엔트리포인트 기본 resolver 없음)
+      traefik.http.routers.gptdba.tls.certresolver: letsencrypt
       traefik.http.routers.gptdba.middlewares: crowdsec-bouncer@file,global-ratelimit@file,sablier-gptdba@file
       traefik.http.services.gptdba.loadbalancer.server.port: "8787"
       # Sablier: 유휴 시 컨테이너를 내리고 요청이 오면 올린다 (그룹 이름은 미들웨어 설정과 같아야 함)
