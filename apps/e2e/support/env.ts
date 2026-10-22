@@ -6,6 +6,8 @@ import path from "node:path";
 export const ROOT = path.resolve(__dirname, "../../..");
 export const RUN_DIR = path.resolve(__dirname, "../.run");
 export const STATE_FILE = path.join(RUN_DIR, "state.json");
+// .env first: E2E_API_PORT / E2E_WEB_PORT may live there and the origin below is fixed at import time.
+loadDotEnv();
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 18787);
 export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 14173);
 /** `localhost`, not 127.0.0.1: the API's CSRF check compares the Origin header with GPTDBA_ALLOWED_ORIGINS verbatim. */
@@ -49,11 +51,30 @@ export function requireEnv(name: string): string {
 
 export const hex = (bytes = 6): string => randomBytes(bytes).toString("hex");
 
+export interface ProcId {
+  pid: number;
+  lstart: string;
+  command: string;
+}
+
+/** Identity of a running process as `ps` reports it; undefined when it is gone. */
+export function procIdOf(pid: number | undefined): ProcId | undefined {
+  if (!pid) return undefined;
+  const r = spawnSync("ps", ["-o", "lstart=,command=", "-p", String(pid)], { encoding: "utf8" });
+  const line = r.stdout.trim();
+  if (r.status !== 0 || !line) return undefined;
+  // lstart is a fixed 24-character date ("Thu Oct 22 22:26:03 2026")
+  return { pid, lstart: line.slice(0, 24), command: line.slice(24).trim() };
+}
+
 export interface E2eState {
   schema: string;
   mariaDatabase: string;
   apiPid?: number;
   webPid?: number;
+  /** pid + start time + command line, to make sure a stale file never signals an unrelated process */
+  apiProc?: ProcId;
+  webProc?: ProcId;
   apiBase: string;
   webBase: string;
   users: Record<"admin" | "reader" | "editor" | "stranger", { id: string; login: string; password: string }>;

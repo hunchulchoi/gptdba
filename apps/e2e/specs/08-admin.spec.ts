@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { API, apiAs, objectPath, state, storageOf } from "../support/helpers";
+import { fillSecret, API, apiAs, objectPath, state, storageOf } from "../support/helpers";
 
 test.use({ storageState: storageOf("admin") });
 test.describe.configure({ mode: "serial" });
@@ -17,7 +17,7 @@ async function signInAsNewUser(browser: Browser, password = PASSWORD): Promise<P
   const page = await ctx.newPage();
   await page.goto("/login");
   await page.getByLabel("아이디").fill(LOGIN);
-  await page.getByLabel("비밀번호").fill(password);
+  await fillSecret(page.getByLabel("비밀번호"), password);
   await page.getByRole("button", { name: "로그인" }).click();
   return page;
 }
@@ -35,14 +35,14 @@ test("an admin creates a user in the UI; a duplicate login and a short password 
   await form.getByLabel("초기 비밀번호").fill("short");
   await form.getByRole("button", { name: "사용자 만들기" }).click();
   await expect(form.getByRole("alert")).toContainText("비밀번호는");
-  await form.getByLabel("초기 비밀번호").fill(PASSWORD);
+  await fillSecret(form.getByLabel("초기 비밀번호"), PASSWORD);
   await form.getByRole("button", { name: "사용자 만들기" }).click();
   await page.getByLabel("사용자 검색").fill(LOGIN);
   await expect(page.getByRole("row").filter({ hasText: LOGIN })).toContainText("신규 사용자");
 
   await form.getByLabel("아이디").fill(LOGIN);
   await form.getByLabel("표시 이름").fill("중복");
-  await form.getByLabel("초기 비밀번호").fill(PASSWORD);
+  await fillSecret(form.getByLabel("초기 비밀번호"), PASSWORD);
   await form.getByRole("button", { name: "사용자 만들기" }).click();
   await expect(form.getByRole("alert")).toContainText("이미 있는 아이디입니다");
 });
@@ -156,7 +156,7 @@ test("a password reset ends the user's sessions; the user signs in with the new 
   await page.getByLabel("사용자 검색").fill(LOGIN);
   await page.getByRole("button", { name: `수정: ${LOGIN}` }).click();
   const panel = page.getByRole("region", { name: "사용자 수정" });
-  await panel.getByLabel("새 비밀번호").fill(NEW);
+  await fillSecret(panel.getByLabel("새 비밀번호"), NEW);
   await panel.getByRole("button", { name: "비밀번호 재설정" }).click();
   await expect(panel.getByText("비밀번호를 변경했습니다")).toBeVisible();
 
@@ -177,12 +177,12 @@ test("a user changes their own password in the account screen", async () => {
   const page = userPage!;
   const NEWER = `Own-${randomBytes(6).toString("hex")}-pw`;
   await page.goto("/account");
-  await page.getByLabel("현재 비밀번호").fill("not-my-current-password");
-  await page.getByLabel("새 비밀번호", { exact: true }).fill(NEWER);
-  await page.getByLabel("새 비밀번호 확인").fill(NEWER);
+  await fillSecret(page.getByLabel("현재 비밀번호"), "not-my-current-password");
+  await fillSecret(page.getByLabel("새 비밀번호", { exact: true }), NEWER);
+  await fillSecret(page.getByLabel("새 비밀번호 확인"), NEWER);
   await page.getByRole("button", { name: "비밀번호 변경" }).click();
   await expect(page.getByRole("alert")).toHaveText("현재 비밀번호가 올바르지 않습니다");
-  await page.getByLabel("현재 비밀번호").fill(currentPassword);
+  await fillSecret(page.getByLabel("현재 비밀번호"), currentPassword);
   await page.getByRole("button", { name: "비밀번호 변경" }).click();
   await expect(page.getByText("비밀번호를 변경했습니다")).toBeVisible();
   currentPassword = NEWER;

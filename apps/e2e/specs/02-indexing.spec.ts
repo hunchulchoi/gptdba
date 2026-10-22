@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { API, apiAs, objectsOf, state, storageOf, waitCollectionDone } from "../support/helpers";
+import { fillSecret, API, apiAs, objectsOf, state, storageOf, waitCollectionDone } from "../support/helpers";
 
 test.use({ storageState: storageOf("admin") });
 test.describe.configure({ mode: "serial" });
@@ -32,7 +32,7 @@ test("a new connection is created in the UI, tested, and never shows its passwor
   await page.getByLabel("포트").fill(String(pg.port));
   await page.getByLabel(dbLabel, { exact: true }).fill(pg.database);
   await page.getByLabel("계정").fill(pg.username);
-  await page.getByLabel("비밀번호", { exact: true }).fill(pg.password);
+  await fillSecret(page.getByLabel("비밀번호", { exact: true }), pg.password);
   await page.getByRole("button", { name: "저장", exact: true }).click();
 
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]+\/settings$/);
@@ -55,36 +55,14 @@ test("before the first collection the connection says so and offers a start butt
   await expect(page.locator(".badge-none")).toHaveText("수집 없음");
 });
 
-test("collect from the UI: phases advance in order, then the counts match the API", async ({ page }) => {
+test("collect from the UI: the run finishes, the counts match the API and the snapshot is browsable", async ({ page }) => {
+  // Phases (대기/접속/수집/저장) are not asserted: a real collection against these databases takes 1-3 s, so whether
+  // an intermediate phase is ever observable is timing luck, and an assertion on it would pass vacuously. The phase
+  // order is covered deterministically by the server's collectionRunner tests and the web unit tests.
   const api = await apiAs("admin");
   await page.goto(`/c/${cid}`);
-  const order = ["queued", "connecting", "collecting", "saving", "done"];
-  const seen: string[] = [];
-  const uiPhases = new Set<string>();
-  let finished = false;
-  const sampler = (async () => {
-    // Sample the run's phase through the API (fast) and the status card (what the user sees, polled every 2 s).
-    while (!finished) {
-      const list = (await (await api.get(`${API}/connections/${cid}/collections?limit=1`)).json()) as { collections: { phase: string; status: string }[] };
-      const latest = list.collections[0];
-      if (latest && seen[seen.length - 1] !== latest.phase && latest.status !== "succeeded") seen.push(latest.phase);
-      const text = await statusText(page).catch(() => "");
-      const phase = /수집 중 · 단계: (대기 중|접속 중|데이터 수집|저장 중|완료|실패)/.exec(text)?.[1];
-      if (phase) uiPhases.add(phase);
-      await page.waitForTimeout(40);
-    }
-  })();
   await page.getByTestId("collection-status").getByRole("button", { name: "수집 시작" }).click();
   await expect(page.getByTestId("collection-status")).toContainText("마지막 수집 완료", { timeout: 90_000 });
-  finished = true;
-  await sampler;
-  test.info().annotations.push({ type: "phases (api)", description: seen.join(" > ") }, { type: "phases (ui)", description: [...uiPhases].join(", ") || "none caught between polls" });
-  console.log(`phases (api): ${seen.join(" > ")}; (ui): ${[...uiPhases].join(", ") || "none caught between polls"}`);
-  const indexes = seen.map((p) => order.indexOf(p));
-  expect(indexes.every((i) => i >= 0), `unknown phase in ${seen.join(",")}`).toBe(true);
-  expect([...indexes].sort((x, y) => x - y)).toEqual(indexes); // never goes backwards
-  const labels = ["대기 중", "접속 중", "데이터 수집", "저장 중", "완료"];
-  for (const phase of uiPhases) expect(labels).toContain(phase);
 
   const done = await waitCollectionDone(api, cid);
   expect(done.status).toBe("succeeded");
@@ -93,7 +71,6 @@ test("collect from the UI: phases advance in order, then the counts match the AP
   expect(text).toMatch(/열 \d+ · FK \d+/);
   expect(done.counts!.objects).toBeGreaterThan(10);
   await expect(page.locator(".badge-succeeded")).toHaveText("수집 완료");
-  // The new snapshot is browsable and complete: the tree and the API agree.
   const tables = await objectsOf(api, cid, "table");
   expect(tables.length).toBeGreaterThan(5);
   await page.getByRole("navigation", { name: "객체 트리" }).getByRole("button", { name: /펼치기$/ }).first().click();
@@ -109,7 +86,7 @@ test("failure recovery: a wrong password fails with the fixed message and keeps 
 
   await page.goto(`/c/${cid}/settings?tab=info`);
   await page.getByRole("button", { name: "바꾸기" }).click();
-  await page.getByLabel("새 비밀번호").fill("wrong-password-for-e2e");
+  await fillSecret(page.getByLabel("새 비밀번호"), "wrong-password-for-e2e");
   await page.getByRole("button", { name: "저장", exact: true }).click();
   await expect(page.getByText("저장했습니다")).toBeVisible();
   await page.getByRole("button", { name: "연결 테스트" }).click();
@@ -145,7 +122,7 @@ test("failure recovery: fixing the password lets the next collection succeed", a
   const { pg } = state();
   await page.goto(`/c/${cid}/settings?tab=info`);
   await page.getByRole("button", { name: "바꾸기" }).click();
-  await page.getByLabel("새 비밀번호").fill(pg.password);
+  await fillSecret(page.getByLabel("새 비밀번호"), pg.password);
   await page.getByRole("button", { name: "저장", exact: true }).click();
   await expect(page.getByText("저장했습니다")).toBeVisible();
   await page.getByRole("button", { name: "연결 테스트" }).click();

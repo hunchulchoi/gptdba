@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiAs, enc, loginViaForm, objectNamed, objectPath, state, storageOf } from "../support/helpers";
+import { fillSecret, apiAs, enc, loginViaForm, objectNamed, objectPath, state, storageOf } from "../support/helpers";
 
 const NO_SESSION = { cookies: [], origins: [] };
 
@@ -21,7 +21,7 @@ test.describe("login", () => {
   test("a wrong password shows the fixed message and stays on the form", async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("아이디").fill(state().users.reader.login);
-    await page.getByLabel("비밀번호").fill("definitely-not-the-password");
+    await fillSecret(page.getByLabel("비밀번호"), "definitely-not-the-password");
     await page.getByRole("button", { name: "로그인" }).click();
     await expect(page.getByRole("alert")).toHaveText("아이디 또는 비밀번호가 올바르지 않습니다");
     await expect(page).toHaveURL(/\/login$/);

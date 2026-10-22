@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+// support/env loads .env first, so E2E_* ports and the browser channel below see it.
 import { WEB_ORIGIN } from "./support/env";
 
 /**
@@ -24,7 +25,10 @@ export default defineConfig({
     baseURL: WEB_ORIGIN,
     locale: "ko-KR",
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    // No traces or videos: they record request bodies and typed values (database passwords). Screenshots only; password
+    // inputs render as dots and secrets are entered through fillSecret(), so call logs never contain them either.
+    trace: "off",
+    video: "off",
     ...(channel === "chromium" ? {} : { channel }),
     viewport: { width: 1440, height: 900 },
   },

@@ -1,4 +1,4 @@
-import { expect, request as pwRequest, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request as pwRequest, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { RUN_DIR, WEB_ORIGIN, readState, type E2eState } from "./env";
 
@@ -37,12 +37,24 @@ export async function objectNamed(api: APIRequestContext, cid: string, kind: str
 export const enc = encodeURIComponent;
 export const objectPath = (cid: string, oid: string, query = ""): string => `/c/${enc(cid)}/o/${enc(oid)}${query}`;
 
+/**
+ * Types a secret without it appearing in Playwright's call log (`fill("<value>")` is printed in error messages, the
+ * HTML report and error-context files). Sets the value through the DOM and fires the events React listens to.
+ */
+export async function fillSecret(locator: Locator, value: string): Promise<void> {
+  await locator.evaluate((el, v) => {
+    const input = el as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+}
+
 /** Signs in through the login form (for specs that start without a stored session). */
 export async function loginViaForm(page: Page, user: UserKey, next?: string): Promise<void> {
   const creds = state().users[user];
   await page.goto(next ? `/login?next=${enc(next)}` : "/login");
   await page.getByLabel("아이디").fill(creds.login);
-  await page.getByLabel("비밀번호").fill(creds.password);
+  await fillSecret(page.getByLabel("비밀번호"), creds.password);
   await page.getByRole("button", { name: "로그인" }).click();
 }
 

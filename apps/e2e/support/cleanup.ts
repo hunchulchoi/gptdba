@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { Client as PgClient } from "pg";
 import { createConnection as createMariadbConnection } from "mariadb";
-import { RUN_DIR, STATE_FILE, hex, loadDotEnv } from "./env";
+import { ProcId, RUN_DIR, STATE_FILE, hex, loadDotEnv, procIdOf } from "./env";
 
 /** Parses postgres:// or mariadb:// URLs. Never log the result. */
 export function parseUrl(url: string, defaultPort: number) {
@@ -17,8 +17,11 @@ export function parseUrl(url: string, defaultPort: number) {
   };
 }
 
-async function stop(pid: number | undefined): Promise<void> {
-  if (!pid) {
+async function stop(recorded: ProcId | undefined): Promise<void> {
+  const pid = recorded?.pid;
+  const now = procIdOf(pid);
+  // Only signal the process we started: same pid, same start time, same command line. Anything else is a stale pid.
+  if (!recorded || !pid || !now || now.lstart !== recorded.lstart || now.command !== recorded.command) {
     return;
   }
   try {
@@ -86,9 +89,9 @@ export async function cleanupFromState(): Promise<void> {
   if (!existsSync(STATE_FILE)) {
     return;
   }
-  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { apiPid?: number; webPid?: number; schema?: string; mariaDatabase?: string };
-  await stop(state.webPid);
-  await stop(state.apiPid);
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { apiProc?: ProcId; webProc?: ProcId; schema?: string; mariaDatabase?: string };
+  await stop(state.webProc);
+  await stop(state.apiProc);
   const failures: unknown[] = [];
   if (state.schema) {
     await dropSchema(state.schema).catch((e) => failures.push(e));

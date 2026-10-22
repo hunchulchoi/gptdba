@@ -6,7 +6,7 @@ import { request } from "@playwright/test";
 import { createConnection as createMariadbConnection } from "mariadb";
 import { acceptanceStatements } from "../../packages/adapters/test/fixtures/acceptance/load";
 import { cleanupFromState, parseUrl } from "./support/cleanup";
-import { API_PORT, E2eState, ROOT, RUN_DIR, STATE_FILE, WEB_ORIGIN, WEB_PORT, hex, loadDotEnv, requireEnv } from "./support/env";
+import { API_PORT, E2eState, ROOT, RUN_DIR, STATE_FILE, WEB_ORIGIN, WEB_PORT, hex, loadDotEnv, procIdOf, requireEnv } from "./support/env";
 
 type Partial2 = Partial<E2eState> & { schema: string; mariaDatabase: string };
 
@@ -20,6 +20,12 @@ const FAKE_CONCEPTS = JSON.stringify({
   감사: "audit",
   로그: "log",
 });
+
+/** Values the post-run check (scripts/check-secrets.mjs) must not find in any retained artifact. */
+function writeSecrets(users: E2eState["users"]): void {
+  const values = Object.values(users).map((u) => u.password);
+  writeFileSync(path.join(RUN_DIR, "secrets.json"), JSON.stringify(values));
+}
 
 function save(state: Partial2): void {
   writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
@@ -147,6 +153,7 @@ async function setup(state: Partial2, databaseUrl: string, pgSource: ReturnType<
   }
   state.users = users;
   save(state);
+  writeSecrets(users);
 
   // 2. Source fixture databases.
   state.maria = await provisionMaria(state.mariaDatabase);
@@ -157,6 +164,7 @@ async function setup(state: Partial2, databaseUrl: string, pgSource: ReturnType<
   console.log("[e2e] starting API and web");
   const api = startProcess("api", "node", ["dist/main.js"], serverDir, serverEnv);
   state.apiPid = api.pid;
+  state.apiProc = procIdOf(api.pid);
   save(state);
   const webDir = path.join(ROOT, "apps/web");
   const web = startProcess("web", path.join(ROOT, "node_modules/.bin/vite"), ["preview", "--host", "127.0.0.1", "--port", String(WEB_PORT), "--strictPort"], webDir, {
@@ -165,6 +173,7 @@ async function setup(state: Partial2, databaseUrl: string, pgSource: ReturnType<
     GPTDBA_API_TARGET: apiBase,
   });
   state.webPid = web.pid;
+  state.webProc = procIdOf(web.pid);
   save(state);
   await waitFor(`${apiBase}/api/v1/health`, "API");
   await waitFor(`http://127.0.0.1:${WEB_PORT}/`, "web");
