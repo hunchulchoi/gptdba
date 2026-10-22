@@ -1,39 +1,69 @@
-import { useEffect, useState } from "react";
-import { fetchHealth, HealthResult } from "./api/client";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
+import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { createApi } from "./api/endpoints";
+import { ApiRequestError, createHttp, type FetchLike } from "./api/http";
+import { Shell } from "./components/Shell";
+import { EnvContext } from "./context";
+import { urls } from "./lib/urls";
+import { ConnectionGate } from "./pages/ConnectionGate";
+import { ConnectionList } from "./pages/ConnectionList";
+import { ConnectionOverview } from "./pages/ConnectionOverview";
+import { Login } from "./pages/Login";
+import { NotFound } from "./pages/NotFound";
+import { ObjectPage } from "./pages/ObjectPage";
+import { SchemaPage } from "./pages/SchemaPage";
 
-export function App() {
-  const [result, setResult] = useState<HealthResult | undefined>();
-
-  useEffect(() => {
-    let active = true;
-    void fetchHealth().then((r) => {
-      if (active) {
-        setResult(r);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: 24 }}>
-      <h1>GPTDBA</h1>
-      <p data-testid="status">{describe(result)}</p>
-    </main>
-  );
+export interface AppProps {
+  /** Injected in tests; defaults to the global fetch. */
+  fetch?: FetchLike;
+  /** Poll interval while a collection runs (default 2s). */
+  pollIntervalMs?: number;
 }
 
-function describe(result: HealthResult | undefined): string {
-  if (!result) {
-    return "Checking...";
-  }
-  if (result.kind === "ok") {
-    return "Server status: ok";
-  }
-  if (result.kind === "degraded") {
-    const db = result.health.db;
-    return `Server status: degraded (${db.connected ? "db connected" : `db error ${db.error}`})`;
-  }
-  return `Server status: error (${result.message})`;
+/** Must be rendered inside a Router (BrowserRouter in main.tsx, MemoryRouter in tests). */
+export function App({ fetch: fetchImpl, pollIntervalMs = 2000 }: AppProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const navigateRef = useRef(navigate);
+  const locationRef = useRef(location);
+  navigateRef.current = navigate;
+  locationRef.current = location;
+
+  const { client, env } = useMemo(() => {
+    // Any 401 (session expired / not signed in) sends the user to the login screen and back afterwards.
+    const onError = (error: unknown) => {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        const here = locationRef.current;
+        if (here.pathname !== "/login") {
+          navigateRef.current(urls.login(here.pathname + here.search), { replace: true });
+        }
+      }
+    };
+    const queryClient = new QueryClient({
+      queryCache: new QueryCache({ onError }),
+      mutationCache: new MutationCache({ onError }),
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
+    });
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), pollIntervalMs } };
+  }, [fetchImpl, pollIntervalMs]);
+
+  return (
+    <QueryClientProvider client={client}>
+      <EnvContext.Provider value={env}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<Shell />}>
+            <Route path="/" element={<ConnectionList />} />
+            <Route path="/c/:cid" element={<ConnectionGate />}>
+              <Route index element={<ConnectionOverview />} />
+              <Route path="s/:schema" element={<SchemaPage />} />
+              <Route path="o/:oid" element={<ObjectPage />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Routes>
+      </EnvContext.Provider>
+    </QueryClientProvider>
+  );
 }
