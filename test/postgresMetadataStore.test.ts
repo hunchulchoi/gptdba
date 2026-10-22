@@ -85,7 +85,7 @@ describe.skipIf(!TEST_DATABASE_URL)("PostgreSQL metadata store", () => {
     const stores = new PostgresProfileMetadataStores(pool, schema);
     const hostile = "x'; drop table metadata_snapshots; --";
     await stores.forProfile(hostile).saveMetadata({ id: "index:hostile:1", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
-    expect(await stores.forProfile(hostile).listTables()).toHaveLength(4);
+    expect(await stores.forProfile(hostile).listSchemaObjects()).toHaveLength(4);
     expect(await stores.forProfile("x").getLatestRun()).toBeUndefined();
   });
 
@@ -95,15 +95,15 @@ describe.skipIf(!TEST_DATABASE_URL)("PostgreSQL metadata store", () => {
     await writer.saveMetadata({ id: "index:cache:1", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
 
     queries = [];
-    await reader.listTables();
-    await reader.listTables();
+    await reader.listSchemaObjects();
+    await reader.listSchemaObjects();
     expect(queries.filter((text) => /s\.metadata/.test(text))).toHaveLength(1);
 
     await writer.saveMetadata(
       { id: "index:cache:2", startedAt: "2026-01-02T00:00:00.000Z" },
-      { ...sampleMetadata, tables: sampleMetadata.tables.slice(0, 1) },
+      { ...sampleMetadata, objects: sampleMetadata.objects.slice(0, 1) },
     );
-    expect(await reader.listTables()).toHaveLength(1);
+    expect(await reader.listSchemaObjects()).toHaveLength(1);
     expect((await reader.getLatestRun())?.id).toBe("index:cache:2");
     expect(queries.filter((text) => /s\.metadata/.test(text))).toHaveLength(2);
   });

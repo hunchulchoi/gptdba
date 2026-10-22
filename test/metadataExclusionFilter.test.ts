@@ -10,7 +10,7 @@ describe("filterMetadataByExclusionRules", () => {
     });
 
     expect(result.excludedTableCount).toBe(1);
-    expect(result.metadata.tables.map((table) => table.id)).not.toContain("table:orders");
+    expect(result.metadata.objects.map((table) => table.id)).not.toContain("table:orders");
     expect(result.metadata.columns.map((column) => column.tableId)).not.toContain("table:orders");
     expect(result.metadata.foreignKeys).toEqual([
       expect.objectContaining({ id: "fk:order_items.products" }),
@@ -23,7 +23,7 @@ describe("filterMetadataByExclusionRules", () => {
       patterns: ["^public\\.order_"],
     });
 
-    expect(result.metadata.tables.map((table) => table.id)).not.toContain("table:order_items");
-    expect(result.metadata.tables.map((table) => table.id)).toContain("table:orders");
+    expect(result.metadata.objects.map((table) => table.id)).not.toContain("table:order_items");
+    expect(result.metadata.objects.map((table) => table.id)).toContain("table:orders");
   });
 });

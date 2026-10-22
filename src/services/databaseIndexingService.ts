@@ -1,4 +1,4 @@
-import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata } from "../domain/types";
+import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata, SchemaObjectMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
 import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
@@ -119,7 +119,7 @@ export class DatabaseIndexingService {
       return;
     }
 
-    const collectedTables = metadata.tables.filter(isCollectedTable);
+    const collectedTables = metadata.objects.filter(isCollectedTable);
     const overlay = await this.overlayStore.getOverlay?.(profileId);
     const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
     for (const table of collectedTables) {
@@ -136,7 +136,7 @@ export class DatabaseIndexingService {
   }
 }
 
-function isCollectedTable(table: DatabaseMetadata["tables"][number]): table is RelationalSchemaObjectMetadata {
+function isCollectedTable(table: SchemaObjectMetadata): table is RelationalSchemaObjectMetadata {
   return table.kind === "table";
 }
 
@@ -144,7 +144,7 @@ function formatIndexedMetadataCounts(metadata: DatabaseMetadata): string {
   const tableKinds = ["table", "view", "procedure", "function", "package", "trigger", "sequence"] as const;
   const objectParts = tableKinds
     .map((kind) => {
-      const count = metadata.tables.filter((table) => table.kind === kind).length;
+      const count = metadata.objects.filter((table) => table.kind === kind).length;
       return count > 0 ? `${count} ${kind}${count === 1 ? "" : "s"}` : undefined;
     })
     .filter(Boolean);

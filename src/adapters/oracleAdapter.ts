@@ -1,5 +1,5 @@
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
+import { DbAdapter, DbAdapterCapabilities, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface OracleMetadataRow {
   owner: string;
@@ -161,6 +161,14 @@ interface OracleVersionRow {
 export class OracleAdapter implements DbAdapter {
   readonly id = "oracle";
   readonly displayName = "Oracle";
+  readonly capabilities: DbAdapterCapabilities = {
+    // ORACLE_TABLE_SQL / ORACLE_SCHEMA_OBJECT_SQL introspect these; oracleDdlObjectType maps every kind to DBMS_METADATA.GET_DDL.
+    objectKinds: ["table", "view", "procedure", "function", "package", "trigger", "sequence"],
+    sourceKinds: ["table", "view", "procedure", "function", "package", "trigger", "sequence"],
+    dataPreview: true,
+    foreignKeys: true,
+    indexes: true,
+  };
 
   async testConnection(profile: ConnectionProfile, password: string): Promise<ConnectionTestResult> {
     let connection: OracleConnection | undefined;
@@ -392,7 +400,7 @@ export function normalizeOracleMetadataRows(
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
-  const tableMap = new Map<string, DatabaseMetadata["tables"][number]>();
+  const tableMap = new Map<string, DatabaseMetadata["objects"][number]>();
   const columns: DatabaseMetadata["columns"] = [];
 
   for (const row of rows) {
@@ -463,7 +471,7 @@ export function normalizeOracleMetadataRows(
       version: formatOracleServerVersion(serverVersion),
     },
     schemas: [...schemaMap.values()],
-    tables: [...tableMap.values()],
+    objects: [...tableMap.values()],
     columns,
     primaryKeys: normalizeOraclePrimaryKeys(primaryKeyRows),
     foreignKeys: normalizeOracleForeignKeys(foreignKeyRows),

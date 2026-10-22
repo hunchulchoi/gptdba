@@ -114,7 +114,7 @@ describe("normalizeOracleMetadataRows", () => {
       version: "21c Express Edition Release 21.0.0.0.0",
     });
     expect(metadata.schemas).toEqual([{ id: "schema:APP", catalogId: "catalog:XEPDB1", name: "APP" }]);
-    expect(metadata.tables).toEqual([
+    expect(metadata.objects).toEqual([
       {
         id: "table:APP.CUSTOMERS",
         schemaId: "schema:APP",

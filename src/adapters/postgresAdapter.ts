@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
-import { DbAdapter, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
+import { DbAdapter, DbAdapterCapabilities, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
 export interface PostgresMetadataRow {
   table_schema: string;
@@ -98,6 +98,14 @@ cross join table_columns
 export class PostgresAdapter implements DbAdapter {
   readonly id = "postgres";
   readonly displayName = "PostgreSQL";
+  readonly capabilities: DbAdapterCapabilities = {
+    // information_schema tables/views + routines + sequences + triggers; no packages. POSTGRES_OBJECT_SOURCE_SQL has no trigger branch.
+    objectKinds: ["table", "view", "procedure", "function", "trigger", "sequence"],
+    sourceKinds: ["table", "view", "procedure", "function", "sequence"],
+    dataPreview: true,
+    foreignKeys: true,
+    indexes: true,
+  };
 
   async testConnection(profile: ConnectionProfile, password: string): Promise<ConnectionTestResult> {
     const client = createClient(profile, password);
@@ -318,7 +326,7 @@ export function normalizePostgresMetadataRows(
 ): DatabaseMetadata {
   const catalog = { id: `catalog:${catalogName}`, name: catalogName };
   const schemaMap = new Map<string, DatabaseMetadata["schemas"][number]>();
-  const tableMap = new Map<string, DatabaseMetadata["tables"][number]>();
+  const tableMap = new Map<string, DatabaseMetadata["objects"][number]>();
   const columns: DatabaseMetadata["columns"] = [];
 
   for (const row of rows) {
@@ -385,7 +393,7 @@ export function normalizePostgresMetadataRows(
       version: formatPostgresServerVersion(serverVersion),
     },
     schemas: [...schemaMap.values()],
-    tables: [...tableMap.values()],
+    objects: [...tableMap.values()],
     columns,
     primaryKeys: normalizePostgresPrimaryKeys(primaryKeyRows),
     foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),

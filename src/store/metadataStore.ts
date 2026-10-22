@@ -9,9 +9,11 @@ import {
   PrimaryKeyMetadata,
   SearchQuery,
   SearchResult,
+  RelationalSchemaObjectKind,
+  RelationalSchemaObjectMetadata,
+  SchemaObjectKind,
   SchemaObjectMetadata,
   SchemaMetadata,
-  TableMetadata,
 } from "../domain/types";
 
 export interface KeyColumnsForTable {
@@ -26,16 +28,31 @@ export interface IngestionRun {
   warnings?: string[];
 }
 
+export interface SchemaObjectFilter {
+  schemaId?: string;
+  kinds?: SchemaObjectKind[];
+}
+
+export interface RelationalObjectFilter {
+  schemaId?: string;
+  kinds?: RelationalSchemaObjectKind[];
+}
+
+/**
+ * Common schema-object API (every kind) plus a relational-only API. Column, key, index and graph
+ * queries take table/view ids; ids of other kinds yield empty results and never become graph nodes.
+ */
 export interface MetadataStore {
   saveMetadata(run: IngestionRun, metadata: DatabaseMetadata): Promise<void>;
   getLatestRun(): Promise<IngestionRun | undefined>;
   getServerMetadata(): Promise<DatabaseServerMetadata | undefined>;
   searchEntities(query: SearchQuery): Promise<SearchResult[]>;
   listSchemas(): Promise<SchemaMetadata[]>;
-  listSchemaObjects(): Promise<SchemaObjectMetadata[]>;
+  listSchemaObjects(filter?: SchemaObjectFilter): Promise<SchemaObjectMetadata[]>;
   getSchemaObject(objectId: string): Promise<SchemaObjectMetadata | undefined>;
-  listTables(): Promise<TableMetadata[]>;
-  getTable(tableId: string): Promise<TableMetadata | undefined>;
+  listRelationalObjects(filter?: RelationalObjectFilter): Promise<RelationalSchemaObjectMetadata[]>;
+  /** Undefined for unknown ids and for non-relational objects. */
+  getRelationalObject(objectId: string): Promise<RelationalSchemaObjectMetadata | undefined>;
   getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>>;
   getKeyColumnsForTables(tableIds: string[]): Promise<Record<string, KeyColumnsForTable>>;
   getPrimaryKeysForTables(tableIds: string[]): Promise<Record<string, PrimaryKeyMetadata[]>>;

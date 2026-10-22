@@ -24,7 +24,7 @@ export interface TableSearchOptions {
 }
 
 export async function searchTableMetadata(
-  store: Pick<MetadataStore, "listTables"> & Partial<Pick<MetadataStore, "getColumnsForTables">>,
+  store: Pick<MetadataStore, "listRelationalObjects"> & Partial<Pick<MetadataStore, "getColumnsForTables">>,
   overlayStore: TableSearchOverlayReader,
   profileId: string,
   query: string,
@@ -38,10 +38,10 @@ export async function searchTableMetadata(
   const includeInactive = options.includeInactive ?? true;
   const includeColumns = options.includeColumns ?? false;
   const limit = options.limit ?? 20;
-  const [tables, overlay] = await Promise.all([store.listTables(), overlayStore.getOverlay(profileId)]);
+  const [tables, overlay] = await Promise.all([store.listRelationalObjects(), overlayStore.getOverlay(profileId)]);
   const metadataByTableId = new Map(overlay.tableMetadata.map((metadata) => [metadata.tableId, metadata]));
   const columnMetadataByColumnId = new Map(overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
-  const searchableTables = tables.filter(isSearchableTableOrView)
+  const searchableTables = tables
     .filter((table) => !options.schemaId || table.schemaId === options.schemaId)
     .filter((table) => includeInactive || metadataByTableId.get(table.id)?.usageStatus !== "inactive");
   const tableResults = searchableTables
@@ -62,12 +62,8 @@ export async function searchTableMetadata(
     .slice(0, limit);
 }
 
-function isSearchableTableOrView(table: TableMetadata): table is TableMetadata & { kind: "table" | "view" } {
-  return table.kind === "table" || table.kind === "view";
-}
-
 function scoreTable(
-  table: TableMetadata & { kind: "table" | "view" },
+  table: TableMetadata,
   metadata: TableMetadataOverlay | undefined,
   terms: string[],
 ): TableSearchCandidate | undefined {

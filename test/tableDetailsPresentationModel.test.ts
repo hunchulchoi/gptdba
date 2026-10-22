@@ -1,10 +1,11 @@
+import { isRelationalObject } from "../src/domain/schemaObjects";
 import { describe, expect, it } from "vitest";
 import { createTableDetailsPresentationModel } from "../src/core/tableDetailsPresentationModel";
 import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 
 describe("createTableDetailsPresentationModel", () => {
   it("builds a table properties model with columns, keys, indexes, relationships, and editable overlay metadata", () => {
-    const table = sampleMetadata.tables.find((candidate) => candidate.id === "table:orders");
+    const table = sampleMetadata.objects.filter(isRelationalObject).find((candidate) => candidate.id === "table:orders");
     const schema = sampleMetadata.schemas[0];
     const columns = [
       ...sampleMetadata.columns.filter((column) => column.tableId === "table:orders"),
@@ -24,7 +25,7 @@ describe("createTableDetailsPresentationModel", () => {
       (key) => key.sourceTableId === "table:orders" || key.targetTableId === "table:orders",
     );
     const tablesWithComments = new Map(
-      sampleMetadata.tables.map((candidate) => [
+      sampleMetadata.objects.map((candidate) => [
         candidate.id,
         candidate.id === "table:orders"
           ? { ...candidate, comment: "Order header" }
@@ -61,7 +62,7 @@ describe("createTableDetailsPresentationModel", () => {
           centerTableId: "table:orders",
           nodes: [
             table!,
-            sampleMetadata.tables.find((candidate) => candidate.id === "table:customers")!,
+            sampleMetadata.objects.filter(isRelationalObject).find((candidate) => candidate.id === "table:customers")!,
           ],
           edges: sampleMetadata.foreignKeys.filter((key) => key.id === "fk:orders.customer_id"),
         },

@@ -48,7 +48,7 @@ describe("normalizePostgresMetadataRows", () => {
       version: "15.17 (Debian 15.17-1.pgdg12+1)",
     });
     expect(metadata.schemas).toEqual([{ id: "schema:public", catalogId: "catalog:shop", name: "public" }]);
-    expect(metadata.tables).toEqual([
+    expect(metadata.objects).toEqual([
       {
         id: "table:orders",
         schemaId: "schema:public",
@@ -131,8 +131,8 @@ describe("normalizePostgresMetadataRows", () => {
       ],
     );
 
-    expect(metadataWithObjects.tables).toEqual([
-      ...metadata.tables,
+    expect(metadataWithObjects.objects).toEqual([
+      ...metadata.objects,
       {
         id: "procedure:public.refresh_orders",
         schemaId: "schema:public",
@@ -167,7 +167,7 @@ describe("normalizePostgresMetadataRows", () => {
       { id: "schema:public", catalogId: "catalog:shop", name: "public" },
       { id: "schema:analytics", catalogId: "catalog:shop", name: "analytics" },
     ]);
-    expect(metadata.tables).toEqual([
+    expect(metadata.objects).toEqual([
       {
         id: "table:orders",
         schemaId: "schema:public",
@@ -313,11 +313,11 @@ describe("normalizePostgresMetadataRows", () => {
       },
     ]);
 
-    expect(metadata.tables.map((table) => table.id)).toEqual([
+    expect(metadata.objects.map((table) => table.id)).toEqual([
       "table:~analytics~2Eorders",
       "table:analytics.orders",
     ]);
-    expect(new Set(metadata.tables.map((table) => table.id)).size).toBe(2);
+    expect(new Set(metadata.objects.map((table) => table.id)).size).toBe(2);
     expect(metadata.columns.map((column) => column.id)).toEqual([
       "column:~analytics~2Eorders.id",
       "column:analytics.orders.id",

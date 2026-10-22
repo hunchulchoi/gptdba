@@ -1,3 +1,4 @@
+import { normalizeDatabaseMetadata } from "../../domain/schemaObjects";
 import { DatabaseMetadata } from "../../domain/types";
 import { IngestionRun, MetadataNotIndexedError } from "../metadataStore";
 import { SnapshotMetadataStore, StoredMetadata } from "../snapshotMetadataStore";
@@ -83,7 +84,7 @@ export class PostgresMetadataStore extends SnapshotMetadataStore {
         ...(row.completed_at ? { completedAt: toIso(row.completed_at) } : {}),
         ...(warnings.length > 0 ? { warnings } : {}),
       },
-      metadata: row.metadata as DatabaseMetadata,
+      metadata: normalizeDatabaseMetadata(row.metadata),
     };
     this.cached = { version: `${row.run_id}@${row.version}`, snapshot };
     return snapshot;

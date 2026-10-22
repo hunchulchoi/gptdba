@@ -1,4 +1,4 @@
-import { DatabaseMetadata, TableMetadata } from "../domain/types";
+import { DatabaseMetadata, SchemaObjectMetadata } from "../domain/types";
 import { IndexExclusionRules } from "../profiles/databaseProfiles";
 
 export interface MetadataFilterResult {
@@ -13,7 +13,7 @@ export function filterMetadataByExclusionRules(
   const exactIds = new Set(rules.tableIds);
   const patterns = rules.patterns.map((pattern) => new RegExp(pattern));
   const excludedTableIds = new Set(
-    metadata.tables
+    metadata.objects
       .filter((table) => exactIds.has(table.id) || patterns.some((pattern) => pattern.test(tableQualifiedName(metadata, table))))
       .map((table) => table.id),
   );
@@ -30,7 +30,7 @@ export function filterMetadataByExclusionRules(
     excludedTableCount: excludedTableIds.size,
     metadata: {
       ...metadata,
-      tables: metadata.tables.filter((table) => !excludedTableIds.has(table.id)),
+      objects: metadata.objects.filter((table) => !excludedTableIds.has(table.id)),
       columns: metadata.columns.filter((column) => !excludedTableIds.has(column.tableId)),
       primaryKeys: metadata.primaryKeys.filter((key) => !excludedTableIds.has(key.tableId)),
       foreignKeys: metadata.foreignKeys.filter(
@@ -44,7 +44,7 @@ export function filterMetadataByExclusionRules(
   };
 }
 
-function tableQualifiedName(metadata: DatabaseMetadata, table: TableMetadata): string {
+function tableQualifiedName(metadata: DatabaseMetadata, table: SchemaObjectMetadata): string {
   const schema = metadata.schemas.find((candidate) => candidate.id === table.schemaId);
   return schema ? `${schema.name}.${table.name}` : table.name;
 }
