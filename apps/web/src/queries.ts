@@ -2,8 +2,10 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useRef } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { CollectionSummaryDto } from "@gptdba/core";
+import type { SearchResponseDto } from "@gptdba/core";
 import { useEnv, useTabs } from "./context";
 import { levelAtLeast } from "./lib/levels";
+import { tabPath } from "./lib/tabs";
 import type { ConnectionLevel } from "@gptdba/core";
 
 export const OBJECT_PAGE_SIZE = 500;
@@ -143,14 +145,58 @@ export function useColumns(cid: string, oid: string, col: string | undefined, en
   return useQuery({ queryKey: dataKey(cid, col, "columns", oid), enabled, queryFn: () => api.columns(cid, oid, col) });
 }
 
-/** Registers the current screen as a tab once its title is known. */
+export function useKeys(cid: string, oid: string, col: string | undefined, enabled: boolean) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: dataKey(cid, col, "keys", oid), enabled, queryFn: () => api.keys(cid, oid, col) });
+}
+
+export function useIndexes(cid: string, oid: string, col: string | undefined, enabled: boolean) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: dataKey(cid, col, "indexes", oid), enabled, queryFn: () => api.indexes(cid, oid, col) });
+}
+
+/** DDL is read from the source database: only when asked for (`enabled`), never retried or refetched on its own. */
+export function useDdl(cid: string, oid: string, col: string | undefined, enabled: boolean) {
+  const { api } = useEnv();
+  return useQuery({
+    // Outside ["conn", cid, "data"]: a finished collection must not re-query the source DB for DDL.
+    queryKey: ["conn", cid, "ddl", col ?? null, oid],
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: () => api.ddl(cid, oid, col),
+  });
+}
+
+export const SEARCH_PAGE_SIZE = 20;
+
+/** Search always covers the latest collection, so its cache key has no collection (and is invalidated with the rest). */
+export function useSearch(cid: string, q: string, kind: string | undefined, enabled: boolean) {
+  const { api, pollIntervalMs } = useEnv();
+  return useInfiniteQuery({
+    queryKey: dataKey(cid, undefined, "search", q, kind ?? null),
+    enabled,
+    // While the index is behind the latest collection, keep refetching (all loaded pages) until it catches up.
+    refetchInterval: (query: { state: { data?: { pages: SearchResponseDto[] } } }) => {
+      const first = query.state.data?.pages[0];
+      return first !== undefined && first.indexedCollectionId !== first.collectionId ? pollIntervalMs : false;
+    },
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => api.search(cid, { q, limit: SEARCH_PAGE_SIZE, ...(kind ? { kind } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/** Registers the current screen as a tab once its title is known (view-only params like `?tab=` are not part of the tab). */
 export function useRegisterTab(title: string | undefined): void {
   const { open } = useTabs();
   const location = useLocation();
-  const path = location.pathname + location.search;
+  const url = location.pathname + location.search;
+  const path = tabPath(url);
   useEffect(() => {
     if (title) {
-      open({ path, title });
+      open({ path, title, ...(url !== path ? { url } : {}) });
     }
-  }, [open, path, title]);
+  }, [open, path, url, title]);
 }

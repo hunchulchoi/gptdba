@@ -51,6 +51,8 @@ export interface CollectionRunnerOptions {
   maxObjects?: number;
   maxColumns?: number;
   maxBytes?: number;
+  /** Upper bound of one search indexing step (default 10 minutes; large connections index tens of thousands of objects). */
+  searchIndexTimeoutMs?: number;
   /** Upper bound of one retention (prune) step (default 10s). */
   retentionTimeoutMs?: number;
   /** Periodic retention sweep of every connection while active (default 1h; 0 disables). */
@@ -68,7 +70,13 @@ export interface CollectionRunnerDeps {
   authorize?: (userId: string, connectionId: string) => Promise<boolean>;
   /** Retention after a run ends (pruneCollections). Failures are logged, never change the run's outcome. */
   retention?: (connectionId: string) => Promise<unknown>;
-  /** Every connection id, for the periodic retention sweep. */
+  /**
+   * Brings the search index of a connection up to date with its latest published collection (idempotent). Called right
+   * after a publish (detached from the run, so the connection can be collected again), on activation
+   * and on every sweep for each connection. Failures are logged, never change the run's outcome.
+   */
+  indexSearch?: (connectionId: string, signal: AbortSignal) => Promise<unknown>;
+  /** Every connection id, for the periodic retention and search reconcile sweep. */
   listConnectionIds?: () => Promise<string[]>;
   log?: RunnerLogger;
   options?: CollectionRunnerOptions;
@@ -84,6 +92,7 @@ export const DEFAULT_MAX_OBJECTS = 200_000;
 export const DEFAULT_MAX_COLUMNS = 2_000_000;
 export const DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
 export const DEFAULT_RETENTION_TIMEOUT_MS = 10_000;
+export const DEFAULT_SEARCH_INDEX_TIMEOUT_MS = 10 * 60 * 1000;
 export const DEFAULT_RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
 const NOOP_LOG: RunnerLogger = { info() {}, warn() {}, error() {} };
@@ -148,6 +157,10 @@ export class CollectionRunner {
   private activated: boolean;
   private sweeper?: NodeJS.Timeout;
   private sweeping = false;
+  /** Post-publish search indexing in flight (never rejects). */
+  private readonly indexing = new Set<Promise<void>>();
+  /** Aborted on shutdown and when the lease is lost: an index swap rolls back instead of holding locks. */
+  private indexAbort = new AbortController();
   private readonly log: RunnerLogger;
   private readonly o: Required<Omit<CollectionRunnerOptions, "requireActivation">>;
 
@@ -164,6 +177,7 @@ export class CollectionRunner {
       maxColumns: options.maxColumns ?? DEFAULT_MAX_COLUMNS,
       maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
       retentionTimeoutMs: options.retentionTimeoutMs ?? DEFAULT_RETENTION_TIMEOUT_MS,
+      searchIndexTimeoutMs: options.searchIndexTimeoutMs ?? DEFAULT_SEARCH_INDEX_TIMEOUT_MS,
       retentionIntervalMs: options.retentionIntervalMs ?? DEFAULT_RETENTION_INTERVAL_MS,
     };
     this.activated = !options.requireActivation;
@@ -274,7 +288,9 @@ export class CollectionRunner {
   async activate(): Promise<number> {
     const abandoned = await this.recover();
     this.activated = true;
+    this.indexAbort = new AbortController();
     this.startSweeper();
+    void this.reconcileSearch(); // the previous collector may have died between publish and indexing
     return abandoned;
   }
 
@@ -282,7 +298,13 @@ export class CollectionRunner {
   async deactivate(): Promise<void> {
     this.activated = false;
     this.stopSweeper();
+    this.abortIndexing();
     await this.abortAll();
+  }
+
+  /** Stays aborted until `activate()` hands out a fresh controller. */
+  private abortIndexing(): void {
+    this.indexAbort.abort();
   }
 
   get isActive(): boolean {
@@ -291,8 +313,8 @@ export class CollectionRunner {
 
   /** Resolves when no run is queued or running (tests, graceful drain). */
   async idle(): Promise<void> {
-    while (this.active.size > 0) {
-      await Promise.all([...this.active.values()].map((job) => job.finished.promise));
+    while (this.active.size > 0 || this.indexing.size > 0) {
+      await Promise.all([...[...this.active.values()].map((job) => job.finished.promise), ...this.indexing]);
     }
   }
 
@@ -300,7 +322,14 @@ export class CollectionRunner {
   async shutdown(): Promise<void> {
     this.stopped = true;
     this.stopSweeper();
+    this.abortIndexing();
     await this.abortAll();
+    // An aborted index swap rolls back at its next batch boundary; wait for that, bounded like the jobs.
+    if (this.indexing.size > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all(this.indexing), new Promise<void>((resolve) => (timer = setTimeout(resolve, this.o.shutdownWaitMs)))]);
+      clearTimeout(timer);
+    }
   }
 
   private async abortAll(): Promise<void> {
@@ -398,8 +427,10 @@ export class CollectionRunner {
   private async execute(job: Job): Promise<void> {
     const { connectionId } = job.record;
     let started = false;
+    let published = false;
     try {
       started = await this.run(job);
+      published = started;
     } catch (error) {
       started = true;
       const failure =
@@ -415,6 +446,10 @@ export class CollectionRunner {
       await this.fail(job, failure, error instanceof JobFailure ? undefined : error);
     } finally {
       job.executed.resolve();
+    }
+    if (published) {
+      // Detached: the connection may be collected again while a large index is still being built (they serialize in the indexer).
+      void this.indexSearch(connectionId, { connectionId, collectionId: job.record.id });
     }
     if (started) {
       await this.prune(connectionId, { connectionId, collectionId: job.record.id });
@@ -507,6 +542,71 @@ export class CollectionRunner {
     }
   }
 
+  /**
+   * One bounded search-index step; never throws. Does nothing while the runner is inactive or shutting down (the
+   * lease may belong to another instance). On timeout the operation's signal is aborted and the wait ends, but the
+   * operation stays tracked (`idle()`, `shutdown()`) until it really settles.
+   */
+  private async indexSearch(connectionId: string, fields: Record<string, unknown>): Promise<void> {
+    const index = this.deps.indexSearch;
+    if (!index || !this.isActive || this.indexAbort.signal.aborted) {
+      return;
+    }
+    const controller = new AbortController();
+    const parent = this.indexAbort.signal;
+    const onParentAbort = (): void => controller.abort();
+    parent.addEventListener("abort", onParentAbort, { once: true });
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const work: Promise<void> = Promise.resolve()
+      .then(() => index(connectionId, controller.signal))
+      .then(noop, (error: unknown) => {
+        if (!timedOut) {
+          // Only the error's name: the message can carry driver text.
+          this.log.warn({ ...fields, errorName: (error as Error)?.name }, "search indexing failed");
+        }
+      })
+      .finally(() => {
+        parent.removeEventListener("abort", onParentAbort);
+        this.indexing.delete(work);
+      });
+    this.indexing.add(work);
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        this.log.warn({ ...fields, errorName: "SearchIndexTimeout" }, "search indexing failed");
+        resolve();
+      }, this.o.searchIndexTimeoutMs);
+      timer.unref();
+    });
+    try {
+      await Promise.race([work, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Re-indexes every connection whose index is behind its latest published collection. Never throws. */
+  async reconcileSearch(): Promise<void> {
+    if (!this.deps.indexSearch || !this.deps.listConnectionIds) {
+      return;
+    }
+    try {
+      for (const connectionId of await this.deps.listConnectionIds()) {
+        if (!this.isActive) {
+          return;
+        }
+        // A connection that is collecting right now indexes itself when its run publishes.
+        if (!this.busy.has(connectionId)) {
+          await this.indexSearch(connectionId, { connectionId, reconcile: true });
+        }
+      }
+    } catch (error) {
+      this.log.warn({ errorName: (error as Error)?.name }, "search reconcile failed");
+    }
+  }
+
   /** One bounded retention step; never throws. */
   private async prune(connectionId: string, fields: Record<string, unknown>): Promise<void> {
     if (!this.deps.retention) {
@@ -555,6 +655,7 @@ export class CollectionRunner {
         }
         await this.prune(connectionId, { connectionId, sweep: true });
       }
+      await this.reconcileSearch();
     } catch (error) {
       this.log.warn({ errorName: (error as Error)?.name }, "retention sweep failed");
     } finally {

@@ -86,3 +86,18 @@ table.grid th, table.grid td { border: 1px solid var(--border); padding: 4px 8px
 .login { min-height: 100%; display: grid; place-items: center; }
 .login .card { width: 320px; display: flex; flex-direction: column; gap: 12px; }
 .login label { display: flex; flex-direction: column; gap: 4px; }
+
+/* GPTWEB-9: search and object detail */
+.searchbox { margin: 0; }
+.searchbox input { min-width: 220px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { border-radius: 14px; padding: 2px 12px; }
+.chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.results, .reasons { list-style: none; padding: 0; margin: 0; }
+.result { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.reasons { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.badge-exact { color: var(--ok); }
+.objtabs { display: flex; gap: 4px; margin: 8px 0 12px; border-bottom: 1px solid var(--border); }
+.objtabs a { padding: 4px 12px; color: inherit; border-bottom: 2px solid transparent; text-decoration: none; }
+.objtabs a.active { border-bottom-color: var(--accent); font-weight: 600; }
+pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow: auto; white-space: pre; margin: 0; }

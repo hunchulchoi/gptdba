@@ -81,14 +81,14 @@ describe.skipIf(!hasTestDatabase)("PostgreSQL repository with real PostgresAdapt
 
   afterAll(async () => {
     const admin = new Client({ connectionString: testDatabaseUrl });
-    await admin.connect();
     try {
+      await admin.connect();
       await admin.query(`drop schema if exists ${source} cascade`);
     } finally {
-      await admin.end();
+      await admin.end().catch(() => undefined);
+      await app?.drop();
     }
-    await app?.drop();
-  });
+  }, 120_000);
 
   it("collected the interesting shapes (sanity of the fixture)", () => {
     const kinds = new Set(metadata.objects.map((object) => object.kind));

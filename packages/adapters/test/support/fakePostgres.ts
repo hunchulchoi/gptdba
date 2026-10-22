@@ -22,6 +22,8 @@ const METADATA_ROWS = [
 ];
 
 const ROWS_BY_QUERY: [(sql: string) => boolean, unknown[]][] = [
+  // exact-match first: the object-source SQL mentions constraints, indexes and pg_proc too
+  [(sql) => sql === POSTGRES_OBJECT_SOURCE_SQL, [{ source: "CREATE TABLE public.orders (\n  id integer NOT NULL\n);" }]],
   [(sql) => sql === POSTGRES_METADATA_SQL, METADATA_ROWS],
   [(sql) => sql.includes("select version()"), [{ version: "PostgreSQL 15.4 (Debian) on aarch64-unknown-linux-gnu" }]],
   [
@@ -61,7 +63,6 @@ const ROWS_BY_QUERY: [(sql: string) => boolean, unknown[]][] = [
     (sql) => sql.includes("information_schema.sequences"),
     [{ schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" }],
   ],
-  [(sql) => sql === POSTGRES_OBJECT_SOURCE_SQL, [{ source: "CREATE TABLE public.orders (\n  id integer NOT NULL\n);" }]],
   [(sql) => /^(begin|set local|commit|rollback)/.test(sql), []],
   [(sql) => sql.startsWith("select 1"), [{ "?column?": 1 }]],
 ];

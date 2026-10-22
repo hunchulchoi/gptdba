@@ -217,3 +217,30 @@ export interface PreviewResponse extends CollectionScoped {
   limit: number;
   truncated: boolean;
 }
+
+// ── GPTWEB-9: lexical metadata search ──────────────────────────────────────────────────────────────────────────
+
+/** Mirrors `SearchReason` of the SearchBackend port; `detail` is a short human-readable explanation. */
+export interface SearchReasonDto {
+  mode: "exact" | "partial" | "semantic";
+  detail: string;
+}
+
+export interface SearchHitDto {
+  /** Summary from the latest published collection (hits whose object no longer exists there are dropped). */
+  object: ObjectSummaryDto;
+  /** Normalized to (0, 1]; ordering is exact > partial > semantic, then score. */
+  score: number;
+  reasons: SearchReasonDto[];
+}
+
+/** `GET /connections/:cid/search?q=&kind=&schema=&limit=&cursor=`. `collectionId` = latest published collection. */
+export interface SearchResponseDto extends CollectionScoped {
+  query: string;
+  hits: SearchHitDto[];
+  nextCursor?: string;
+  /** Modes that could not be served (e.g. semantic backend down) — results fell back to the others. */
+  degraded: { mode: "exact" | "partial" | "semantic"; code: string }[];
+  /** Collection the search index reflects; differs from `collectionId` while re-indexing. Null = not indexed yet. */
+  indexedCollectionId: string | null;
+}

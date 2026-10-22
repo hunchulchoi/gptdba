@@ -39,6 +39,7 @@ interface RigExtra {
   connections?: (base: ReturnType<typeof createInMemoryAccessControl>["connections"]) => unknown;
   authorize?: (userId: string, connectionId: string) => Promise<boolean>;
   listConnectionIds?: () => Promise<string[]>;
+  indexSearch?: (id: string, signal: AbortSignal) => Promise<unknown>;
   wrapJobs?: (jobs: InMemoryCollectionJobStore) => CollectionJobStore;
 }
 
@@ -59,6 +60,7 @@ async function rig(options: CollectionRunnerOptions = {}, extra: RigExtra = {}):
     jobs: extra.wrapJobs ? extra.wrapJobs(jobs) : jobs,
     authorize: extra.authorize,
     listConnectionIds: extra.listConnectionIds,
+    indexSearch: extra.indexSearch,
     metadata,
     adapters: new AdapterRegistry().register(adapter),
     connections: (extra.connections ? extra.connections(mem.connections) : mem.connections) as typeof mem.connections,
@@ -561,6 +563,167 @@ describe("CollectionRunner", () => {
       const after = r.retention.length;
       await new Promise((resolve) => setTimeout(resolve, 80));
       expect(r.retention.length).toBe(after);
+    });
+  });
+
+  describe("search indexing (GPTWEB-9)", () => {
+    it("indexes right after a publish, never after a failed run, without keeping the connection busy", async () => {
+      const order: string[] = [];
+      r = await rig({}, { indexSearch: async (id) => void order.push(`index:${id}`), retention: async (id) => void order.push(`prune:${id}`) });
+      const cid = await r.connection();
+      await r.runner.start(cid, null);
+      await r.runner.idle();
+      expect(order.sort()).toEqual([`index:${cid}`, `prune:${cid}`]);
+
+      order.length = 0;
+      r.adapter.onCollect = async () => {
+        throw new Error("boom");
+      };
+      await r.runner.start(cid, null);
+      await r.runner.idle();
+      expect(order).toEqual([`prune:${cid}`]);
+    });
+
+    it("lets the connection be collected again while a slow index is still running, and idle() waits for it", async () => {
+      const gate = deferred<void>();
+      let calls = 0;
+      r = await rig({}, { indexSearch: async () => { calls += 1; await gate.promise; } });
+      const cid = await r.connection();
+      await r.runner.start(cid, null);
+      await until(() => calls === 1);
+      const second = await r.runner.start(cid, null); // not CollectionInProgressError
+      expect(second.status).toBe("pending");
+      let idle = false;
+      void r.runner.idle().then(() => (idle = true));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(idle).toBe(false);
+      gate.resolve();
+      await until(() => idle);
+      expect(calls).toBe(2);
+    });
+
+    it("aborts an index swap in flight on shutdown and waits for it to wind down", async () => {
+      let seen: AbortSignal | undefined;
+      r = await rig({ shutdownWaitMs: 1000 }, { indexSearch: (_id, signal) => new Promise((_resolve, reject) => { seen = signal; signal.addEventListener("abort", () => reject(new Error("aborted"))); }) });
+      const cid = await r.connection();
+      await r.runner.start(cid, null);
+      await until(() => seen !== undefined);
+      expect(seen?.aborted).toBe(false);
+      await r.runner.shutdown();
+      expect(seen?.aborted).toBe(true);
+    });
+
+    it("keeps the collection successful when indexing fails or hangs, and logs only the error name", async () => {
+      r = await rig({ searchIndexTimeoutMs: 30 }, { indexSearch: async () => { throw new TypeError(`index broke ${PASSWORD}`); } });
+      const cid = await r.connection();
+      const run = await r.runner.start(cid, null);
+      await r.runner.idle();
+      expect((await r.jobs.get(cid, run.id))?.status).toBe("succeeded");
+      expect(r.retention).toEqual([cid]); // retention still ran
+      expect(r.logs.join("\n")).toContain("search indexing failed");
+      expect(r.logs.join("\n")).not.toContain(PASSWORD);
+
+      r = await rig({ searchIndexTimeoutMs: 30 }, { indexSearch: (_id, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))) });
+      const other = await r.connection();
+      const started = Date.now();
+      const hung = await r.runner.start(other, null);
+      await r.runner.idle();
+      expect(Date.now() - started).toBeLessThan(1500);
+      expect((await r.jobs.get(other, hung.id))?.status).toBe("succeeded");
+    });
+
+    it("aborts the signal on timeout, keeps the operation tracked until it settles, and lets the next index run", async () => {
+      let first: AbortSignal | undefined;
+      const release = deferred<void>();
+      let calls = 0;
+      r = await rig({ searchIndexTimeoutMs: 30 }, {
+        indexSearch: async (_id, signal) => {
+          calls += 1;
+          if (calls === 1) {
+            first = signal;
+            await release.promise; // ignores the abort for a while, like a query that cannot be cancelled at once
+          }
+        },
+      });
+      const cid = await r.connection();
+      await r.runner.start(cid, null);
+      await until(() => first?.aborted === true);
+      let idle = false;
+      void r.runner.idle().then(() => (idle = true));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(idle).toBe(false); // still tracked: it has not settled
+      const second = await r.runner.start(cid, null);
+      await until(() => calls === 2);
+      expect(second.status).toBe("pending");
+      release.resolve();
+      await until(() => idle);
+    });
+
+    it("never starts indexing after deactivate or shutdown, even when a publication finishes meanwhile; activate re-enables it", async () => {
+      for (const stop of ["deactivate", "shutdown"] as const) {
+        const started: string[] = [];
+        r = await rig({ requireActivation: true, shutdownWaitMs: 500 }, { indexSearch: async (id) => void started.push(id) });
+        await r.runner.activate();
+        const cid = await r.connection();
+        const gate = deferred<void>();
+        let saving = false;
+        const save = r.metadata.saveCollection.bind(r.metadata);
+        r.metadata.saveCollection = (async (...args: Parameters<typeof save>) => {
+          saving = true;
+          await gate.promise; // the publication is paused inside the runner's "saving" phase
+          return save(...args);
+        }) as typeof save;
+        await r.runner.start(cid, null);
+        await until(() => saving);
+        const stopping = stop === "deactivate" ? r.runner.deactivate() : r.runner.shutdown();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        gate.resolve(); // the publication now finishes while the runner is stopped
+        await stopping;
+        await r.runner.idle();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(started, stop).toEqual([]);
+        await r.runner.reconcileSearch();
+        expect(started, stop).toEqual([]);
+        if (stop === "deactivate") {
+          await r.runner.activate();
+          gate.resolve();
+          r.metadata.saveCollection = save;
+          await r.runner.start(cid, null);
+          await r.runner.idle();
+          expect(started).toEqual([cid]);
+        }
+      }
+    });
+
+    it("reconciles every idle connection on activation and on each sweep", async () => {
+      const indexed: string[] = [];
+      const ids: string[] = [];
+      r = await rig({ retentionIntervalMs: 20 }, { listConnectionIds: async () => ids, indexSearch: async (id) => void indexed.push(id) });
+      ids.push(await r.connection(), await r.connection());
+      await r.runner.activate();
+      await until(() => indexed.length >= 4); // activation pass + at least one sweep pass
+      expect(new Set(indexed)).toEqual(new Set(ids));
+      await r.runner.shutdown();
+    });
+
+    it("does not reconcile a connection that is collecting right now", async () => {
+      const indexed: string[] = [];
+      const ids: string[] = [];
+      r = await rig({ retentionIntervalMs: 0, releaseGraceMs: 50 }, { listConnectionIds: async () => ids, indexSearch: async (id) => void indexed.push(id) });
+      const busy = await r.connection();
+      const idle = await r.connection();
+      ids.push(busy, idle);
+      const gate = deferred<void>();
+      r.adapter.onCollect = async () => {
+        await gate.promise;
+        return generatedMetadata(2);
+      };
+      await r.runner.start(busy, null);
+      await until(() => r.adapter.collectCalls.length === 1);
+      await r.runner.reconcileSearch();
+      expect(indexed).toEqual([idle]);
+      gate.resolve();
+      await r.runner.idle();
     });
   });
 

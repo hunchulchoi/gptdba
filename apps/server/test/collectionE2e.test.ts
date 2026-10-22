@@ -48,15 +48,16 @@ describe.skipIf(!stageUrl)("PostgreSQL source: throwaway schema on the stage dat
     cid = await createConnectionVia(s, cookie, "postgres", "stage-src", parseSourceUrl(stageUrl!, 5432));
   });
   afterAll(async () => {
-    await s?.cleanup();
+    // The throwaway source schema goes first and whatever else fails, so a slow shutdown cannot leave it behind.
     const admin = new PgClient({ connectionString: stageUrl });
-    await admin.connect();
     try {
+      await admin.connect();
       await admin.query(`drop schema if exists ${source} cascade`);
     } finally {
-      await admin.end();
+      await admin.end().catch(() => undefined);
+      await s?.cleanup();
     }
-  });
+  }, 120_000);
 
   it("tests, collects, and serves objects, graph, DDL and preview", async () => {
     const test = await request(s, "POST", `/connections/${cid}/test`, { cookie });

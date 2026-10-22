@@ -12,6 +12,7 @@ import { ConnectionOverview } from "./pages/ConnectionOverview";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { ObjectPage } from "./pages/ObjectPage";
+import { SearchPage } from "./pages/SearchPage";
 import { SchemaPage } from "./pages/SchemaPage";
 
 export interface AppProps {
@@ -58,6 +59,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000 }: AppProps) {
             <Route path="/c/:cid" element={<ConnectionGate />}>
               <Route index element={<ConnectionOverview />} />
               <Route path="s/:schema" element={<SchemaPage />} />
+              <Route path="search" element={<SearchPage />} />
               <Route path="o/:oid" element={<ObjectPage />} />
             </Route>
             <Route path="*" element={<NotFound />} />

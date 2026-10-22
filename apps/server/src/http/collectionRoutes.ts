@@ -6,12 +6,14 @@ import {
   MetadataRepository,
   OverlayRepository,
   SchemaObjectKind,
+  SearchService,
   UnauthenticatedError,
   InvalidArgumentError,
 } from "@gptdba/core";
 import type { CollectionRunner } from "../jobs/collectionRunner";
 import { CollectionService } from "../services/collectionService";
 import { MetadataQueryService } from "../services/metadataQueryService";
+import { SearchQueryService } from "../services/searchQueryService";
 import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
 import type { AuthDeps } from "./authRoutes";
 
@@ -21,6 +23,8 @@ export interface CollectionApiDeps {
   metadata: MetadataRepository;
   overlays: OverlayRepository;
   adapters: AdapterRegistry;
+  /** Metadata search (GPTWEB-9). Without it the search route is not registered. */
+  search?: { service: SearchService; indexedCollectionId(connectionId: string): Promise<string | null> };
   /** Deadline of a connection test (default 15s). */
   testTimeoutMs?: number;
   /** Deadline of a DDL or preview call to the source database (default 30s). */
@@ -185,6 +189,43 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       return source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
     },
   );
+
+  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId });
+  if (search) {
+    // Values are validated by the service (422 INVALID_ARGUMENT like the rest of the domain errors), not by the
+    // route schema (400); the schema only fixes the shape.
+    app.get(
+      `${API}/search`,
+      {
+        config: { access: "read" },
+        schema: {
+          params: cidParams,
+          querystring: {
+            type: "object",
+            additionalProperties: false,
+            properties: { q: { type: "string", maxLength: 2000 }, kind: { type: "string", maxLength: 2000 }, schema: { type: "string", minLength: 1, maxLength: 1024 }, limit: { type: "string", maxLength: 100 }, cursor: { type: "string", maxLength: 2000 } },
+          },
+        },
+      },
+      async (request) => {
+        const query = request.query as { q?: string; kind?: string; schema?: string; limit?: string; cursor?: string };
+        let limit: number | undefined;
+        if (query.limit !== undefined) {
+          limit = /^[0-9]{1,3}$/.test(query.limit) ? Number(query.limit) : Number.NaN;
+          if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            throw new InvalidArgumentError("limit must be an integer between 1 and 100");
+          }
+        }
+        return search.search(actor(request), cid(request), {
+          q: query.q,
+          ...(query.kind === undefined ? {} : { kind: query.kind }),
+          ...(query.schema === undefined ? {} : { schema: query.schema }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        });
+      },
+    );
+  }
 
   app.get(
     `${API}/graph`,
