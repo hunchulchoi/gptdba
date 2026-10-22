@@ -1,0 +1,123 @@
+# 운영 배포 runbook (GPTWEB-13)
+
+대상: Docker 호스트 1대, Portainer CE의 Git 스택, Traefik v3 + Sablier 뒤. 이미지는 호스트에서 빌드한다(레지스트리 없음).
+
+## 1. 구성 한눈에
+| 요소 | 값 |
+|---|---|
+| 앱 | 이미지 1개(`deploy/Dockerfile`): Fastify API + 빌드된 웹(`apps/web/dist`)을 같은 origin(`https://gptdba.devfor.link`)에서 서빙. 컨테이너 `gptdba`, 포트 8787 |
+| 스택 정의 | 저장소 루트 `compose.deploy.yaml` (Portainer Git 스택, `refs/heads/main`) |
+| 앱 DB | 컨테이너 `postgres`(PostgreSQL 18 + pgvector), 네트워크 `postgres_default`. 접속 정보는 스택 환경 변수 `DATABASE_URL` |
+| 프록시 | Traefik 컨테이너 `traefik`, 네트워크 `traefik_default`, 엔트리포인트 `web,websecure`. 인증서는 엔트리포인트 기본 resolver |
+| 유휴 정지 | Sablier(`sablier`)가 그룹 `gptdba` 컨테이너를 유휴 시 내리고 요청 시 올린다 |
+
+앱은 언제든 멈춰도 된다: 세션은 DB에 있고, 수집·임베딩은 재시작 후 기존 sweep이 이어받는다. 시작은 마이그레이션 확인 + 풀 생성뿐이라 수 초 안에 끝난다.
+
+## 2. 최초 설치 (새 환경)
+### 2.1 DB 준비 — 권한 분리
+확장 설치는 superuser, 런타임은 최소 권한 role로 나눈다. 앱 role은 superuser가 아니며 확장을 만들지 않는다(마이그레이션 preflight는 **존재 여부만** 검사한다).
+
+DB 관리자(superuser)가 한 번 실행:
+```sql
+create role gptdba_app login password '<강한 비밀번호>' nosuperuser nocreatedb nocreaterole;
+create database gptdba owner gptdba_app;       -- 또는 기존 DB 사용
+\c gptdba
+create extension if not exists vector;          -- pgvector >= 0.8 권장
+create extension if not exists pg_trgm;
+revoke create on schema public from public;     -- 확장 연산자 가로채기 방지(마이그레이션 경고 해소)
+-- 앱 스키마를 관리자가 미리 만들 때(앱 role에 데이터베이스 CREATE 권한을 주지 않는 경우):
+create schema gptdba authorization gptdba_app;
+```
+앱 role이 필요로 하는 권한(위 DDL로 충족되는 것):
+- 앱 스키마(`GPTDBA_SCHEMA`, 기본 `gptdba`)의 소유권 또는 `CREATE` + 객체 생성 권한: 마이그레이션이 테이블·인덱스·트리거를 만든다. 스키마를 미리 만들어 소유권을 주면 데이터베이스 `CREATE` 권한은 필요 없다.
+- 확장이 설치된 스키마(보통 `public`)에 대한 `USAGE`: `vector`, `pg_trgm` 연산자·함수 사용 (PUBLIC 기본값으로 충족).
+- `CONNECT` on database (기본 PUBLIC). 그 외 권한(superuser, CREATEDB, CREATEROLE, 다른 스키마 접근)은 주지 않는다.
+- 마이그레이션을 배포 때마다 같은 role로 돌릴 것이므로 별도 "마이그레이션 role"을 두려면 스키마 소유 role과 런타임 role을 분리하고 런타임 role에 테이블 DML 권한을 `grant`해야 한다. 현재는 단일 role 운영을 전제한다.
+
+접속 확인(비밀번호는 환경 변수/`.pgpass`로, 명령줄에 넣지 않는다): `select * from pg_extension where extname in ('vector','pg_trgm');`
+
+### 2.2 시크릿 만들기
+```bash
+openssl rand -base64 32          # GPTDBA_MASTER_KEY (정확히 32바이트)
+echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id를 쓴다)
+```
+**MASTER KEY는 비밀번호 관리자 등 DB와 다른 곳에 따로 보관한다.** 잃으면 저장된 원본 DB 비밀번호를 복호화할 수 없다(§ backup-restore 참고).
+
+### 2.3 Portainer 스택
+1. Stacks → Add stack → **Repository**: URL `https://forgejo.dgst.me/choihunchul/gptdba.git`, reference `refs/heads/main`, compose path `compose.deploy.yaml`.
+2. **Automatic updates → Webhook** 켜기, "Force redeploy"(ForceUpdate)와 "Re-pull image"(ForcePullImage) 켜기. 웹훅 URL을 복사한다.
+3. 환경 변수(아래 표) 입력 후 Deploy. 첫 배포는 이미지를 빌드하므로 몇 분 걸린다. **빈 스키마의 첫 시작은 마이그레이션이 필요**하다: `GPTDBA_MIGRATE_ON_START`의 compose 기본값이 `true`라서 컨테이너가 시작 시 스키마를 만든다(앱 role이 스키마 소유자, §2.1). 앱 role에 그 권한을 주지 않는 최소 권한 구성은 §3의 "권한 있는 role로 1회 마이그레이션"을 먼저 하고 `GPTDBA_MIGRATE_ON_START=false`로 둔다. 마이그레이션이 안 된 채 시작하면 서버가 시작 단계에서 실패해 컨테이너가 재시작을 반복한다(로그: `docker logs gptdba`).
+4. 첫 관리자 만들기(마이그레이션 후, 웹 사용자 관리는 이 관리자로 로그인한 뒤). 컨테이너가 떠 있는 상태에서 한 번 실행하며, 비밀번호는 명령줄이 아니라 프롬프트(TTY) 또는 stdin으로 12자 이상을 입력한다:
+   ```bash
+   docker exec -it gptdba node apps/server/dist/cli/userCreateCli.js --login admin --system-admin
+   # 비TTY(스크립트)에서는 -i 만 쓰고 비밀번호를 stdin으로 파이프한다. 컨테이너 환경 변수(DATABASE_URL, GPTDBA_SCHEMA)를 그대로 쓴다.
+   ```
+   Sablier가 컨테이너를 내렸다면 먼저 사이트에 접속해 깨운다.
+5. Forgejo 저장소 Settings → Webhooks → Add (Forgejo 유형): URL = Portainer 웹훅, 이벤트 = **Create**(브랜치/태그 생성)만. 아래 §4 참고.
+
+### 2.4 환경 변수
+`compose.deploy.yaml`이 읽는 스택 변수. 값은 Portainer에만 두고 저장소에 커밋하지 않는다.
+| 변수 | 필수 | 기본 | 설명 |
+|---|---|---|---|
+| `DATABASE_URL` | 예 | | 앱 저장소 접속 문자열(`postgres://gptdba_app:…@postgres:5432/gptdba`). 호스트 이름은 `postgres_default` 네트워크의 컨테이너 이름 |
+| `GPTDBA_MASTER_KEY` | 예 | | base64 32바이트 |
+| `GPTDBA_MASTER_KEY_ID` | 예 | | 키 id |
+| `GPTDBA_ALLOWED_ORIGINS` | 예 | | CSRF 허용 Origin. 같은 origin 서빙이므로 `https://gptdba.devfor.link` (경로 없이) |
+| `GPTDBA_TRUST_PROXY` | | `true` | Traefik 뒤라서 `X-Forwarded-For` 신뢰. 로그인 시도 제한이 클라이언트 IP를 본다 |
+| `GPTDBA_COOKIE_SECURE` | | `true` | production에서 `false`는 서버가 거부 |
+| `GPTDBA_SCHEMA` | | `gptdba` | 앱 스키마 이름 |
+| `GPTDBA_MIGRATE_ON_START` | | `true` | 서버 시작 전에 마이그레이션 실행(최신이면 변화 없음), 실패 시 컨테이너 시작 안 함. `false`는 최소 권한 구성(§3)에서만 |
+| `OPENAI_API_KEY` | | 없음 | 의미 검색(옵트인). 없으면 꺼짐 |
+| `GPTDBA_SEMANTIC_SEARCH` | | (key 있으면 on) | `off`면 서버 전체 끔 |
+| `LOG_LEVEL` | | `info` | |
+| `GPTDBA_VERSION` | | `<package 버전>+<커밋>` | `/api/v1/health`의 `version`. 비워 두면 빌드 시점 커밋이 붙는다 |
+| `GPTDBA_WEB_DIST` | | 이미지 안 `apps/web/dist` | 정적 웹 경로(보통 건드리지 않음) |
+고정 값: `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=8787`. 그 밖의 튜닝 변수(`GPTDBA_COLLECT_*`, `GPTDBA_EMBEDDING_*` 등)는 `docs/STATUS.md`·결정 문서 참고, 필요하면 compose의 `environment`에 추가한다.
+
+### 2.5 Traefik / Sablier / crowdsec
+`compose.deploy.yaml`의 라벨이 라우터를 만든다: `Host(\`gptdba.devfor.link\`)`, 엔트리포인트 `web,websecure`, `tls=true`, 미들웨어 `crowdsec-bouncer@file,global-ratelimit@file,sablier-gptdba@file`, 서비스 포트 8787, `traefik.docker.network=traefik_default`, **`traefik.docker.allownonrunning=true`**. 마지막 라벨이 없으면 Sablier가 컨테이너를 내린 순간 Traefik이 라우터를 지워 404가 되고 아무도 컨테이너를 다시 깨우지 못한다.
+- `sablier-gptdba@file`은 Traefik 동적 파일에 있어야 한다. Sablier 플러그인 미들웨어의 `group`은 컨테이너 라벨 `sablier.group=gptdba`와 같아야 하고, 컨테이너 라벨 `sablier.enable=true`가 있어야 대상이 된다. 세션 유지시간(`sessionDuration`)은 수집 작업 시간을 고려해 정한다(수집 중에도 요청이 없으면 컨테이너가 내려갈 수 있다. 중단된 수집은 다음 시작 때 정리되어 재실행 가능).
+- Sablier의 dynamic 전략은 깨우는 동안 HTML 대기 페이지를 돌려준다. 헬스 확인은 JSON이 올 때까지 재시도한다(§4).
+- 로그인 속도 제한은 프로세스 메모리라서 컨테이너가 재시작되면 초기화된다. crowdsec/global-ratelimit이 1차 방어다.
+- 앱이 아니라 Traefik이 TLS를 끝내므로 앱 포트 8787은 `traefik_default`·`postgres_default` 밖으로 publish하지 않는다.
+
+## 3. 마이그레이션 정책
+- 순방향 전용(down 없음). 적용 전에 **반드시 덤프**(backup-restore §3).
+- 기본(compose): `GPTDBA_MIGRATE_ON_START=true` — 컨테이너가 시작할 때마다 서버 전에 마이그레이션을 실행한다(이미 최신이면 `nothing to apply`). 실패하면 컨테이너가 죽고(재시작 반복) 로그에 `migration refused/failed`가 남는다. 앱 role이 스키마 소유자일 때의 단일 인스턴스 운영용.
+- 최소 권한 대안: 런타임 role에는 스키마 변경 권한을 주지 않고 `GPTDBA_MIGRATE_ON_START=false`로 둔다. 새 스키마 버전이 든 릴리스는 배포 전(또는 첫 설치 때) 권한 있는 role로 1회 실행한다. 비밀번호가 든 `DATABASE_URL`은 명령줄이 아니라 env 파일(권한 600)로 넘긴다:
+  ```bash
+  docker run --rm --network postgres_default --env-file ./migrate.env -e GPTDBA_SCHEMA=gptdba \
+    --entrypoint node gptdba-gptdba apps/server/dist/store/postgres/migrateCli.js     # migrate.env: DATABASE_URL=...(권한 있는 role)
+  ```
+  이 이미지는 배포(§4) 후에 존재하므로, 첫 설치에서는 먼저 한 번 `true`로 배포하거나 호스트에서 `docker compose -f compose.deploy.yaml build` 후 위 명령을 쓴다. 이후 앱 role로 전환한다(스키마 소유가 권한 있는 role이면 런타임 role에 테이블 DML `grant`가 필요).
+- 서버는 스키마가 코드보다 뒤처지면 API를 503 `SCHEMA_OUTDATED`로 거부하고 `/health`에 `schema.ok=false`를 보인다.
+- 배포 전 새 코드가 올리는 스키마 버전(`health.schema.expected`)과 현재(`current`)가 같은지 확인한다. 롤백 시 코드가 더 낮은 버전을 기대하면 스키마를 되돌릴 수 없으므로 덤프에서 복원해야 한다 — 이 때문에 마이그레이션이 든 릴리스는 덤프 후 배포한다.
+
+## 4. 배포 흐름 (태그 → 배포)
+1. `main`에 병합하고 테스트 통과를 확인한다.
+2. (마이그레이션이 있으면 덤프) 태그를 푸시한다: `git tag v0.1.0 && git push origin v0.1.0`.
+3. Forgejo `create` 웹훅 → Portainer 스택 웹훅 → Portainer가 **main HEAD**를 받아 호스트에서 이미지를 빌드하고 컨테이너를 교체한다. (태그 이름은 배포 트리거일 뿐이고, 배포되는 내용은 항상 `main`의 HEAD다. 태그를 main HEAD에 붙이는 것을 규칙으로 한다.)
+4. 확인:
+   ```bash
+   curl -s -A deploy-check -H 'Accept: application/json' https://gptdba.devfor.link/api/v1/health
+   ```
+   `status: "ok"`, `schema.ok: true`, `version`이 `<package 버전>+<커밋 8자리>`이고 커밋이 배포한 것과 같은지 본다. Sablier가 대기 페이지를 주면 몇 초 뒤 다시 확인한다.
+5. 빌드 실패 시 Portainer의 스택 화면 로그에 나온다. 이전 컨테이너는 새 빌드가 성공해야 교체되므로 빌드 실패로는 서비스가 끊기지 않는다.
+6. 확인할 것: 첫 배포에서 Portainer가 `build:`를 `docker compose up --build`로 실행하는지(Portainer 2.45). 안 되면 스택 편집 화면에서 "Re-pull image and redeploy" 또는 `docker compose build`를 호스트에서 한 번 실행한다.
+
+### 롤백
+- 코드만 되돌리는 경우: `main`에서 문제 커밋을 `git revert`하고 새 태그를 푸시한다(= 재배포).
+- 급할 때: Portainer 스택 편집에서 reference를 이전 커밋/태그(`refs/tags/v0.0.9`)로 바꿔 Redeploy하고, 수습 후 main을 원래대로 돌려 둔다.
+- 마이그레이션이 포함된 릴리스를 되돌릴 때는 코드만 되돌리면 스키마가 앞서가 있다. 호환되지 않으면 배포 전 덤프로 복원한다(backup-restore §4).
+
+## 5. 모니터링
+- `GET /api/v1/health` (인증 불필요): `status`, `db.connected`·확장 버전, `schema.{expected,current,ok}`, `collector`(`active`/`standby`), `version`. 컨테이너 HEALTHCHECK도 이 경로를 쓴다. 외부 모니터링(Uptime Kuma 등)은 `status == "ok"`를 본다. Sablier로 내려간 상태에서의 알람은 오탐이므로, 모니터링 요청이 컨테이너를 계속 깨우지 않게 주기를 길게 하거나 알람 대상에서 제외한다.
+- 수집 상태: `GET /api/v1/connections/:cid/collections/:colId`(단계, 객체 수, 오류 코드), 웹 수집 화면. 대기(`standby`)인 인스턴스는 수집하지 않는다.
+- 임베딩 실패: `GET /api/v1/connections/:cid/semantic`(상태·대기/실패 개수), 실패 재시도는 admin이 `POST /api/v1/connections/:cid/semantic/retry`.
+- 로그: `docker logs gptdba`(JSON, 비밀번호·쿠키 마스킹). `LOG_LEVEL`로 조정.
+
+## 6. 알려진 제약
+- 정적 서빙의 `/api` 제외는 URL을 한 번 디코드·정규화한 경로로 판단한다(`/%61pi/x`, `/api%2fx`, `/./api/x`도 JSON 404). 라우터와 같이 대소문자를 구분하므로 `/API/x`는 API가 아니라 클라이언트 라우트(SPA)다. 잘못된 % 인코딩은 JSON 400.
+- 단일 호스트·단일 인스턴스 전제(수집기는 advisory lease, 로그인 제한은 메모리).
+- Oracle은 실서버 검증 전.
+- 이미지 빌드는 호스트 CPU/메모리를 쓴다(`npm ci` + vite 빌드). 빌드 중에는 운영 컨테이너가 영향을 받을 수 있다.

@@ -1,8 +1,20 @@
 # GPTDBA
 
-GPTDBA is a VS Code extension MVP for local database metadata search, table-centered ERD exploration, SQL draft generation, and metadata-based impact analysis.
+GPTDBA is a team-shared web hub for database metadata. It collects schema objects from Oracle, PostgreSQL and MariaDB, keeps user descriptions/tags/virtual FKs (overlays) apart from the collected metadata, and offers search, a React Flow ERD, DDL and permission-aware access.
 
 한국어 README는 [README.ko.md](README.ko.md)에서 볼 수 있습니다.
+
+## Web app status
+
+- Layout: npm workspaces (`packages/core`, `packages/adapters`, `apps/server` Fastify, `apps/web` React + Vite). The app store is PostgreSQL with `pgvector` and `pg_trgm`. Source-database passwords are envelope-encrypted with `GPTDBA_MASTER_KEY`.
+- PostgreSQL and MariaDB adapters are verified against real servers. **Oracle is unverified against a real server** (fake-driver tests and acceptance fixtures only; set `GPTDBA_TEST_ORACLE_URL` to run them). `oracledb` runs in thin mode, no Instant Client needed.
+- ERD is a React Flow view with multiple saved diagrams per connection.
+- Semantic search is **opt-in**: it needs `OPENAI_API_KEY`, an admin approval per connection, and can be disabled server-wide with `GPTDBA_SEMANTIC_SEARCH=off`. Lexical search always works.
+- Production: one Docker image (`deploy/Dockerfile`) serves API and web app from the same origin; `compose.deploy.yaml` is the Portainer/Traefik stack. See [docs/runbooks/deploy.md](docs/runbooks/deploy.md) and [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md). Status and handover notes: [docs/STATUS.md](docs/STATUS.md).
+
+## VS Code extension (frozen)
+
+Everything below describes the original VS Code extension MVP in the repository root `src/`. It is **frozen**: no new features, and it will be replaced by a thin IDE client that talks to the web API (GPTWEB-15).
 
 The current implementation is intentionally small and service-first. It has the extension command wiring, typed metadata contracts, a local JSON metadata store, a deterministic mock AI provider, global database profile management, an Explorer sidebar view for saved database profiles, an active-profile metadata indexing flow, and the first PostgreSQL adapter contract implementation.
 
