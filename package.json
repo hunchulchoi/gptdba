@@ -21,6 +21,7 @@
     "onCommand:gptdba.showUnusedTables",
     "onCommand:gptdba.copyDatabaseProfileConnection",
     "onCommand:gptdba.configureIndexExclusions",
+    "onCommand:gptdba.configureMetadataDatabase",
     "onCommand:gptdba.openTableDetails",
     "onCommand:gptdba.editTableMetadata",
     "onCommand:gptdba.editColumnMetadata",
@@ -220,6 +221,10 @@
       {
         "command": "gptdba.configureIndexExclusions",
         "title": "%gptdba.commands.configureIndexExclusions.title%"
+      },
+      {
+        "command": "gptdba.configureMetadataDatabase",
+        "title": "%gptdba.commands.configureMetadataDatabase.title%"
       },
       {
         "command": "gptdba.openTableDetails",

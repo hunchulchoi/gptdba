@@ -22,9 +22,13 @@ import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
 import { ConnectionProfile, ConnectionTestResult, ErdGraph, TableMetadata } from "./domain/types";
 import { resolveCommandProfileId } from "./core/profileScope";
-import { JsonProfileMetadataStores } from "./store/jsonProfileMetadataStores";
+import { createProfileMetadataStores, ProfileMetadataStoresHandle } from "./store/createProfileMetadataStores";
+import { DeferredProfileMetadataStores } from "./store/deferredProfileMetadataStores";
+import { createPgPool } from "./store/postgres/createPgPool";
+import { migratePostgresMetadataSchema } from "./store/postgres/migrations";
+import { describePostgresError } from "./store/postgres/pgTypes";
 import { JsonSemanticOverlayStore } from "./store/jsonSemanticOverlayStore";
-import { IngestionRun, MetadataStore, ProfileMetadataStores } from "./store/metadataStore";
+import { IngestionRun, isMetadataNotIndexedError as isMissingMetadataError, MetadataStore, ProfileMetadataStores } from "./store/metadataStore";
 import {
   DatabaseProfileManager,
   DatabaseProfileSummary,
@@ -84,11 +88,30 @@ const TREE_ICON_FILES: Record<string, string> = {
   "table-inactive": "media/table-inactive.svg",
   "table-temporary": "media/table-temporary.svg",
 };
+const METADATA_DATABASE_SECRET_KEY = "gptdba.metadataDatabase.connectionString";
+let activeMetadataStoresHandle: Promise<ProfileMetadataStoresHandle> | undefined;
+
 export function activate(context: vscode.ExtensionContext): void {
   const vscodeApi = require("vscode") as typeof vscode;
   const localizer = createLocalizerFromLookup((key) => vscodeApi.l10n.t(key));
   const metadataDirectory = resolveMetadataStorageDirectory(vscodeApi, context);
-  const stores = new JsonProfileMetadataStores(metadataDirectory);
+  const storesHandle = (async () => {
+    let connectionString: string | undefined;
+    try {
+      connectionString = await context.secrets.get(METADATA_DATABASE_SECRET_KEY);
+    } catch {
+      connectionString = undefined;
+    }
+
+    return createProfileMetadataStores({
+      connectionString,
+      jsonRoot: metadataDirectory,
+      createPool: createPgPool,
+      onWarning: (message) => void vscodeApi.window.showWarningMessage(`GPTDBA: ${message}`),
+    });
+  })();
+  activeMetadataStoresHandle = storesHandle;
+  const stores = new DeferredProfileMetadataStores(storesHandle.then((handle) => handle.stores));
   const erdServices = new Map<string, ErdService>();
   const erdServiceFor = (profileId: string): ErdService => {
     let service = erdServices.get(profileId);
@@ -437,6 +460,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await vscodeApi.window.showInformationMessage(await handlers.analyzeTableImpact(tableId));
     }),
+    vscodeApi.commands.registerCommand("gptdba.configureMetadataDatabase", async () => {
+      await configureMetadataDatabase(vscodeApi, context);
+    }),
     vscodeApi.commands.registerCommand("gptdba.indexDatabaseMetadata", async () => {
       await databaseCommands.indexDatabaseMetadata();
     }),
@@ -572,8 +598,54 @@ async function requireActiveProfileId(profiles: DatabaseProfileManager): Promise
   return active.id;
 }
 
-export function deactivate(): void {
-  // No extension resources to release yet.
+export async function deactivate(): Promise<void> {
+  const handle = activeMetadataStoresHandle;
+  activeMetadataStoresHandle = undefined;
+  await (await handle?.catch(() => undefined))?.close();
+}
+
+/** Stores (or clears) the PostgreSQL connection string used as metadata storage. Applies after reload. */
+async function configureMetadataDatabase(vscodeApi: typeof vscode, context: vscode.ExtensionContext): Promise<void> {
+  const hasExisting = Boolean(await context.secrets.get(METADATA_DATABASE_SECRET_KEY));
+  const input = await vscodeApi.window.showInputBox({
+    title: "GPTDBA: Configure Metadata Database",
+    prompt: hasExisting
+      ? "PostgreSQL connection string for metadata storage. Leave empty to remove it and use local JSON files."
+      : "PostgreSQL connection string for metadata storage (postgres://user:password@host:5432/database). Leave empty to use local JSON files.",
+    password: true,
+    ignoreFocusOut: true,
+  });
+  if (input === undefined) {
+    return;
+  }
+
+  const connectionString = input.trim();
+  let message: string;
+  if (!connectionString) {
+    await context.secrets.delete(METADATA_DATABASE_SECRET_KEY);
+    message = "GPTDBA metadata storage reset to local JSON files.";
+  } else {
+    const pool = createPgPool(connectionString);
+    try {
+      await migratePostgresMetadataSchema(pool);
+    } catch (error) {
+      await vscodeApi.window.showErrorMessage(
+        `GPTDBA: could not use this metadata database: ${describePostgresError(error, connectionString)}`,
+      );
+      return;
+    } finally {
+      await pool.end?.().catch(() => undefined);
+    }
+
+    await context.secrets.store(METADATA_DATABASE_SECRET_KEY, connectionString);
+    message = "GPTDBA metadata database saved.";
+  }
+
+  const reload = "Reload Window";
+  const choice = await vscodeApi.window.showInformationMessage(`${message} Reload the window to apply.`, reload);
+  if (choice === reload) {
+    await vscodeApi.commands.executeCommand("workbench.action.reloadWindow");
+  }
 }
 
 export function createCommandHandlers(
@@ -782,14 +854,6 @@ async function runWithFirstRunMessage(operation: () => Promise<string>): Promise
     }
     throw error;
   }
-}
-
-function isMissingMetadataError(error: unknown): boolean {
-  // A snapshot owned by another profile counts as "this profile is not indexed".
-  return (
-    (error instanceof Error && error.name === "MetadataProfileMismatchError") ||
-    (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
-  );
 }
 
 async function promptForDatabaseProfile(

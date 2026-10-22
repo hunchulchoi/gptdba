@@ -8,7 +8,7 @@ import {
   TableUsageStatus,
 } from "../domain/semanticOverlay";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
-import { KeyColumnsForTable, MetadataStore, ProfileMetadataStores, isProfileMetadataStores, toProfileMetadataStores } from "../store/metadataStore";
+import { isMetadataNotIndexedError as isMissingMetadataError, KeyColumnsForTable, MetadataStore, ProfileMetadataStores, isProfileMetadataStores, toProfileMetadataStores } from "../store/metadataStore";
 import {
   createDatabaseProfilesPresentationModel,
   formatDatabaseProfileConnection,
@@ -1256,10 +1256,3 @@ function isProfileMismatchError(error: unknown): boolean {
   return error instanceof Error && error.name === "MetadataProfileMismatchError";
 }
 
-function isMissingMetadataError(error: unknown): boolean {
-  // A snapshot owned by another profile counts as "this profile is not indexed".
-  return (
-    (error instanceof Error && error.name === "MetadataProfileMismatchError") ||
-    (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
-  );
-}
