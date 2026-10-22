@@ -1,0 +1,65 @@
+import type { CollectionListResponse, ColumnsResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, StartCollectionResponse } from "@gptdba/core";
+import type { Http } from "./http";
+
+const enc = encodeURIComponent;
+const API = "/api/v1";
+
+function query(params: Record<string, string | number | undefined>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}=${enc(String(v))}`);
+  return parts.length === 0 ? "" : `?${parts.join("&")}`;
+}
+
+const base = (cid: string) => `${API}/connections/${enc(cid)}`;
+
+export const paths = {
+  me: () => `${API}/auth/me`,
+  login: () => `${API}/auth/login`,
+  logout: () => `${API}/auth/logout`,
+  connections: () => `${API}/connections`,
+  connection: (cid: string) => base(cid),
+  collections: (cid: string, opts: { limit?: number; cursor?: string } = {}) => `${base(cid)}/collections${query(opts)}`,
+  schemas: (cid: string, collection?: string) => `${base(cid)}/schemas${query({ collection })}`,
+  objects: (cid: string, opts: { schema?: string; kind?: string; cursor?: string; limit?: number; collection?: string } = {}) =>
+    `${base(cid)}/objects${query({ schema: opts.schema, kind: opts.kind, cursor: opts.cursor, limit: opts.limit, collection: opts.collection })}`,
+  object: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}${query({ collection })}`,
+  columns: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/columns${query({ collection })}`,
+};
+
+/** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
+export interface MeResponse {
+  user: { id: string; login: string; displayName: string; isSystemAdmin: boolean };
+  connections: { connectionId: string; level: string; canPreview: boolean }[];
+}
+
+export interface ConnectionDto {
+  id: string;
+  name: string;
+  adapterId: string;
+  host: string;
+  port: number;
+  databaseName: string;
+  username: string;
+  hasPassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type Api = ReturnType<typeof createApi>;
+
+export function createApi(http: Http) {
+  return {
+    me: () => http.get<MeResponse>(paths.me()),
+    login: (login: string, password: string) => http.post<{ user: MeResponse["user"] }>(paths.login(), { login, password }),
+    logout: () => http.post<void>(paths.logout()),
+    connections: () => http.get<{ connections: ConnectionDto[] }>(paths.connections()),
+    connection: (cid: string) => http.get<ConnectionDto>(paths.connection(cid)),
+    collections: (cid: string, opts?: { limit?: number; cursor?: string }) => http.get<CollectionListResponse>(paths.collections(cid, opts)),
+    startCollection: (cid: string) => http.post<StartCollectionResponse>(paths.collections(cid)),
+    schemas: (cid: string, collection?: string) => http.get<SchemasResponse>(paths.schemas(cid, collection)),
+    objects: (cid: string, opts?: Parameters<typeof paths.objects>[1]) => http.get<ObjectsResponse>(paths.objects(cid, opts)),
+    object: (cid: string, oid: string, collection?: string) => http.get<ObjectDetailResponse>(paths.object(cid, oid, collection)),
+    columns: (cid: string, oid: string, collection?: string) => http.get<ColumnsResponse>(paths.columns(cid, oid, collection)),
+  };
+}

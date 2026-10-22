@@ -3,12 +3,11 @@
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API)은 완료**, 다음은 **웹 화면(GPTWEB-8~10)**.
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API)과 웹 셸(GPTWEB-8)은 완료**, 다음은 **검색·상세·DDL 화면(GPTWEB-9)**.
 
 ## 2. 저장소·브랜치
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
-- `main` = `fec2a6e` (PR #1~#14 병합)
-- **열린 PR**: [#15](https://forgejo.dgst.me/choihunchul/gptdba/pulls/15) `feat/gptweb-7-collection-api` (GPTWEB-7, 검증·리뷰 완료, 병합 대기)
+- `main` = PR #1~#15 병합 (GPTWEB-7 = `7805f9b`). GPTWEB-8은 `feat/gptweb-8-web-shell` PR
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
 
 ## 3. 구조
@@ -16,15 +15,15 @@ VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 �
 packages/core      domain·포트·에러·보안(scrypt, vault)·서비스·계약 테스트 키트(@gptdba/core/testing)
 packages/adapters  Oracle / PostgreSQL / MariaDB 어댑터, capability matrix, DriverErrorRules
 apps/server        Fastify API, 수집 실행기(jobs), Postgres 저장소(store/postgres), 마이그레이션, CLI
-apps/web           React+Vite 셸(헬스 표시만) — 다음 작업 대상
+apps/web           React+Vite: 로그인·연결 목록·연결 개요(수집 상태)·스키마/객체 트리·객체 상세·탭·공유 URL (react-router, react-query)
 src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1, 2, 3, 5, 6, 7(PR #15 병합 대기), 17, 20, 21, 35, 36
+- **Done**: 1, 2, 3, 5, 6, 7, 8, 17, 20, 21, 35, 36
 - **In Progress**: 16 (ERD UX 분석 완료, VS Code 수동 재현·피드백 증상 S1/S2/S3 확정 남음 — `docs/analysis/gptweb-16-erd-ux.md`)
 - **Todo**: 4 (선행 5·17~19 중 18·19 미완. 확장용 JSON 일괄 저장은 범위에서 제외 결정)
-- **Backlog(다음 순서)**: 8 웹 셸·트리·공유 URL → 9 검색·상세·DDL 화면 → 10 다중 ERD → 11 팀 overlay 화면 → 18/19 임베딩·하이브리드 검색 → 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포
+- **Backlog(다음 순서)**: 9 검색·상세·DDL 화면 → 37 웹 관리 화면(연결·권한·사용자) → 10 다중 ERD → 11 팀 overlay 화면 → 18/19 임베딩·하이브리드 검색 → 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
 
 ## 5. 인프라·환경 (.env, git 미추적)
@@ -52,7 +51,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 186, core 292, server 406, web 6
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 186, core 292, server 406, web 82
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 비밀번호는 stdin
@@ -69,14 +68,14 @@ npm run dev:web
 - 결정 문서: `docs/decisions/gptweb-<N>-*.md`
 
 ## 9. 보류·남은 할 일
-1. **PR #15 병합** (GPTWEB-7)
-2. **Plane↔Forgejo 상호 링크**: Plane 이슈 링크 추가는 CLI 수정 후. 대상: GPTWEB-17↔PR #8/#12/#13, 20↔#7, 21↔#9, 35↔#10, 36↔#11, 6↔#14, 7↔#15 (1·2·3·5·16은 링크 완료). Forgejo PR 본문의 Plane 링크는 #2~#15 모두 있음
-3. **AGENTS.md**에 "PR 만들면 Plane↔Forgejo 상호 링크" 절차 추가 (새 CLI 명령 기준)
-4. **GPTWEB-16 수동 재현**: VS Code에서 S1~S9, 피드백 증상 확정
-5. MariaDB 실서버 미검증 항목(시퀀스·루틴·트리거·FK): `GRANT ALL ON \`gptdba\_test\_%\`.* TO \`oksung-demo\`@\`%\`` 받으면 자동 실행됨
-6. Oracle은 실서버 검증 전부 없음(가짜 드라이버만)
+1. **Plane↔Forgejo 상호 링크**: Plane 이슈 링크 추가는 CLI 수정 후. 대상: GPTWEB-17↔PR #8/#12/#13, 20↔#7, 21↔#9, 35↔#10, 36↔#11, 6↔#14, 7↔#15, 8↔GPTWEB-8 PR (1·2·3·5·16은 링크 완료). Forgejo PR 본문의 Plane 링크는 #2~#15 모두 있음
+2. **AGENTS.md**에 "PR 만들면 Plane↔Forgejo 상호 링크" 절차 추가 (새 CLI 명령 기준)
+3. **GPTWEB-16 수동 재현**: VS Code에서 S1~S9, 피드백 증상 확정
+4. MariaDB 실서버 미검증 항목(시퀀스·루틴·트리거·FK): `GRANT ALL ON \`gptdba\_test\_%\`.* TO \`oksung-demo\`@\`%\`` 받으면 자동 실행됨
+5. Oracle은 실서버 검증 전부 없음(가짜 드라이버만)
 
 ## 10. 알려진 한계·위험 (주요)
+- 웹: 운영 정적 서빙·SPA fallback 없음(개발은 Vite 프록시, GPTWEB-13). 웹 검증은 jsdom 단위 테스트 + 스테이지 임시 스키마 Playwright 수동 점검(자동 E2E는 GPTWEB-12)
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 쿠키+Origin 인증이라 IDE 클라이언트용 토큰 경로 없음
 - 비밀번호 변경·사용자 관리 API, 감사 로그, OIDC 미구현

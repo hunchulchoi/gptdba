@@ -1,0 +1,31 @@
+import { useLocation } from "react-router";
+
+const ROUTE = /^\/c\/([^/]+)(?:\/(?:s\/([^/]+)|o\/([^/]+)))?\/?$/;
+
+/** Decodes one raw path segment exactly once (ids may contain a literal "%2F" or "%25"). */
+export function decodeSegment(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * The connection, schema and object ids of a pathname, taken from the RAW segments.
+ * React Router's own params decode `%252F` twice-ish (to "/"), so pages and the tree both use this instead.
+ */
+export function parseRouteIds(pathname: string): { cid?: string; schema?: string; oid?: string } {
+  const m = ROUTE.exec(pathname);
+  if (!m) {
+    return {};
+  }
+  return { cid: decodeSegment(m[1]), schema: decodeSegment(m[2]), oid: decodeSegment(m[3]) };
+}
+
+export function useRouteIds() {
+  return parseRouteIds(useLocation().pathname);
+}
