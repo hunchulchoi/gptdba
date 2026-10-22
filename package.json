@@ -346,9 +346,13 @@
     "build:webviews": "npm run build:webviews:erd && npm run build:webviews:table-data",
     "build:webviews:erd": "vite build --config vite.erd.config.ts",
     "build:webviews:table-data": "vite build --config vite.table-data.config.ts",
-    "package": "mkdir -p dist-vsix && npm run compile && npm run build:webviews && vsce package --allow-missing-repository --no-rewrite-relative-links --out dist-vsix/gptdba-${npm_package_version}.vsix",
+    "package": "mkdir -p dist-vsix && npm run compile && npm run build:webviews && npm_config_workspaces=false vsce package --allow-missing-repository --no-rewrite-relative-links --out dist-vsix/gptdba-${npm_package_version}.vsix",
     "test": "vitest run",
-    "watch": "tsc -watch -p ."
+    "watch": "tsc -watch -p .",
+    "test:workspaces": "npm test --workspaces --if-present",
+    "build:workspaces": "npm run build --workspaces --if-present",
+    "dev:server": "npm run dev -w @gptdba/server",
+    "dev:web": "npm run dev -w @gptdba/web"
   },
   "devDependencies": {
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
@@ -371,5 +375,9 @@
     "highlight.js": "^11.11.1",
     "oracledb": "^6.7.2",
     "pg": "^8.11.5"
-  }
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ]
 }

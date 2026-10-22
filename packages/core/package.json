@@ -1,0 +1,14 @@
+{
+  "name": "@gptdba/core",
+  "version": "0.0.1",
+  "private": true,
+  "description": "IDE-neutral GPTDBA domain types and API contracts (source of truth for the web app)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}
