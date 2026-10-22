@@ -28,7 +28,15 @@ export async function freshSchema(options: { max?: number } = {}): Promise<TestS
     schema,
     async drop() {
       try {
-        await pool.query(`drop schema if exists "${schema}" cascade`);
+        try {
+          await pool.query(`drop schema if exists "${schema}" cascade`);
+        } catch (error) {
+          if ((error as { code?: string }).code !== "57014") {
+            throw error;
+          }
+          // Belt and braces: a stray cancel must never leave a throwaway schema behind. Retry once.
+          await pool.query(`drop schema if exists "${schema}" cascade`);
+        }
       } finally {
         await pool.end();
       }

@@ -486,6 +486,6 @@ describe.skipIf(!url)("PostgreSQL DDL reconstruction against a real database", (
     } finally {
       await client.end();
     }
-  });
+  }, 30_000); // several catalog round trips to the remote stage DB; 5s default is too tight under full-suite load
 });
 

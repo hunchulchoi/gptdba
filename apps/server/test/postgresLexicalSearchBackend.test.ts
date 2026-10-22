@@ -231,6 +231,27 @@ describe.skipIf(!hasTestDatabase)("PostgreSQL lexical search backend", () => {
     }
   });
 
+  it("an abort whose cancel arrives after the statement ended never cancels the next user of the pooled connection", async () => {
+    const t = await migratedSchema({ max: 1 });
+    try {
+      const backend = new PostgresLexicalSearchBackend(t.pool, { schema: t.schema });
+      const cid = await insertConnection(t.pool, t.schema);
+      const c1 = (await t.pool.query(`insert into "${t.schema}".collections (connection_id, status, adapter_id, started_at, finished_at, published_at) values ($1, 'succeeded', 'fake', now(), now(), now()) returning id`, [cid])).rows[0].id as string;
+      const controller = new AbortController();
+      const docs = (async function* (): AsyncGenerator<SearchDocument[]> {
+        // The client is idle here: the abort listener fires a cancel over a separate connection that lands later.
+        controller.abort();
+        yield [{ connectionId: cid, collectionId: c1, objectId: "table:a", objectKind: "table", schemaId: "schema:public", name: "a", text: "" }];
+      })();
+      await expect(backend.replaceConnection(cid, c1, docs, { signal: controller.signal })).rejects.toMatchObject({ code: "OPERATION_CANCELLED" });
+      // The only pooled connection is reused at once; a stale cancel must not hit it.
+      const outcome = await t.pool.query("select pg_sleep(1.5)").then(() => "ok", (error) => (error as { code?: string }).code);
+      expect(outcome).toBe("ok");
+    } finally {
+      await t.drop();
+    }
+  }, 30_000);
+
   it("cancels a statement blocked on a lock when aborted: rolls back, frees the client, leaves the index unchanged", async () => {
     const t = await migratedSchema({ max: 1 });
     const locker = new PgClient({ connectionString: testDatabaseUrl });

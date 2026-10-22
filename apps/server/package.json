@@ -11,6 +11,8 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-migrations.mjs",
     "pretest": "npm run build -w @gptdba/adapters",
     "test": "vitest run",
+    "pretest:acceptance": "npm run build -w @gptdba/adapters",
+    "test:acceptance": "vitest run test/acceptance",
     "premigrate": "npm run build",
     "migrate": "node --env-file-if-exists=../../.env dist/store/postgres/migrateCli.js",
     "import:legacy": "node --env-file-if-exists=../../.env dist/import/importCli.js",
@@ -28,6 +30,7 @@
     "pg": "^8.11.5"
   },
   "devDependencies": {
+    "mariadb": "^3.5.4",
     "tsx": "^4.19.0"
   }
 }

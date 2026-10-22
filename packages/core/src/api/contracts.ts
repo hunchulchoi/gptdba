@@ -480,6 +480,17 @@ export interface AdapterInfoDto {
   defaultPort: number;
   /** Connection-form hints, e.g. Oracle service name vs database name. */
   databaseLabel: string;
+  /**
+   * What the adapter can do (GPTWEB-22). An unsupported object kind, DDL source or preview is a capability, not an error
+   * and not an empty result: clients read it here instead of guessing from a 422 or an empty list.
+   */
+  capabilities: {
+    objectKinds: SchemaObjectKind[];
+    sourceKinds: SchemaObjectKind[];
+    dataPreview: boolean;
+    foreignKeys: boolean;
+    indexes: boolean;
+  };
 }
 
 /** `GET /adapters`: registered DB adapters for the connection form. */

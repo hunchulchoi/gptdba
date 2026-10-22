@@ -6,11 +6,14 @@ import { MariadbAdapter, quoteMariadbIdentifier } from "../src/mariadbAdapter";
 import { buildMariadbSeedStatements } from "./support/mariadbSeed";
 
 /**
- * Runs only when GPTDBA_TEST_MARIADB_URL (mariadb://user:pass@host:3306) is set. The account must be allowed to
- * CREATE/DROP DATABASE: a throwaway `gptdba_test_<rand>` database is created and always dropped. Without that
- * privilege the seeded tests are skipped and only the read-only contract below runs against the server.
+ * Seeded tests run against GPTDBA_TEST_MARIADB_ADMIN_URL (mariadb://user:pass@host:3306; an account with ALL on
+ * `gptdba_test_%` only) and fall back to GPTDBA_TEST_MARIADB_URL. The account must be allowed to CREATE/DROP DATABASE:
+ * a throwaway `gptdba_test_<rand>` database is created and always dropped. Without that privilege the seeded tests
+ * are skipped. The read-only checks (permission denied, shared contract) always use GPTDBA_TEST_MARIADB_URL, the
+ * account that must NOT be able to write.
  */
 const url = process.env.GPTDBA_TEST_MARIADB_URL;
+const adminUrl = process.env.GPTDBA_TEST_MARIADB_ADMIN_URL;
 const db = `gptdba_test_${randomBytes(6).toString("hex")}`;
 
 function parse(connectionUrl: string) {
@@ -22,9 +25,12 @@ function parse(connectionUrl: string) {
 }
 
 const { spec, credentials } = parse(url ?? "mariadb://u:p@localhost");
-const admin = () => createConnection({ host: spec.host, port: spec.port, user: credentials.username, password: credentials.password });
+const writer = parse(adminUrl ?? url ?? "mariadb://u:p@localhost");
+/** The restricted (read-only) account: the one whose denials the permission tests below are about. */
+const restricted = () => createConnection({ host: spec.host, port: spec.port, user: credentials.username, password: credentials.password });
+const admin = () => createConnection({ host: writer.spec.host, port: writer.spec.port, user: writer.credentials.username, password: writer.credentials.password });
 
-describe.skipIf(!url)("MariaDB adapter against a real server", () => {
+describe.skipIf(!(adminUrl ?? url))("MariaDB adapter against a real server", () => {
   const adapter = () => new MariadbAdapter();
   let created = false;
   let seeded = false;
@@ -65,7 +71,7 @@ describe.skipIf(!url)("MariaDB adapter against a real server", () => {
 
   it("collects every object kind, keys and indexes from the throwaway database", async (context) => {
     context.skip(!seeded, "account cannot CREATE DATABASE");
-    const metadata = await adapter().collect(spec, credentials);
+    const metadata = await adapter().collect(writer.spec, writer.credentials);
     const kinds = Object.fromEntries(metadata.objects.map((object) => [object.id, object.kind]));
 
     expect(kinds).toMatchObject({
@@ -90,11 +96,11 @@ describe.skipIf(!url)("MariaDB adapter against a real server", () => {
   it("returns source for each kind and a limited read-only preview", async (context) => {
     context.skip(!seeded, "account cannot CREATE DATABASE");
     for (const [objectKind, objectName] of [["table", "parent"], ["view", "parent_names"], ["sequence", "parent_seq"], ["function", "touch"], ["procedure", "touch"], ["trigger", "parent_bi"]] as const) {
-      const source = await adapter().getObjectSource(spec, credentials, { schemaName: db, objectName, objectKind });
+      const source = await adapter().getObjectSource(writer.spec, writer.credentials, { schemaName: db, objectName, objectKind });
       expect(source.length, objectKind).toBeGreaterThan(0);
     }
 
-    const preview = await adapter().previewData(spec, credentials, { schemaName: db, tableName: "parent", limit: 2 });
+    const preview = await adapter().previewData(writer.spec, writer.credentials, { schemaName: db, tableName: "parent", limit: 2 });
     expect(preview).toMatchObject({ columns: ["id", "name"], limit: 2, truncated: true });
     expect(preview.rows).toHaveLength(2);
   });
@@ -102,7 +108,7 @@ describe.skipIf(!url)("MariaDB adapter against a real server", () => {
 
 describe.skipIf(!url)("MariaDB permission denied against a real server (GPTWEB-36)", () => {
   it("maps SHOW CREATE on mysql.user to PERMISSION_DENIED without leaking account or host", async (context) => {
-    const probe = await admin();
+    const probe = await restricted();
     let canRead = false;
     try {
       await probe.query("SHOW CREATE TABLE `mysql`.`user`");
