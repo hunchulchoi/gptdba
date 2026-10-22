@@ -107,6 +107,9 @@ export class FakePostgresClient implements PostgresClientLike {
     if (this.scenario === "queryFails") {
       throw Object.assign(new Error(`relation "orders" does not exist (password: ${this.config.password})`), { code: "42P01" });
     }
+    if (this.scenario === "permissionDenied" && (sql.startsWith("select * from") || sql === POSTGRES_OBJECT_SOURCE_SQL)) {
+      throw Object.assign(new Error(`permission denied for table orders (user ${this.config.user} from 10.1.2.3)`), { code: "42501" });
+    }
     if (sql.startsWith("select * from")) {
       const limit = Number(params?.[0]);
       const rows = Array.from({ length: Math.min(limit, 5) }, (_, i) => ({ id: i + 1, email: `user${i}@example.com` }));

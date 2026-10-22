@@ -1,6 +1,7 @@
 export * from "./domain/types";
 export * from "./domain/schemaObjects";
 export * from "./domain/semanticOverlay";
+export * from "./domain/objectRef";
 export * from "./api/contracts";
 export * from "./errors";
 export * from "./ports/databaseAdapter";

@@ -157,6 +157,12 @@ export class FakeMariadbConnection implements MariadbConnectionLike {
     if (this.scenario === "queryFails") {
       throw Object.assign(new Error(`Table 'shop.orders' doesn't exist (password: ${this.config.password})`), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
     }
+    if (this.scenario === "permissionDenied" && (sql.startsWith("SHOW CREATE") || sql.startsWith("SELECT * FROM"))) {
+      throw Object.assign(
+        new Error(`(conn=1, no: 1142, SQLState: 42000) SHOW command denied to user '${this.config.user}'@'192.168.96.1' for table \`shop\`.\`orders\``),
+        { code: "ER_TABLEACCESS_DENIED_ERROR", errno: 1142 },
+      );
+    }
     if (sql.startsWith("SELECT * FROM")) {
       return Object.assign([...this.previewRows], { meta: this.previewColumns.map((name) => ({ name: () => name })) });
     }

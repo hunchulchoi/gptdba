@@ -130,6 +130,28 @@ describe.skipIf(!url)("PostgreSQL adapter against a real database", () => {
     ).resolves.toContain("touch");
   });
 
+  it("maps SQLSTATE 42501 to PERMISSION_DENIED for a superuser-only catalog (GPTWEB-36)", async (context) => {
+    const probe = new Client({ connectionString: url });
+    await probe.connect();
+    const isSuperuser = (await probe.query("select rolsuper from pg_roles where rolname = current_user")).rows[0]?.rolsuper === true;
+    await probe.end();
+    context.skip(isSuperuser, "account is a superuser: pg_authid is readable");
+
+    const error = await adapter()
+      .previewData(spec, credentials, { schemaName: "pg_catalog", tableName: "pg_authid", limit: 1 })
+      .then(() => undefined, (caught: unknown) => caught as Error & { code?: string; operation?: string; causeCode?: string });
+
+    expect(error).toMatchObject({ code: "PERMISSION_DENIED", operation: "preview", causeCode: "42501" });
+    const json = JSON.stringify(error);
+    for (const text of [error!.message, json]) {
+      expect(text).not.toContain(credentials.username);
+      expect(text).not.toContain(credentials.password);
+      expect(text).not.toContain(spec.host);
+      expect(text.toLowerCase()).not.toContain("permission denied for");
+    }
+    console.info("GPTWEB-36 safe error JSON:", json);
+  });
+
   it("builds canonical, search_path-independent, OUT-free signatures (GPTWEB-35 review)", async () => {
     const metadata = await adapter().collect(spec, credentials);
     const byName = (name: string) => metadata.objects.filter((object) => object.name === name);

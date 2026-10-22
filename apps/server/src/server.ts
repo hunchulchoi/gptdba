@@ -1,4 +1,5 @@
 import Fastify, { FastifyInstance } from "fastify";
+import { PermissionDeniedError } from "@gptdba/core";
 import type { ApiError, HealthResponse } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 
@@ -33,6 +34,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof PermissionDeniedError) {
+      // Safe message only: the driver text (account, IP) stays in `diagnostic` and never reaches the client.
+      const body: ApiError = { code: error.code, message: error.message };
+      reply.code(403).send(body);
+      return;
+    }
     const status = (error as { statusCode?: number }).statusCode;
     if (typeof status === "number" && status >= 400 && status < 500) {
       const body: ApiError = { code: "BAD_REQUEST", message: "Bad request" };

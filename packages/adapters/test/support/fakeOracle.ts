@@ -83,6 +83,9 @@ export class FakeOracleConnection implements OracleConnection {
     if (this.scenario === "queryFails") {
       throw Object.assign(new Error(`ORA-00942: table or view does not exist (login ${ORACLE_PASSWORD})`), { code: "ORA-00942" });
     }
+    if (this.scenario === "permissionDenied" && (sql.startsWith("select * from") || sql === ORACLE_OBJECT_SOURCE_SQL)) {
+      throw Object.assign(new Error("ORA-01031: insufficient privileges (user app from 10.1.2.3)"), { errorNum: 1031 });
+    }
     if (sql.startsWith("select * from")) {
       const limit = Number(/fetch first (\d+) rows only/.exec(sql)?.[1]);
       return { rows: Array.from({ length: Math.min(limit, 5) }, (_, i) => ({ ID: i + 1 })) as T[], metaData: [{ name: "ID" }] };
