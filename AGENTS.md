@@ -8,11 +8,12 @@ GPTDBA. 모든 작업은 아래 프로세스를 따른다.
 - 제품 목표: 팀 공용 웹 DB 메타데이터 허브(GPTDBA Web). 기존 VS Code 확장 코드는 참고 자산이며, 유지·수정·재작성은 웹 적합성·정확성·유지 비용 기준으로 판단한다.
 - Oracle·PostgreSQL·MariaDB를 동등한 1차 지원 대상으로 한다. DB별 차이는 capability 매트릭스로 명시하고, 특정 DB 기능 때문에 core 추상화를 깨지 않는다.
 - 계층: DatabaseAdapter(연결·수집·DDL) / MetadataRepository(정규화 메타데이터·수집 버전·overlay) / SearchBackend(인덱스·검색). registry/DI로 추가하고 core/UI는 구체 구현에 의존하지 않는다.
-- 공유 core에 IDE·웹 프레임워크 API를 넣지 않는다. VS Code·웹·향후 JetBrains는 얇은 adapter로 붙인다.
+- 스택: Node/TypeScript + Fastify 서버, React + Vite 웹, npm workspaces 모노레포(`packages/core`, `packages/adapters`, `apps/server`, `apps/web`). 근거는 `docs/decisions/gptweb-5-web-architecture.md`.
+- `packages/*`에 Fastify·React·VS Code·`fs` API를 넣지 않는다. 향후 IDE 클라이언트(VS Code·JetBrains)는 웹 API를 쓰는 얇은 클라이언트로 붙인다.
 - DB 메타데이터 모델은 table이 아닌 schema object 기준으로 추상화한다. kind별 차이는 domain 타입과 repository API에서 드러낸다.
 - DB 메타데이터와 사용자 overlay(설명·태그·가상 FK)를 분리한다. 재수집해도 overlay는 보존한다.
 - 앱 저장소는 PostgreSQL + pgvector + pg_trgm. DB 접속은 서버에서 수행하고 비밀번호는 브라우저로 보내지 않는다. 권한·프로필 필터는 검색 후보 생성 단계에서 적용한다.
-- 기존 VS Code 확장은 회귀가 생기지 않는 수준으로 유지한다.
+- 기존 VS Code 확장(루트 `src/`)은 동결한다. 새 기능은 웹에만 추가하고, 모듈은 패키지로 옮긴 뒤 확장은 폐기한다(후속 GPTWEB-15에서 얇은 IDE 클라이언트로 재작성).
 
 ## 1. TDD 필수
 
