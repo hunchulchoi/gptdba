@@ -4,8 +4,25 @@ import { MetadataRepository, CollectionRun } from "../../ports/metadataRepositor
 
 export interface MetadataRepositoryHarness {
   repo: MetadataRepository;
+  /**
+   * Maps a test label ("roundtrip", "iso-A", ...) to the connection id to use. Backends that require real connection
+   * rows (PostgreSQL) create them here; omit it when any string is a valid connection id.
+   */
+  connectionId?(label: string): Promise<string> | string;
   cleanup?(): Promise<void>;
 }
+
+const CONNECTION_LABELS = ["roundtrip", "stamp", "iso-A", "iso-B", "versions", "legacy", "copy", "orphans", "copies", "mixed"];
+
+/** Objects are listed in object id order (code point order), the same on every backend. */
+const byId = <T extends { id: string }>(items: T[]): T[] => [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+/** Run fields every backend must preserve; `id`/`sourceRunId` are the backend's business. */
+const withoutIds = (run: CollectionRun | undefined): Omit<CollectionRun, "id" | "sourceRunId"> | undefined => {
+  if (run === undefined) return undefined;
+  const { id: _id, sourceRunId: _sourceRunId, ...rest } = run;
+  return rest;
+};
 
 const runA: CollectionRun = {
   id: "col:1",
@@ -89,136 +106,178 @@ export function describeMetadataRepositoryContract(
   describe.skipIf(skip)(`${name} metadata repository contract`, () => {
     let harness: MetadataRepositoryHarness;
     let repo: MetadataRepository;
+    const connectionIds = new Map<string, string>();
+    const savedRuns = new Map<string, CollectionRun>();
+    const cid = (label: string): string => connectionIds.get(label) ?? label;
+    /** Saves and remembers the returned run: the backend may assign its own collection id (`sourceRunId` keeps ours). */
+    const save = async (label: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun> => {
+      const saved = await repo.saveCollection(cid(label), run, metadata);
+      savedRuns.set(`${label}/${run.id}`, saved);
+      return saved;
+    };
+    const colId = (label: string, run: CollectionRun): string => savedRuns.get(`${label}/${run.id}`)!.id;
 
     beforeAll(async () => {
       harness = await makeRepo();
       repo = harness.repo;
+      for (const label of CONNECTION_LABELS) {
+        connectionIds.set(label, (await harness.connectionId?.(label)) ?? label);
+      }
     });
     afterAll(async () => {
       await harness?.cleanup?.();
     });
 
     it("round-trips a collection and carries connection and collection ids on every read", async () => {
-      const saved = await repo.saveCollection("roundtrip", runA, sampleMetadata);
-      const reader = repo.forConnection("roundtrip");
+      const saved = await save("roundtrip", runA, sampleMetadata);
+      const reader = repo.forConnection(cid("roundtrip"));
 
-      expect(saved).toEqual(runA);
-      expect(await reader.getLatestCollection()).toEqual(runA);
-      expect(await reader.listCollections()).toEqual([runA]);
+      expect(withoutIds(saved)).toEqual(withoutIds(runA));
+      expect(withoutIds(await reader.getLatestCollection())).toEqual(withoutIds(runA));
+      expect((await reader.getLatestCollection())?.id).toBe(saved.id);
+      expect((await reader.listCollections()).map(withoutIds)).toEqual([withoutIds(runA)]);
       const objects = await reader.listSchemaObjects();
-      expect(objects).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id });
-      expect(objects.data).toEqual(sampleMetadata.objects);
-      expect(await reader.listSchemas()).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id, data: sampleMetadata.schemas });
-      expect(await reader.getSchemaObject("table:orders")).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id });
-      expect(await reader.getColumns(["table:orders"])).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id });
-      expect(await reader.getSchemaGraph("schema:public")).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id });
-      expect(await reader.getNeighborhood("table:orders", 1)).toMatchObject({ connectionId: "roundtrip", collectionId: runA.id });
+      expect(objects).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA) });
+      expect(objects.data).toEqual(byId(sampleMetadata.objects));
+      expect(await reader.listSchemas()).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA), data: sampleMetadata.schemas });
+      expect(await reader.getSchemaObject("table:orders")).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA) });
+      expect(await reader.getColumns(["table:orders"])).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA) });
+      expect(await reader.getSchemaGraph("schema:public")).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA) });
+      expect(await reader.getNeighborhood("table:orders", 1)).toMatchObject({ connectionId: cid("roundtrip"), collectionId: colId("roundtrip", runA) });
     });
 
     it("stamps completedAt when the run has none", async () => {
-      await repo.saveCollection("stamp", { id: "col:s", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
+      await save("stamp", { id: "col:s", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
 
-      expect((await repo.forConnection("stamp").getLatestCollection())?.completedAt).toBeTruthy();
+      expect((await repo.forConnection(cid("stamp")).getLatestCollection())?.completedAt).toBeTruthy();
     });
 
     it("isolates connections and treats a missing collection as not found", async () => {
-      await repo.saveCollection("iso-A", { id: "col:a", startedAt: "2026-01-01T00:00:00.000Z" }, metadataOnlyOrders);
-      const b = repo.forConnection("iso-B");
+      await save("iso-A", { id: "col:a", startedAt: "2026-01-01T00:00:00.000Z" }, metadataOnlyOrders);
+      const b = repo.forConnection(cid("iso-B"));
 
       expect(await b.getLatestCollection()).toBeUndefined();
       expect(await b.listCollections()).toEqual([]);
       await expect(b.listSchemaObjects()).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(b.getSchemaGraph("schema:public")).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect((await repo.forConnection("iso-A").listSchemaObjects()).data).toHaveLength(1);
+      expect((await repo.forConnection(cid("iso-A")).listSchemaObjects()).data).toHaveLength(1);
 
-      await repo.saveCollection("iso-B", { id: "col:b", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
+      await save("iso-B", { id: "col:b", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
       expect((await b.listSchemaObjects()).data).toHaveLength(4);
-      expect((await repo.forConnection("iso-A").listSchemaObjects()).data).toHaveLength(1);
+      expect((await repo.forConnection(cid("iso-A")).listSchemaObjects()).data).toHaveLength(1);
       // Same collection id in another connection is a different collection.
-      await expect(repo.forConnection("iso-A").listSchemaObjects({ collectionId: "col:b" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(repo.forConnection(cid("iso-A")).listSchemaObjects({ collectionId: colId("iso-B", { id: "col:b", startedAt: "" }) })).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
     describe("collection versions", () => {
       beforeAll(async () => {
-        await repo.saveCollection("versions", runA, sampleMetadata);
-        await repo.saveCollection("versions", runB, metadataOnlyOrders);
+        await save("versions", runA, sampleMetadata);
+        await save("versions", runB, metadataOnlyOrders);
       });
 
       it("reads the latest collection by default and lists newest first", async () => {
-        const reader = repo.forConnection("versions");
+        const reader = repo.forConnection(cid("versions"));
 
-        expect((await reader.getLatestCollection())?.id).toBe(runB.id);
-        expect((await reader.listCollections()).map((run) => run.id)).toEqual([runB.id, runA.id]);
+        expect((await reader.getLatestCollection())?.id).toBe(colId("versions", runB));
+        expect((await reader.listCollections()).map((run) => run.id)).toEqual([colId("versions", runB), colId("versions", runA)]);
         const latest = await reader.listSchemaObjects();
-        expect(latest.collectionId).toBe(runB.id);
+        expect(latest.collectionId).toBe(colId("versions", runB));
         expect(latest.data).toHaveLength(1);
       });
 
       it("reads an explicit older collection and reports its id", async () => {
-        const reader = repo.forConnection("versions");
-        const older = await reader.listSchemaObjects({ collectionId: runA.id });
+        const reader = repo.forConnection(cid("versions"));
+        const older = await reader.listSchemaObjects({ collectionId: colId("versions", runA) });
 
-        expect(older.collectionId).toBe(runA.id);
+        expect(older.collectionId).toBe(colId("versions", runA));
         expect(older.data).toHaveLength(4);
-        expect((await reader.getSchemaObject("table:customers", { collectionId: runA.id })).data).toBeDefined();
+        expect((await reader.getSchemaObject("table:customers", { collectionId: colId("versions", runA) })).data).toBeDefined();
         expect((await reader.getSchemaObject("table:customers")).data).toBeUndefined();
-        expect((await reader.getColumns(["table:customers"], { collectionId: runA.id })).collectionId).toBe(runA.id);
-        expect((await reader.getSchemaGraph("schema:public", { collectionId: runA.id })).data.nodes).toHaveLength(4);
+        expect((await reader.getColumns(["table:customers"], { collectionId: colId("versions", runA) })).collectionId).toBe(colId("versions", runA));
+        expect((await reader.getSchemaGraph("schema:public", { collectionId: colId("versions", runA) })).data.nodes).toHaveLength(4);
       });
 
       it("rejects an unknown collection id", async () => {
-        await expect(repo.forConnection("versions").listSchemaObjects({ collectionId: "col:nope" })).rejects.toMatchObject({
+        await expect(repo.forConnection(cid("versions")).listSchemaObjects({ collectionId: "col:nope" })).rejects.toMatchObject({
           code: "NOT_FOUND",
         });
       });
 
       it("rejects re-saving an existing collection id and keeps the stored one", async () => {
-        await expect(repo.saveCollection("versions", runA, metadataOnlyOrders)).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
+        await expect(repo.saveCollection(cid("versions"), runA, metadataOnlyOrders)).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
 
-        expect((await repo.forConnection("versions").listSchemaObjects({ collectionId: runA.id })).data).toHaveLength(4);
+        expect((await repo.forConnection(cid("versions")).listSchemaObjects({ collectionId: colId("versions", runA) })).data).toHaveLength(4);
       });
     });
 
     it("pages schema objects with an opaque cursor", async () => {
-      const reader = repo.forConnection("roundtrip");
+      const reader = repo.forConnection(cid("roundtrip"));
       const seen: string[] = [];
       let cursor: string | undefined;
       let pages = 0;
       do {
         const page = await reader.listSchemaObjects({ limit: 3, ...(cursor ? { cursor } : {}) });
         expect(page.data.length).toBeLessThanOrEqual(3);
-        expect(page.collectionId).toBe(runA.id);
+        expect(page.collectionId).toBe(colId("roundtrip", runA));
         seen.push(...page.data.map((object) => object.id));
         cursor = page.nextCursor;
         pages += 1;
       } while (cursor && pages < 10);
 
-      expect(seen).toEqual(sampleMetadata.objects.map((object) => object.id));
+      expect(seen).toEqual(byId(sampleMetadata.objects).map((object) => object.id));
       expect(pages).toBe(2);
       await expect(reader.listSchemaObjects({ limit: 0 })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     });
 
+    it("lists objects and graph nodes in object id (code point) order", async () => {
+      const reader = repo.forConnection(cid("roundtrip"));
+      // "table:order_items" sorts before "table:orders" ('_' < 's'), unlike the fixture's insertion order.
+      const expected = byId(sampleMetadata.objects).map((object) => object.id);
+
+      expect(expected.indexOf("table:order_items")).toBeLessThan(expected.indexOf("table:orders"));
+      expect((await reader.listSchemaObjects()).data.map((object) => object.id)).toEqual(expected);
+      expect((await reader.listRelationalObjects()).data.map((object) => object.id)).toEqual(expected);
+      expect((await reader.getSchemaGraph("schema:public")).data.nodes.map((node) => node.id)).toEqual(expected);
+    });
+
+    it("binds a cursor to the collection it was issued for", async () => {
+      const reader = repo.forConnection(cid("versions"));
+      const older = colId("versions", runA);
+      const first = await reader.listSchemaObjects({ collectionId: older, limit: 2 });
+      expect(first.nextCursor).toBeDefined();
+
+      // The cursor alone continues in the collection it came from, even though a newer one is the latest.
+      const second = await reader.listSchemaObjects({ cursor: first.nextCursor!, limit: 2 });
+      expect(second.collectionId).toBe(older);
+      expect([...first.data, ...second.data].map((object) => object.id)).toEqual(byId(sampleMetadata.objects).map((object) => object.id));
+      // Pairing it with another collection is a caller error, not a silently wrong page.
+      await expect(
+        reader.listSchemaObjects({ cursor: first.nextCursor!, collectionId: colId("versions", runB) }),
+      ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await expect(reader.listSchemaObjects({ cursor: "garbage" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    });
+
     it("normalizes legacy snapshots that stored `tables` instead of `objects`", async () => {
       const { objects, ...rest } = sampleMetadata;
-      await repo.saveCollection("legacy", { ...runA, id: "col:legacy" }, { ...rest, tables: objects } as unknown as DatabaseMetadata);
-      const reader = repo.forConnection("legacy");
+      await save("legacy", { ...runA, id: "col:legacy" }, { ...rest, tables: objects } as unknown as DatabaseMetadata);
+      const reader = repo.forConnection(cid("legacy"));
 
-      expect((await reader.listSchemaObjects()).data).toEqual(objects);
+      expect((await reader.listSchemaObjects()).data).toEqual(byId(objects));
       expect((await reader.getRelationalObject("table:orders")).data).toEqual(objects.find((object) => object.id === "table:orders"));
       expect((await reader.getSchemaGraph("schema:public")).data.nodes).toHaveLength(4);
     });
 
     it("is not affected by later mutation of the saved input", async () => {
       const input: DatabaseMetadata = structuredClone(sampleMetadata);
-      await repo.saveCollection("copy", { ...runA, id: "col:copy" }, input);
+      await save("copy", { ...runA, id: "col:copy" }, input);
       input.objects.length = 0;
 
-      expect((await repo.forConnection("copy").listSchemaObjects()).data).toHaveLength(4);
+      expect((await repo.forConnection(cid("copy")).listSchemaObjects()).data).toHaveLength(4);
     });
 
     it("never exposes rows of object ids that are not relational objects of the selected collection", async () => {
-      await repo.saveCollection("orphans", { ...runA, id: "col:orphans" }, orphanMetadata);
-      const reader = repo.forConnection("orphans");
+      await save("orphans", { ...runA, id: "col:orphans" }, orphanMetadata);
+      const reader = repo.forConnection(cid("orphans"));
       const ids = ["table:ghost"];
 
       expect((await reader.getColumns(ids)).data).toEqual({});
@@ -232,8 +291,8 @@ export function describeMetadataRepositoryContract(
     });
 
     it("returns copies: mutating a read result never changes what the repository stores", async () => {
-      await repo.saveCollection("copies", { ...runA, id: "col:copies" }, sampleMetadata);
-      const reader = repo.forConnection("copies");
+      await save("copies", { ...runA, id: "col:copies" }, sampleMetadata);
+      const reader = repo.forConnection(cid("copies"));
 
       const objects = (await reader.listSchemaObjects()).data;
       objects[0].name = "tampered";
@@ -262,14 +321,14 @@ export function describeMetadataRepositoryContract(
       expect(JSON.stringify(await reader.getPrimaryKeys(["table:orders"]))).not.toContain("tampered");
       expect(JSON.stringify(await reader.getNeighborhood("table:orders", 1))).not.toContain("tampered");
       expect(JSON.stringify(await reader.getSchemaGraph("schema:public"))).not.toContain("tampered");
-      expect(await reader.listCollections()).toEqual([{ ...runA, id: "col:copies" }]);
+      expect((await reader.listCollections()).map(withoutIds)).toEqual([withoutIds({ ...runA, id: "col:copies" })]);
     });
 
     describe("schema objects vs relational objects", () => {
       beforeAll(async () => {
-        await repo.saveCollection("mixed", { ...runA, id: "col:mixed" }, mixedMetadata);
+        await save("mixed", { ...runA, id: "col:mixed" }, mixedMetadata);
       });
-      const reader = () => repo.forConnection("mixed");
+      const reader = () => repo.forConnection(cid("mixed"));
 
       it("lists every kind as schema objects and supports filters", async () => {
         const all = await reader().listSchemaObjects();
@@ -320,7 +379,7 @@ export function describeMetadataRepositoryContract(
     });
 
     it("answers relational detail queries", async () => {
-      const reader = repo.forConnection("roundtrip");
+      const reader = repo.forConnection(cid("roundtrip"));
       const ids = ["table:orders", "table:order_items", "table:missing"];
 
       const columns = (await reader.getColumns(ids)).data;

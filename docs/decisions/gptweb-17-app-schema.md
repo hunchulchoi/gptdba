@@ -486,3 +486,61 @@ order by distance limit $5;   -- 권한 scope는 후보 생성 단계에서 적�
 | 7. 앱 스키마 | `gptdba` (설정 가능) |
 | 8. overlay 이력 | 무기한(append-only) |
 
+
+## 9. 구현 노트 (phase 1)
+
+phase 1 범위: 마이그레이션 러너, v1 DDL 전체, `PostgresMetadataRepository`, 계약·불변식 테스트. overlay/diagram/search/auth 리포지토리는 phase 2 이후이며 테이블만 먼저 만든다.
+
+### 9.1 파일
+- `apps/server/src/store/postgres/migrate.ts` 러너·preflight·로더, `migrateCli.ts` CLI, `migrations/0001_init.sql`
+- `postgresMetadataRepository.ts`, `retention.ts`(`pruneCollections`), `schemaVersionCheck.ts`(부팅 버전 확인)
+- `apps/server/scripts/copy-migrations.mjs`: `tsc`는 `.sql`을 복사하지 않으므로 `build`가 `dist/store/postgres/migrations`로 복사한다. 로더는 `__dirname/migrations`를 읽는다(src와 dist 모두 동작).
+
+### 9.2 실행 방법
+```bash
+# 배포 단계 (DATABASE_URL 필수, GPTDBA_SCHEMA 선택, 기본 gptdba)
+npm run migrate -w @gptdba/server
+# 개발 편의: 서버 시작 때 마이그레이션 (production에서는 거부)
+tsx src/main.ts --migrate-on-start
+# DB 통합 테스트: GPTDBA_TEST_DATABASE_URL이 있으면 gptdba_test_<hex> 스키마를 만들고 끝나면 DROP CASCADE
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces
+```
+- 실패 시 CLI는 `MigrationPreflightError`/체크섬/설정 오류의 안전한 문구만 출력하고, 그 밖의 오류는 코드만 출력한다(연결 문자열·드라이버 문구 비노출).
+- 파일 머리의 지시어: `-- gptdba:no-transaction`(세션 advisory lock, 파일은 문장 1개), `-- gptdba:statement-timeout=600s`.
+- 서버 부팅: `schemaVersionCheck`가 `{expected,current,ok}`를 계산한다. `/api/v1/health`는 항상 응답하고(뒤처지면 503 + `status: "degraded"` + `schema`), 나머지 `/api/*`는 503 `SCHEMA_OUTDATED`다. ok 결과만 5초 캐시한다.
+
+### 9.3 설계 대비 변경
+| 항목 | 변경 | 이유 |
+|---|---|---|
+| `schema_objects.object_key` | `collate "C"` | keyset 페이지네이션 순서를 DB locale과 무관하게 코드포인트 순으로 고정(in-memory와 동일). |
+| `collections.created_at` 추가 | `timestamptz default now()` | `started_at`은 호출자가 준 값이라 멈춘 running 판정에 쓸 수 없다. |
+| `collections_source_run_uq` | `where source_run_id is not null and status <> 'failed'` | 실패한 run id로 재시도하거나 레거시 가져오기를 다시 실행할 수 있어야 한다. |
+| `foreign_keys` CHECK | 대상 컬럼은 비어 있거나(비관계형 대상) source와 개수가 같아야 함 | core 계약이 시퀀스를 가리키는 FK(대상 컬럼 없음)를 저장하고 무시하도록 요구한다. |
+| `user_favorites` 추가 | PK `(user_id, connection_id, object_key)`, 수집 FK 없음 | §8.1 결정 3. |
+| 부팅 확인 | `current >= expected`면 ok (설계는 "같음") | expand → 배포 순서에서 이전 서버가 확장된 스키마에서 재시작해도 죽지 않게 한다. 러너는 반대로 DB가 코드보다 앞서면 거부한다. |
+| 적재 방식 | `jsonb_to_recordset` 한 번(테이블당 1문장) | `unnest`는 `text[][]`(컬럼 키 배열)를 가변 길이로 못 넘긴다. 1,500 객체/4,500 컬럼 적재가 40문장 미만. |
+| `catalogId` | 컬렉션의 `catalog_key` 하나만 저장 | 어댑터는 카탈로그 하나만 낸다. 스키마별 카탈로그가 필요해지면 `collected_schemas`에 컬럼을 추가한다. |
+
+### 9.4 포트·계약 변경 (packages/core)
+- `CollectionRun.sourceRunId?`와 `saveCollection` 문서: 서버가 collection id를 만들고 호출자의 run id는 `sourceRunId`로 보관한다(§7 "포트 차이"). in-memory는 run id를 그대로 id로 쓴다. 호출자는 반환된 `id`를 써야 한다.
+- 계약 하니스에 `connectionId(label)` 추가(Postgres는 `connections` 행이 있어야 한다), 컬렉션 id는 `saveCollection` 반환값 사용, 객체는 id 코드포인트 순서, 커서는 컬렉션에 바인딩됨(커서만 주면 그 컬렉션에서 계속, 다른 `collectionId`와 함께 주면 `INVALID_ARGUMENT`). in-memory를 같은 규칙으로 맞췄다.
+- `inferSchemaForeignKeys`를 `domain/inferForeignKeys.ts`로 옮겨 export(in-memory와 Postgres가 같은 추론 규칙을 쓴다). Postgres는 FK가 없는 스키마에 대해 저장 시점에 `origin='inferred'` 행으로 만들고, `getSchemaGraph`만 읽는다.
+- `HealthResponse.schema?: HealthSchemaStatus`.
+
+### 9.5 동작 규칙
+- **orphan 행**: `objects`에 없는 객체를 가리키는 column/pk/index/FK(source)는 복합 FK 때문에 저장할 수 없다. 저장 시 제외하고 수집 `warnings`에 개수를 남긴다(계약: 보이지 않아야 함).
+- **저장 흐름**: ① `running` 행 insert(별도 트랜잭션; 연결당 1개, 충돌 시 `VERSION_CONFLICT`) ② 한 트랜잭션에서 적재 + 게시 UPDATE ③ 실패 시 rollback 후 `failed`(error_code만, 드라이버 문구 없음)로 표시하고 `QUERY_FAILED`를 던진다. 이전 최신은 그대로다.
+- **페이지**: 기본 500, 최대 5,000(초과는 상한으로 조정). 커서는 `{collectionId, lastKey}`의 base64url.
+- **보존**: `pruneCollections(connectionId)` = non-pinned succeeded 최근 30개 + pinned 유지(최신은 항상 유지, `keepSucceeded >= 1`), failed 7일 초과 삭제, 6시간 넘게 멈춘 running은 `ABANDONED`로 실패 처리. 수집 1개씩 삭제. 스케줄러에 연결하는 일은 phase 2.
+
+### 9.6 위험·후속
+- `search_documents.collection_id`는 `on delete cascade`다. 색인이 최신보다 30개 넘게 뒤처진 수집을 가리키면 보존 정리가 문서를 지운다. SearchBackend 구현(GPTWEB-18)에서 문서를 최신 수집으로 갱신하는 시점을 정해야 한다.
+- 컬럼 수가 많은 수집은 JSON 파라미터가 수십 MB가 된다(5만 컬럼 ≈ 15MB). 더 커지면 COPY나 배치 분할을 검토한다.
+- 테스트는 원격 stage DB에서 왕복 지연의 영향을 받는다(계약 20개 ≈ 17초).
+- 남은 일(phase 2): OverlayRepository(버전 락·history·auto overlay), DiagramRepository, SearchBackend(pg_trgm/pgvector), 인증·권한 리포지토리, SecretVault, 수집 job 러너와 보존 스케줄러, JSON 가져오기 CLI, 복구 리허설 문서(§4.3).
+
+### 9.7 교차 리뷰 반영
+- **search_path**: `pg_catalog`를 목록에 쓰지 않는다. 목록에 없으면 PostgreSQL이 항상 맨 앞에서 암묵적으로 검색하므로 내장 함수·연산자는 가로챌 수 없고, 비한정 `CREATE`는 계속 앱 스키마에 만들어진다(`pg_catalog`를 명시적으로 맨 앞에 두면 CREATE 대상이 pg_catalog가 되어 실패한다). 순서는 `pg_catalog`(암묵) → 앱 스키마 → 확장 스키마다. 런타임 풀은 `createApplicationPool`로 같은 값을 `-c search_path`로 받는다. 확장 스키마에 PUBLIC 또는 앱 계정이 CREATE 권한을 가지면 preflight가 경고한다(거부하지는 않음: PG14의 기본 `public`이 이 경우다). 확장 연산자/opclass의 스키마 한정은 하지 않았다(확장 스키마가 설치마다 다름).
+- **저장 흐름**: 연결을 먼저 확보하고(실패 시 예약 없음), 예약·적재·실패 기록을 모두 같은 클라이언트로 한다(풀 크기 1에서도 교착 없음).
+- **읽기**: 다중 문장 읽기는 한 연결의 `REPEATABLE READ READ ONLY` 트랜잭션에서 실행한다(보존 정리와 동시에 돌아도 부분 그래프가 없다).
+- **스키마 버전 확인**: 연결 확보와 질의를 한 데드라인(기본 3초)으로 묶고, 초과한 연결은 풀로 돌려보내지 않고 파기한다. 서버는 별도로 데드라인을 걸고 진행 중인 확인 하나를 공유한다. 시간 초과는 `schema.error = "TIMEOUT"`, API는 503 `TIMEOUT`이다.
