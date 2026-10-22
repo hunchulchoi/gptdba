@@ -1,3 +1,5 @@
+import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core";
+import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
@@ -31,6 +33,11 @@ export const paths = {
   /** Search always covers the latest collection; there is no `collection` parameter. */
   search: (cid: string, opts: { q: string; kind?: string; schema?: string; limit?: number; cursor?: string }) =>
     `${base(cid)}/search${query({ q: opts.q, kind: opts.kind, schema: opts.schema, limit: opts.limit, cursor: opts.cursor })}`,
+  graph: (cid: string, collection?: string) => `${base(cid)}/graph${query({ collection })}`,
+  diagrams: (cid: string, scope?: string) => `${base(cid)}/diagrams${query({ scope })}`,
+  diagram: (cid: string, did: string) => `${base(cid)}/diagrams/${enc(did)}`,
+  diagramLayout: (cid: string, did: string) => `${base(cid)}/diagrams/${enc(did)}/layout`,
+  diagramGraph: (cid: string, did: string, collection?: string) => `${base(cid)}/diagrams/${enc(did)}/graph${query({ collection })}`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -71,5 +78,13 @@ export function createApi(http: Http) {
     indexes: (cid: string, oid: string, collection?: string) => http.get<IndexesResponse>(paths.indexes(cid, oid, collection)),
     ddl: (cid: string, oid: string, collection?: string) => http.get<DdlResponse>(paths.ddl(cid, oid, collection)),
     search: (cid: string, opts: Parameters<typeof paths.search>[1]) => http.get<SearchResponseDto>(paths.search(cid, opts)),
+    graph: (cid: string, body: GraphQueryDto, collection?: string) => http.post<GraphResponseDto>(paths.graph(cid, collection), body),
+    diagrams: (cid: string, scope: "own" | "shared" | "all") => http.get<DiagramListResponse>(paths.diagrams(cid, scope)),
+    diagram: (cid: string, did: string) => http.get<DiagramDto>(paths.diagram(cid, did)),
+    createDiagram: (cid: string, body: Partial<DiagramDefinition> & { name: string }) => http.post<DiagramDto>(paths.diagrams(cid), body),
+    updateDiagram: (cid: string, did: string, body: { patch: Partial<DiagramDefinition>; expectedVersion: number }) => http.put<DiagramDto>(paths.diagram(cid, did), body),
+    patchLayout: (cid: string, did: string, patch: LayoutPatch) => http.patch<DiagramLayout | undefined>(paths.diagramLayout(cid, did), patch),
+    deleteDiagram: (cid: string, did: string) => http.delete<void>(paths.diagram(cid, did)),
+    diagramGraph: (cid: string, did: string, collection?: string) => http.get<GraphResponseDto>(paths.diagramGraph(cid, did, collection)),
   };
 }

@@ -83,6 +83,12 @@ export interface KeyColumnsForTable {
  */
 export interface ConnectionMetadataReader {
   readonly connectionId: string;
+  /**
+   * Runs `work` with a reader whose reads all see ONE consistent snapshot of the store: a collection that is
+   * pruned or published while `work` runs neither disappears nor mixes into its answers. Use it for any request
+   * that makes several reads (graphs). The reader passed to `work` is only valid inside it.
+   */
+  readSnapshot<T>(work: (reader: ConnectionMetadataReader) => Promise<T>): Promise<T>;
   /** Newest first. */
   listCollections(): Promise<CollectionRun[]>;
   getLatestCollection(): Promise<CollectionRun | undefined>;
@@ -91,6 +97,8 @@ export interface ConnectionMetadataReader {
   getSchemaObject(id: string, opts?: ReadOptions): Promise<Versioned<SchemaObjectMetadata | undefined>>;
   listRelationalObjects(query?: RelationalObjectQuery): Promise<VersionedPage<RelationalSchemaObjectMetadata>>;
   getRelationalObject(id: string, opts?: ReadOptions): Promise<Versioned<RelationalSchemaObjectMetadata | undefined>>;
+  /** Batch of `getRelationalObject`: the relational objects among `ids` that exist, in object id order; others are absent. */
+  getRelationalObjects(ids: string[], opts?: ReadOptions): Promise<Versioned<RelationalSchemaObjectMetadata[]>>;
   getColumns(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, ColumnMetadata[]>>>;
   getPrimaryKeys(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, PrimaryKeyMetadata[]>>>;
   getForeignKeys(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, ForeignKeyMetadata[]>>>;

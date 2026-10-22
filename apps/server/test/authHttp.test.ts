@@ -316,7 +316,7 @@ describe.each(kinds)("auth + connection permissions over HTTP (%s)", (kind) => {
       expect(routes.length).toBeGreaterThanOrEqual(6);
       expect(routes.map((r) => `${r.method} ${r.url}`)).toEqual(expect.arrayContaining(["GET /connections/:cid", "PATCH /connections/:cid", "DELETE /connections/:cid", "GET /connections/:cid/permissions", "PUT /connections/:cid/permissions", "GET /connections/:cid/objects/:oid/preview"]));
       for (const route of routes) {
-        const path = (id: string) => route.url.replace(":cid", id).replace(":oid", "obj1").replace(":colId", "00000000-0000-4000-8000-0000000000aa");
+        const path = (id: string) => route.url.replace(":cid", id).replace(":oid", "obj1").replace(":colId", "00000000-0000-4000-8000-0000000000aa").replace(":did", "00000000-0000-4000-8000-0000000000bb");
         const payload = route.method === "GET" || route.method === "DELETE" ? undefined : { grants: "garbage", host: 5 };
         const real = await request(s, route.method as "GET", path(cid), { cookie: stranger.cookie, body: payload });
         const none = await request(s, route.method as "GET", path(GHOST), { cookie: stranger.cookie, body: payload });

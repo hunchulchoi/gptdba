@@ -18,5 +18,21 @@ export const urls = {
   login: (next?: string) => (next ? `/login?next=${enc(next)}` : "/login"),
   connection: (cid: string, col?: string | null) => withCollection(`/c/${enc(cid)}`, col),
   schema: (cid: string, schema: string, col?: string | null) => withCollection(`/c/${enc(cid)}/s/${enc(schema)}`, col),
+  diagrams: (cid: string) => `/c/${enc(cid)}/d`,
+  diagram: (cid: string, did: string, col?: string | null) => withCollection(`/c/${enc(cid)}/d/${enc(did)}`, col),
+  /** Ad-hoc ERD around one object (not saved). */
+  erd: (cid: string, oid: string, depth: 0 | 1 | 2 = 1, col?: string | null, view: { dir?: string; disc?: boolean } = {}) => {
+    const params = new URLSearchParams({ around: oid, depth: String(depth) });
+    if (view.dir && view.dir !== "both") {
+      params.set("dir", view.dir);
+    }
+    if (view.disc === false) {
+      params.set("disc", "0");
+    }
+    if (col) {
+      params.set("collection", col);
+    }
+    return `/c/${enc(cid)}/erd?${params.toString()}`;
+  },
   object: (cid: string, oid: string, col?: string | null) => withCollection(`/c/${enc(cid)}/o/${enc(oid)}`, col),
 };

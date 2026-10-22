@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { useState } from "react";
 import { afterEach } from "vitest";
 import { App } from "../src/App";
+import type { LayoutFn } from "../src/lib/erdLayout";
 
 afterEach(() => {
   cleanup();
@@ -141,10 +142,13 @@ function Probe() {
   );
 }
 
-export function renderApp(entry: string, fake: FakeFetch, props: { pollIntervalMs?: number } = {}) {
+/** Deterministic stand-in for ELK: one column per node. */
+export const gridLayout: LayoutFn = async ({ nodes }) => Object.fromEntries(nodes.map((n, i) => [n.id, { x: i * 300, y: 0 }]));
+
+export function renderApp(entry: string, fake: FakeFetch, props: { pollIntervalMs?: number; erdLayout?: LayoutFn; layoutSaveDebounceMs?: number } = {}) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <App fetch={fake} pollIntervalMs={props.pollIntervalMs ?? 20} />
+      <App fetch={fake} pollIntervalMs={props.pollIntervalMs ?? 20} erdLayout={props.erdLayout ?? gridLayout} layoutSaveDebounceMs={props.layoutSaveDebounceMs ?? 30} />
       <Probe />
     </MemoryRouter>,
   );

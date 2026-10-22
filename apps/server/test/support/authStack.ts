@@ -17,8 +17,8 @@ import {
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
-import { AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
-import { InMemoryCollectionJobStore, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { DiagramRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
+import { InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
 import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
@@ -26,6 +26,7 @@ import { PostgresLexicalSearchBackend } from "../../src/store/postgres/postgresL
 import { MemorySearchIndex } from "./memorySearchIndex";
 import { PostgresCollectionJobStore } from "../../src/store/postgres/postgresCollectionJobStore";
 import { PostgresMetadataRepository } from "../../src/store/postgres/postgresMetadataRepository";
+import { PostgresDiagramRepository } from "../../src/store/postgres/postgresDiagramRepository";
 import { PostgresOverlayRepository } from "../../src/store/postgres/postgresOverlayRepository";
 import { buildServer } from "../../src/server";
 import { loggerOptions } from "../../src/http/logging";
@@ -59,6 +60,7 @@ export interface Stack {
   metadata: MetadataRepository;
   jobs: CollectionJobStore;
   overlays: OverlayRepository;
+  diagrams: DiagramRepository;
   /** Search index of the stack (GPTWEB-9): store, indexer, and the backend the route queries. */
   searchStore: SearchIndexStore;
   searchBackend: SearchBackend;
@@ -82,6 +84,8 @@ export interface StackOptions {
   /** Replaces the fake adapter registry (end-to-end tests with the real adapters). */
   adapters?: AdapterRegistry;
   collectorStatus?: () => "active" | "standby";
+  /** PostgreSQL stacks: size of the shared pool (default: the test default). */
+  poolMax?: number;
 }
 
 export async function makeStack(kind: "memory" | "postgres", options: StackOptions = {}): Promise<Stack> {
@@ -96,16 +100,16 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   });
 
   let parts: Pick<Stack, "users" | "sessions" | "connections" | "grants" | "permissions">;
-  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; retention?: (id: string) => Promise<unknown> };
+  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
   let pg: { pool: Pool; schema: string } | undefined;
   if (kind === "memory") {
     const mem = createInMemoryAccessControl(vault);
     parts = mem;
     const metadata = new InMemoryMetadataRepository();
-    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository() };
+    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository() };
   } else {
-    const t = await migratedSchema();
+    const t = await migratedSchema(options.poolMax === undefined ? {} : { max: options.poolMax });
     const schema = { schema: t.schema };
     pg = { pool: t.pool, schema: t.schema };
     const users = new PostgresUserRepository(t.pool, schema);
@@ -121,6 +125,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       metadata,
       jobs: new PostgresCollectionJobStore(t.pool, schema),
       overlays: new PostgresOverlayRepository(t.pool, schema),
+      diagrams: new PostgresDiagramRepository(t.pool, schema),
       retention: (id: string) => metadata.pruneCollections(id),
     };
     cleanup = () => t.drop();
@@ -152,6 +157,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       jobs: store.jobs,
       metadata: store.metadata,
       overlays: store.overlays,
+      diagrams: store.diagrams,
       adapters: registry,
       search: { service: new SearchService([searchBackend]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },
       testTimeoutMs: options.testTimeoutMs,
@@ -195,6 +201,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     metadata: store.metadata,
     jobs: store.jobs,
     overlays: store.overlays,
+    diagrams: store.diagrams,
     searchStore,
     searchBackend,
     indexer,

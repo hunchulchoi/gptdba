@@ -5,6 +5,7 @@ import { createApi } from "./api/endpoints";
 import { ApiRequestError, createHttp, type FetchLike } from "./api/http";
 import { Shell } from "./components/Shell";
 import { EnvContext } from "./context";
+import { elkLayout, type LayoutFn } from "./lib/erdLayout";
 import { urls } from "./lib/urls";
 import { ConnectionGate } from "./pages/ConnectionGate";
 import { ConnectionList } from "./pages/ConnectionList";
@@ -14,16 +15,23 @@ import { NotFound } from "./pages/NotFound";
 import { ObjectPage } from "./pages/ObjectPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SchemaPage } from "./pages/SchemaPage";
+import { DiagramList } from "./pages/erd/DiagramList";
+import { DiagramPage } from "./pages/erd/DiagramPage";
+import { AroundPage } from "./pages/erd/AroundPage";
 
 export interface AppProps {
   /** Injected in tests; defaults to the global fetch. */
   fetch?: FetchLike;
   /** Poll interval while a collection runs (default 2s). */
   pollIntervalMs?: number;
+  /** ERD auto layout (ELK by default). */
+  erdLayout?: LayoutFn;
+  /** Debounce before an owner's ERD layout changes are saved (default 1s). */
+  layoutSaveDebounceMs?: number;
 }
 
 /** Must be rendered inside a Router (BrowserRouter in main.tsx, MemoryRouter in tests). */
-export function App({ fetch: fetchImpl, pollIntervalMs = 2000 }: AppProps) {
+export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000 }: AppProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const navigateRef = useRef(navigate);
@@ -46,8 +54,8 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000 }: AppProps) {
       mutationCache: new MutationCache({ onError }),
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
-    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), pollIntervalMs } };
-  }, [fetchImpl, pollIntervalMs]);
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
+  }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs]);
 
   return (
     <QueryClientProvider client={client}>
@@ -61,6 +69,9 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000 }: AppProps) {
               <Route path="s/:schema" element={<SchemaPage />} />
               <Route path="search" element={<SearchPage />} />
               <Route path="o/:oid" element={<ObjectPage />} />
+              <Route path="d" element={<DiagramList />} />
+              <Route path="d/:did" element={<DiagramPage />} />
+              <Route path="erd" element={<AroundPage />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Route>
