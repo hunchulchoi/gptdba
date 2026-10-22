@@ -55,6 +55,8 @@ export interface TableMetadataOverlay extends TableMetadataInput {
 
 export interface ColumnMetadataOverlay extends ColumnMetadataInput {
   columnId: string;
+  /** Owning table/view id. Always set by OverlayRepository; legacy JSON overlays do not carry it. */
+  objectId?: string;
   updatedAt: string;
 }
 
@@ -128,4 +130,26 @@ export function resolveCollectedTableUsage(
     input.note = "";
   }
   return input;
+}
+
+const OBJECT_KIND_PREFIXES: readonly SchemaObjectKind[] = ["table", "view", "procedure", "function", "package", "trigger", "sequence"];
+
+/** Best-effort kind of an object id (`view:s.v` -> "view"); unknown prefixes read as "table" (legacy overlays had no kind). */
+export function inferSchemaObjectKind(objectId: string): SchemaObjectKind {
+  const prefix = objectId.split(":", 1)[0] as SchemaObjectKind;
+  return OBJECT_KIND_PREFIXES.includes(prefix) ? prefix : "table";
+}
+
+/** Trims, drops empty tags and duplicates (first spelling wins, order kept). */
+export function normalizeTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim();
+    if (tag !== "" && !seen.has(tag)) {
+      seen.add(tag);
+      result.push(tag);
+    }
+  }
+  return result;
 }

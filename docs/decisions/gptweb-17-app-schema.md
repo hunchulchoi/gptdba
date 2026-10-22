@@ -544,3 +544,72 @@ GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces
 - **저장 흐름**: 연결을 먼저 확보하고(실패 시 예약 없음), 예약·적재·실패 기록을 모두 같은 클라이언트로 한다(풀 크기 1에서도 교착 없음).
 - **읽기**: 다중 문장 읽기는 한 연결의 `REPEATABLE READ READ ONLY` 트랜잭션에서 실행한다(보존 정리와 동시에 돌아도 부분 그래프가 없다).
 - **스키마 버전 확인**: 연결 확보와 질의를 한 데드라인(기본 3초)으로 묶고, 초과한 연결은 풀로 돌려보내지 않고 파기한다. 서버는 별도로 데드라인을 걸고 진행 중인 확인 하나를 공유한다. 시간 초과는 `schema.error = "TIMEOUT"`, API는 503 `TIMEOUT`이다.
+
+
+## 10. 구현 노트 (phase 2)
+
+범위: OverlayRepository 완성, DiagramRepository, 즐겨찾기, 수집 게시 시 auto overlay, 레거시 JSON 가져오기 CLI, 백업·복구 리허설. 인증·권한·SecretVault(GPTWEB-6), 검색 색인(GPTWEB-18/19)은 제외.
+
+### 10.1 파일
+- core 포트: `ports/overlayRepository.ts`(확장), `ports/diagramRepository.ts`, `ports/favoriteRepository.ts`
+- core 도메인: `domain/overlayMerge.ts`(put 병합 규칙·이력 스냅샷·관계 식별자, 모든 백엔드 공용), `domain/diagram.ts`(정의 검증·layout 패치), `domain/collectionOverlays.ts`(`planCollectedUsageOverlays`)
+- core testing: `describeOverlayRepositoryContract`, `describeDiagramRepositoryContract`, `InMemoryOverlayRepository`, `InMemoryDiagramRepository`
+- server: `store/postgres/{postgresOverlayRepository,postgresDiagramRepository,postgresFavoriteRepository,overlayStore,pgSupport}.ts`, `import/{legacyReader,legacyImporter,importCli}.ts`, `scripts/rehearse-backup-restore.ts`
+- 문서: `docs/runbooks/backup-restore.md`
+
+### 10.2 OverlayRepository 규칙
+- 쓰기는 `expectedVersion`(`null` = 없어야 함). 불일치는 `VersionConflictError(resource, expected, actual)`, 없는 레코드 삭제는 `NotFoundError`. 변경마다 이력 1건을 같은 트랜잭션에서 남긴다. 거부된 쓰기는 이력을 남기지 않는다.
+- `put*`은 병합이다. `undefined`는 유지, `""`는 comment/note 해제, `tags`/`columns`는 통째로 교체(tags는 trim·중복 제거). `usageStatus`를 바꾸면 `usageStatusSource`는 `manual`, 같은 값이면 기존 출처 유지, 수집은 명시적으로 `auto`.
+- `favorite`은 overlay에 저장하지 않는다(`InvalidArgumentError`). 개인용 `user_favorites`를 쓴다.
+- 컬럼 overlay는 소속 객체 id(`options.objectId`)가 필수다(컬럼 id를 안정적으로 파싱할 수 없고 `column_overlays.object_key`가 NOT NULL).
+- 관계는 `(type, 양 끝 객체·컬럼, label)`이 유일하다. 컬럼이 없는 쪽은 서로 같은 것으로 본다. 중복은 `VersionConflictError(expected null)`. 수정은 label/note만 가능하다. 가져오기용으로 `options.id`(uuid)를 받는다.
+- 삭제 뒤 같은 key를 다시 만들면 version이 1부터 다시 시작한다. 이력의 delete 항목은 삭제된 version을 가진다.
+- 이력: `before`/`after`는 타임스탬프 없는 스냅샷(`overlayMerge.ts`의 `objectSnapshot` 등)이고, 최신순, `limit`(기본 100, 최대 1000)·`beforeId` 페이지. `actor = { source: user|collection|import, userId? }`.
+- PostgreSQL: 행을 `for update`로 잠근 뒤 버전 확인 → 병합 → 쓰기 → 이력. 같은 expectedVersion으로 동시에 쓰면 하나만 성공한다(테스트). actor/owner가 없는 사용자면 `InvalidArgumentError`로 전체가 롤백된다.
+
+### 10.3 DiagramRepository 규칙
+- 보이는 범위: 소유자의 것 + `shared`. 남의 private은 없는 것과 같다(`undefined`). 정의 수정·layout 저장·삭제는 소유자만 가능하고 그 외는 `NotFoundError`다. 공유 다이어그램을 다른 사람이 편집하게 할지는 GPTWEB-6 권한 모델에서 정한다.
+- 정의(이름·객체·expand·visibility)는 version 락. layout은 version 검사 없이 병합한다: positions/expanded는 노드 단위 last-writer-wins, `null`은 삭제, viewport는 주어졌을 때 교체. PostgreSQL은 한 UPDATE 안에서 `positions - $removed || $set`(jsonb)로 처리하므로 서로 다른 노드의 동시 저장이 모두 살아남는다(테스트: 8개 동시).
+- 검증(`normalizeDiagramDefinition`)은 DB CHECK와 같은 규칙이다: 이름 비어 있지 않음, 객체 ≤ 500, depth 0–2, maxNodes 1–500, edgeSources 부분집합.
+
+### 10.4 수집 게시와 auto overlay
+- `saveCollection`은 적재 뒤 게시 UPDATE 직전에 `applyCollectedUsageOverlays`를 호출한다(같은 트랜잭션). 대상은 `rowCount`가 있는 table/view. 규칙은 `resolveCollectedTableUsage`(GPTWEB-3)를 그대로 쓰고, 저장된 상태가 이미 같으면 쓰지 않는다(재수집이 버전·이력을 늘리지 않는다).
+- 문장 수는 객체 수와 무관하다: 기존 행 `select … for update` 1회 + 생성 insert 1회 + 갱신 update 1회(이력은 각 문장의 CTE로 같이 기록). 테스트가 10개와 300개에서 문장 수가 같음을 확인한다.
+- 이력은 `source='collection'`, actor 없음. 게시 실패(`beforePublish` 예외)는 overlay·이력 모두 롤백된다.
+- `CollectionRun.source = 'import'`이면 auto overlay를 만들지 않는다(레거시 overlay를 importer가 따로 가져오므로). 이때 `collections.source='import'`, `adapter_version='legacy'`.
+
+### 10.5 레거시 가져오기
+```bash
+npm run import:legacy -w @gptdba/server -- --map map.json [--root /path/to/.gptdba] [--dry-run] [--favorites-user <uuid>]
+```
+- `DATABASE_URL`(필수), `GPTDBA_SCHEMA`(선택)은 환경에서 읽는다. 출력은 JSON 보고서이고 연결 문자열·비밀번호는 출력하지 않는다. 일부 프로필이 실패하면 종료 코드 1(나머지는 계속 처리).
+- 프로필당: 스냅샷(`profiles/<인코딩>/metadata.json`, 없으면 run id가 그 프로필의 것인 루트 `metadata.json`) → `saveCollection(source: import)`, run id = 레거시 run id(`collections_source_run_uq`로 멱등). 이어서 overlay(`table-metadata-overlays.jsonl`, 없을 때만 `semantic-overlays.json`; 확장과 같은 우선순위)를 객체·컬럼 overlay와 `semantic` 관계로 가져온다. 모두 이력 `source='import'`.
+- 이미 있는 행은 덮어쓰지 않는다. 내용이 같으면 `unchanged`(재실행), 다르면 `conflicts`에 기록한다.
+- PostgreSQL 스냅샷이면 모든 key를 `migrateLegacyPostgresObjectKey`로 변환한다. `keys`는 서로 다른 레거시 key 기준으로 unchanged/migrated/ambiguous/missing/unverified를 센다. ambiguous는 가져오지 않고 후보와 함께 보고한다. missing은 원래 key로 가져오고(overlay는 객체보다 오래 산다) 보고서에 나열한다. 컬럼 overlay의 소속 테이블은 스냅샷의 컬럼에서 찾고, 없으면 id에서 유도한다(경고).
+- 즐겨찾기는 `--favorites-user`가 있을 때만 그 사용자 소유로 옮기고, 없으면 `skipped`로 센다.
+- 보고서의 목록(conflicts/ambiguousKeys/missingKeys)은 프로필당 200개까지(`listsTruncated`), 개수는 항상 전체다.
+
+### 10.6 설계 대비 변경·결정
+| 항목 | 내용 |
+|---|---|
+| `CollectionRun.source` 추가 | 가져오기 구분(§10.4). 입력 전용. |
+| `ColumnMetadataOverlay.objectId?` 추가 | 컬럼 overlay의 소속 객체. |
+| overlay 타임스탬프 | 가져온 overlay의 `updatedAt`은 레거시 값이 아니라 가져온 시각이다. |
+| 이력 actor | importer는 사용자 없이 `source='import'`(설계의 "실행 관리자"는 인증이 생기는 GPTWEB-6 이후). |
+| 관계 타입 | 레거시는 구분이 없어 모두 `semantic`으로 가져온다. |
+| `semantic-overlays.json` | JSONL이 있으면 무시한다(확장의 읽기 동작과 같다). 둘 다 있으면 경고. |
+| 다이어그램 권한 | 소유자만 변경. 공유 편집은 GPTWEB-6. |
+
+### 10.7 위험·후속
+- 스냅샷이 없는 프로필은 PostgreSQL key를 변환하지 못한다(경고로 표시). 이 경우 스냅샷을 먼저 가져오거나 재수집한 뒤 다시 실행한다(overlay는 멱등).
+- 가져오기는 프로필 단위로 순차 실행하고 overlay를 건별로 쓴다(수천 건이면 왕복 지연이 크다). 일회성 도구라 배치화는 하지 않았다.
+- auto overlay는 `for update`로 기존 행을 잠근다. 같은 연결의 사용자 편집이 게시와 겹치면 게시 트랜잭션이 끝날 때까지 기다린다(연결당 수집 1개라 길지 않다).
+- 백업/복구: 새 DB로의 복원(4.1)은 `CREATEDB` 권한이 없어 리허설하지 못했다. 결과와 한계는 `docs/runbooks/backup-restore.md` §7.
+
+
+### 10.8 코덱스 리뷰 반영 (phase 2)
+- **레거시 PostgreSQL key (GPTWEB-35)**: 이전 구현은 key를 레거시 스냅샷(옛 id)에 대해 맞춰 재수집 뒤 고아가 될 수 있었다. 결정: ① 연결에 어댑터가 수집한(`source`가 import가 아닌) 최신 collection이 있으면 레거시 스냅샷은 **가져오지 않고**(그 collection이 최신으로 유지된다) overlay key를 그 collection의 id에 대해 `migrateLegacyPostgresObjectKey`로 변환한다. ② 없으면 스냅샷 자체의 id를 먼저 현재 형식으로 바꿔서 저장한다: `fk:s.c`는 FK의 소스 테이블로 `fk:s.t.c`, `trigger:s.n`은 `tableId`가 있을 때 `trigger:s.t.n`. 루틴(시그니처)과 `tableId` 없는 트리거는 레거시 데이터로 만들 수 없으므로 옛 id 그대로 두고 보고서 `unresolvableKeys`/`keys.unresolvable`와 경고로 알린다(추측 금지). 재수집한 뒤 import를 다시 실행하면 ①로 매핑된다. 이를 위해 `CollectionRun.source`는 `import`일 때 읽기 결과에도 나온다.
+- **동시 생성**: object/column overlay 생성은 `insert … on conflict do nothing`이고 행이 없으면 `VersionConflictError`다(관계는 원래 그랬다). importer는 충돌로 기록하고 계속한다.
+- **레이아웃 검증**: 패치는 엄격한 모양만 받는다(positions `{x,y}` 유한수·|값| ≤ 1e9, expanded boolean, viewport `{x,y,zoom}` zoom 0.01–100, 알 수 없는 필드 거부, 노드 key 1–1024자, 한 패치 500키 이하). 병합 결과는 positions·expanded 각 500키, 직렬화 256 KB 이하여야 한다. PostgreSQL은 `FOR UPDATE`로 최신 layout을 읽어 병합하고 같은 UPDATE 문에서 상한을 검사한다(위반이면 0행 → 소유자 확인 후 `InvalidArgumentError`). 크기는 jsonb 텍스트 기준이라 JSON.stringify와 몇 % 다를 수 있다.
+- **보고서 합계**: totals는 목록을 자르기 전 전체 개수로 계산한다(`listCounts`, `listsTruncated`).
+- **도구 인자**: pg_dump/pg_restore에는 접속 정보를 환경 변수로만 넘기고 실패는 도구 이름과 종료 코드(+마스킹된 stderr 첫 줄)만 출력한다(`pgTools.ts`).

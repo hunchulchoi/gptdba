@@ -58,3 +58,9 @@ export async function insertConnection(pool: Pool, schema: string, name: string 
   );
   return result.rows[0].id as string;
 }
+
+/** Inserts a users row (FK target for actors, owners and favorites) and returns its uuid. */
+export async function insertUser(pool: Pool, schema: string, login: string = `u-${randomBytes(4).toString("hex")}`): Promise<string> {
+  const result = await pool.query(`insert into "${schema}".users (login, display_name) values ($1, $1) returning id`, [login.toLowerCase()]);
+  return result.rows[0].id as string;
+}
