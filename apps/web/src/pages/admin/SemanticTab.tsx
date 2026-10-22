@@ -48,7 +48,7 @@ function Panel({ cid, status }: { cid: string; status: SemanticStatusDto }) {
       <p className="muted">{t.intro}</p>
       <section className="card">
         <h2>{status.enabled ? t.stateOn : t.stateOff}</h2>
-        {status.enabled && status.approvedBy ? <p className="muted">{t.approved(status.approvedBy, status.approvedAt ?? "")}</p> : null}
+        {status.enabled && status.approvedBy ? <p className="muted">{t.approved(status.approvedBy, status.approvedAt ? new Date(status.approvedAt).toLocaleString("ko-KR") : "")}</p> : null}
         {status.enabled ? (
           <button type="button" onClick={() => setConfirm("disable")}>
             {t.disable}

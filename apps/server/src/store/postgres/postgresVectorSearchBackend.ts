@@ -24,8 +24,8 @@ export interface PostgresVectorSearchBackendOptions {
   /** Application schema (default `gptdba`). */
   schema?: string;
   /**
-   * Cosine similarity below this is dropped (default 0.25). text-embedding-3 scores of unrelated short texts sit around
-   * 0.1 to 0.25 and related ones above 0.3; tune with `npm run eval:semantic -w @gptdba/server`.
+   * Cosine similarity below this is dropped (default 0.15, chosen by the pos_scm eval: Korean questions against English
+   * metadata score low, 0.25 missed 8 of 28 queries). Tune with `npm run eval:semantic -w @gptdba/server`.
    */
   minSimilarity?: number;
   /** Query embeddings kept (default 256). */
@@ -34,7 +34,7 @@ export interface PostgresVectorSearchBackendOptions {
   queryBudgetMs?: number;
 }
 
-export const DEFAULT_MIN_SIMILARITY = 0.25;
+export const DEFAULT_MIN_SIMILARITY = 0.15;
 
 interface Row {
   connection_id: string;

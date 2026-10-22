@@ -16,7 +16,7 @@
 ## 2. 임베딩 파이프라인 (GPTWEB-18)
 
 - 포트 `EmbeddingProvider`(core): `id`, `model`, `dimension`, `maxBatch`, `embed(texts, ctx) → number[][]`. 구현 `OpenAiEmbeddingProvider`(apps/server, `fetch`, 타임아웃·AbortSignal, 429/5xx 재시도 지수 백오프, 401 → `AUTHENTICATION_FAILED`로 중단). 테스트는 가짜 HTTP 서버.
-- 설정: **`GPTDBA_SEMANTIC_SEARCH=on|off`**(서버 전체 스위치, 기본 `on` — 단 키가 있을 때만 의미가 있음. `off`이거나 키가 없으면 `available:false`, 제공자·워커·벡터 백엔드를 아예 만들지 않아 아무것도 전송되지 않음), `OPENAI_API_KEY`, `GPTDBA_EMBEDDING_MODEL`(기본 `text-embedding-3-small`), `GPTDBA_EMBEDDING_DIMENSION`(기본 1536), `OPENAI_BASE_URL`(기본 `https://api.openai.com/v1`, 프록시·테스트용), `GPTDBA_EMBEDDING_BATCH`(기본 64), `GPTDBA_EMBEDDING_CONCURRENCY`(기본 1), `GPTDBA_EMBEDDING_SWEEP_MS`(기본 300000), `GPTDBA_SEMANTIC_MIN_SIMILARITY`(기본 0.25, 평가로 조정).
+- 설정: **`GPTDBA_SEMANTIC_SEARCH=on|off`**(서버 전체 스위치, 기본 `on` — 단 키가 있을 때만 의미가 있음. `off`이거나 키가 없으면 `available:false`, 제공자·워커·벡터 백엔드를 아예 만들지 않아 아무것도 전송되지 않음), `OPENAI_API_KEY`, `GPTDBA_EMBEDDING_MODEL`(기본 `text-embedding-3-small`), `GPTDBA_EMBEDDING_DIMENSION`(기본 1536), `OPENAI_BASE_URL`(기본 `https://api.openai.com/v1`, 프록시·테스트용), `GPTDBA_EMBEDDING_BATCH`(기본 64), `GPTDBA_EMBEDDING_CONCURRENCY`(기본 1), `GPTDBA_EMBEDDING_SWEEP_MS`(기본 300000), `GPTDBA_SEMANTIC_MIN_SIMILARITY`(기본 0.15, §6 평가로 결정).
 - 시작 시 활성 모델을 `embedding_models`에 등록(id 예: `openai:text-embedding-3-small@1536`).
 - **증분**: 대상 = 활성 연결(enabled) 문서 중 활성 모델 벡터가 없거나 `embeddings.content_hash ≠ search_documents.content_hash`인 것. 같은 hash면 다시 보내지 않는다(중복 방지). 문서가 지워지면 FK cascade로 벡터도 삭제. 모델이 바뀌면 새 model_id로 다시 만들고, 다 만들 때까지 이전 모델 벡터로 계속 검색 가능(검색은 활성 모델만 사용 → 바뀐 직후엔 `partial`).
 - 실행: 수집기 인스턴스(활성 lease)에서 도는 워커. 트리거 = 검색 색인 갱신 직후 + overlay 반영 직후 + 주기 스윕. 배치 처리, `status pending → ready/failed`, `attempts`·`error_code` 기록, 실패는 지수 백오프 후 재시도(최대 N회 후 `failed`, 다음 스윕/수동 재시도에서 다시). 한 번에 연결당 하나.
@@ -44,6 +44,16 @@
 
 - `apps/server/scripts/semanticEval.ts` + `docs/eval/semantic-queries.json`: 테스트 PostgreSQL(`pos_scm`, 읽기 전용)·MariaDB(`TEST_GPTDBA`)에 대한 대표 질의 20~30개(한국어 업무 질문 + 식별자 + 축약어)와 기대 객체. 지표: recall@5/10, MRR, p50/p95 지연, 문자열만 vs 하이브리드 비교. 실제 키가 있을 때 실행해 결과를 이 문서 §6에 기록.
 
-## 6. 평가 결과
+## 6. 평가 결과 (2026-10-22, `text-embedding-3-small`, 테스트 PostgreSQL `pos_scm` 30개 객체, 질의 28개)
 
-(실제 키로 측정 후 기록)
+| 유사도 하한 | 방식 | recall@5 | recall@10 | MRR | p50 | p95 |
+|---|---|---|---|---|---|---|
+| — | 문자열만 | 0.250 | 0.268 | 0.262 | 17ms | 35ms |
+| 0.25 | 하이브리드 | 0.577 | 0.661 | 0.589 | 255ms | 400ms |
+| 0.20 | 하이브리드 | 0.744 | 0.911 | 0.666 | 212ms | 292ms |
+| **0.15** | 하이브리드 | **0.798** | **0.964** | **0.690** | 230ms | 330ms |
+
+- 한국어 업무 질문(19개): 문자열만 recall@10 0 → 하이브리드(0.15) 0.947. 식별자(5개)는 하이브리드에서도 1.0(정확 일치 우선 유지). 축약어(4개)는 차이 없음(0.75).
+- 하한 0.25에서는 8개 질의가 전혀 못 찾았다(한국어 질문 ↔ 영어 메타데이터 유사도가 낮게 나옴). 0.15에서는 0개. → 기본값 0.15.
+- 지연 증가(약 +200ms)는 질의 임베딩 1회 왕복이 대부분. 질의 캐시(256개)로 같은 질의는 줄어든다. 예산 3초를 넘으면 문자열 결과만.
+- 한계: 객체 30개라 top-10이 전체의 1/3 — recall이 부풀려진다. 큰 스키마(MariaDB `TEST_GPTDBA` 93개 이상, 실제 운영 DB)에서 정밀도(무관한 결과 비율)와 함께 다시 잰다. 정밀도 지표는 아직 평가 스크립트에 없다.

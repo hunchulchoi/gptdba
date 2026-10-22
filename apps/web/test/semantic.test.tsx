@@ -76,7 +76,10 @@ describe("semantic settings tab", () => {
     const user = userEvent.setup();
     const fake = settingsFake("admin", () => status({ enabled: true, approvedBy: "kim", approvedAt: "2026-10-22T01:00:00Z", counts: { documents: 10, ready: 10, pending: 0, failed: 0, stale: 0 } }));
     renderApp(`/c/${CID}/settings?tab=semantic`, fake);
-    expect(await screen.findByText(/kim/)).toBeTruthy();
+    const approval = await screen.findByText(/kim/);
+    // Approval time is shown in the local format, never as a raw ISO string.
+    expect(approval.textContent).not.toContain("2026-10-22T01:00:00Z");
+    expect(approval.textContent).toContain(new Date("2026-10-22T01:00:00Z").toLocaleString("ko-KR"));
     await user.click(screen.getByRole("button", { name: "의미 검색 끄기" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("벡터");
