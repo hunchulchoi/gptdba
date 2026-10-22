@@ -234,6 +234,14 @@ export class EmbeddingWorker {
         }
         return;
       }
+      // A provider that answers with the wrong number or length of vectors is misconfigured (e.g. a dimension setting
+      // that does not match the model). Storing them would be refused by the table's own check, which used to leave the
+      // documents pending and re-sent on every sweep: fail them for good instead (until content changes or an admin retries).
+      if (vectors.length !== todo.length || vectors.some((v) => !Array.isArray(v) || v.length !== model.dimension)) {
+        await store.markFailed(connectionId, model, todo, "DIMENSION_MISMATCH", this.o.retry, true);
+        this.log.warn({ connectionId, code: "DIMENSION_MISMATCH", documents: todo.length }, "embedding batch failed");
+        return;
+      }
       const saved = await store.saveVectors(
         connectionId,
         model,

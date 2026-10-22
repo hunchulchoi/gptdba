@@ -79,6 +79,30 @@ describe.skipIf(!hasTestDatabase)("migration runner (PostgreSQL)", () => {
     expect(tables.rows.map((r) => r.table_name).sort()).toEqual(["keep_me", "schema_migrations"]);
   });
 
+  it("recovers after a failed migration: the lock is released, the failed version is not recorded, and the corrected file plus later files apply on the next run", async () => {
+    // GPTWEB-12: the failure itself is covered above; this is the operator's next step (fix the file, run again).
+    const t = await fresh();
+    const failing = dirWith({
+      "0001_ok.sql": "create table keep_me (id int primary key);",
+      "0002_bad.sql": "create table half_done (id int); select 1/0;",
+    });
+    await expect(runMigrations(t.pool, { schema: t.schema, migrationsDir: failing, requiredExtensions: [] })).rejects.toThrow();
+    const recorded = await t.pool.query(`select version from "${t.schema}".schema_migrations order by version`);
+    expect(recorded.rows.map((r) => Number(r.version))).toEqual([1]);
+
+    const fixed = dirWith({
+      "0001_ok.sql": "create table keep_me (id int primary key);",
+      "0002_bad.sql": "create table half_done (id int primary key);",
+      "0003_next.sql": "create table after_fix (id int primary key);",
+    });
+    const result = await runMigrations(t.pool, { schema: t.schema, migrationsDir: fixed, requiredExtensions: [] });
+
+    expect(result.applied).toEqual([2, 3]);
+    expect(await readSchemaVersion(t.pool, t.schema)).toBe(3);
+    const tables = await t.pool.query("select table_name from information_schema.tables where table_schema = $1 order by table_name", [t.schema]);
+    expect(tables.rows.map((r) => r.table_name)).toEqual(["after_fix", "half_done", "keep_me", "schema_migrations"]);
+  });
+
   it("refuses to run when an applied file was changed (checksum mismatch) and applies nothing new", async () => {
     const t = await fresh();
     const dir = dirWith({ "0001_a.sql": "create table a (id int);" });

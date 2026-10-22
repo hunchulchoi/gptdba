@@ -5,7 +5,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://localhost:8787",
+      // GPTDBA_API_TARGET: the E2E suite points `vite preview` (which reuses this proxy) at its own server.
+      "/api": process.env.GPTDBA_API_TARGET ?? "http://localhost:8787",
     },
   },
   test: {

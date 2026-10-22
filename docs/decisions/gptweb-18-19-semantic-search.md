@@ -57,3 +57,9 @@
 - 하한 0.25에서는 8개 질의가 전혀 못 찾았다(한국어 질문 ↔ 영어 메타데이터 유사도가 낮게 나옴). 0.15에서는 0개. → 기본값 0.15.
 - 지연 증가(약 +200ms)는 질의 임베딩 1회 왕복이 대부분. 질의 캐시(256개)로 같은 질의는 줄어든다. 예산 3초를 넘으면 문자열 결과만.
 - 한계: 객체 30개라 top-10이 전체의 1/3 — recall이 부풀려진다. 큰 스키마(MariaDB `TEST_GPTDBA` 93개 이상, 실제 운영 DB)에서 정밀도(무관한 결과 비율)와 함께 다시 잰다. 정밀도 지표는 아직 평가 스크립트에 없다.
+
+## 7. 테스트 전용 가짜 제공자와 E2E (GPTWEB-12)
+
+- `GPTDBA_EMBEDDING_PROVIDER=fake`(+`GPTDBA_EMBEDDING_DIMENSION`, `GPTDBA_FAKE_EMBEDDING_CONCEPTS`)은 브라우저 E2E용 결정적 제공자다. `NODE_ENV=production`이면 서버가 시작을 거부한다. 켜져 있어도 연결별 admin 옵트인 규칙은 그대로다. 자세한 사용법은 `docs/e2e.md`.
+- 임베딩 워커는 제공자가 선언 차원과 다른 길이·개수의 벡터를 돌려주면 저장하지 않고 `DIMENSION_MISMATCH`로 종결 실패 처리한다(이전에는 테이블 CHECK가 거부하는데 문서가 `pending`으로 남아 매 스윕마다 재전송됐다). 테스트: `embeddingWorker.test.ts`.
+- 실제 OpenAI 평가(관련도·재현율·지연)는 `npm run eval:semantic -w @gptdba/server` 그대로이며 E2E에서는 돌리지 않는다. 결과는 위 §6.

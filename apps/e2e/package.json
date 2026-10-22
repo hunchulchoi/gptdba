@@ -1,0 +1,14 @@
+{
+  "name": "@gptdba/e2e",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "mariadb": "^3.5.4",
+    "pg": "^8.11.5"
+  }
+}

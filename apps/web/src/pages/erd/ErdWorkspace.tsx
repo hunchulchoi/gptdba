@@ -84,13 +84,15 @@ function Inner(props: WorkspaceProps) {
   const [viewport, setViewport] = useState(startViewport);
   const [everReady, setEverReady] = useState(false);
 
-  const live = useRef({ selected, hidden, positions, expanded, viewport });
-  live.current = { selected, hidden, positions, expanded, viewport };
+  const live = useRef({ selected, hidden, positions, expanded, viewport, auto });
+  live.current = { selected, hidden, positions, expanded, viewport, auto };
   const flushSession = useCallback(() => {
     const s = live.current;
-    saveErdState(userId, statePath, { selected: s.selected, hiddenEdgeKinds: s.hidden, positions: s.positions, expanded: s.expanded, ...(s.viewport ? { viewport: s.viewport } : {}) });
+    // Auto-placed positions are remembered too (GPTWEB-12): otherwise every node nobody dragged is laid out again, and
+    // lands somewhere else, each time the tab is reopened. Stored (dragged) positions win over auto ones.
+    saveErdState(userId, statePath, { selected: s.selected, hiddenEdgeKinds: s.hidden, positions: { ...s.auto, ...s.positions }, expanded: s.expanded, ...(s.viewport ? { viewport: s.viewport } : {}) });
   }, [userId, statePath]);
-  useEffect(() => flushSession(), [selected, hidden, expanded, positions, viewport, flushSession]);
+  useEffect(() => flushSession(), [selected, hidden, expanded, positions, auto, viewport, flushSession]);
   // Last write when leaving, unless the tab was closed meanwhile (its entry is being dropped).
   const { tabs } = useTabs();
   const tabOpen = useRef(true);

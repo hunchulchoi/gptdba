@@ -353,7 +353,8 @@
     "test:acceptance": "npm run test:acceptance -w @gptdba/server",
     "build:workspaces": "npm run build --workspaces --if-present",
     "dev:server": "npm run dev -w @gptdba/server",
-    "dev:web": "npm run dev -w @gptdba/web"
+    "dev:web": "npm run dev -w @gptdba/web",
+    "test:e2e": "npm run build -w @gptdba/core && npm run build -w @gptdba/adapters && npm run build -w @gptdba/server && npm run build -w @gptdba/web && npm run e2e -w @gptdba/e2e"
   },
   "devDependencies": {
     "@glideapps/glide-data-grid": "6.0.4-alpha24",

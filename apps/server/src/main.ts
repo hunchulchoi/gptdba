@@ -19,6 +19,7 @@ import { PostgresPermissionService } from "./store/postgres/postgresPermissionSe
 import { PostgresSessionStore } from "./store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "./store/postgres/postgresUserRepository";
 import { EmbeddingWorker } from "./embedding/embeddingWorker";
+import { fakeEmbeddingFromEnv } from "./embedding/fakeEmbeddingProvider";
 import { OpenAiEmbeddingProvider } from "./embedding/openAiEmbeddingProvider";
 import { loadEmbeddingConfig } from "./embedding/semanticConfig";
 import { combineCollectorRunners } from "./jobs/combineCollectorRunners";
@@ -89,7 +90,10 @@ async function main(): Promise<void> {
   // Semantic search (GPTWEB-18/19): without OPENAI_API_KEY, or with GPTDBA_SEMANTIC_SEARCH=off, there is no provider,
   // no worker and no vector backend, and nothing is ever sent.
   const embeddingConfig = loadEmbeddingConfig(process.env);
-  const embeddingProvider = embeddingConfig.provider ? new OpenAiEmbeddingProvider(embeddingConfig.provider) : undefined;
+  // GPTDBA_EMBEDDING_PROVIDER=fake is a test-only hook (browser E2E, GPTWEB-12); refused in production.
+  // The server-wide GPTDBA_SEMANTIC_SEARCH=off switch beats it, like it beats a real key.
+  const fakeProvider = fakeEmbeddingFromEnv(process.env);
+  const embeddingProvider = (process.env.GPTDBA_SEMANTIC_SEARCH ?? "").trim().toLowerCase() === "off" ? undefined : fakeProvider ?? (embeddingConfig.provider ? new OpenAiEmbeddingProvider(embeddingConfig.provider) : undefined);
   const embeddingStore = new PostgresEmbeddingStore(pool, storeOptions);
   const embeddingWorker = embeddingProvider
     ? new EmbeddingWorker({
