@@ -72,15 +72,29 @@ export interface UserRepository {
   setDisabled(id: string, disabled: boolean): Promise<void>;
   /**
    * Deliberate password change (user, admin reset). Revokes the user's sessions in the same transaction; pass
-   * `keepSessionTokenHash` when the user changes their own password from an authenticated session to keep that one.
+   * `keepSessionTokenHash` when the user changes their own password from an authenticated session to keep that one;
+   * that session must still be live and belong to the user, else UnauthenticatedError and nothing changes.
+   * `expectedHash` makes the write compare-and-set on the stored hash (mismatch -> ConflictError, nothing changes, no
+   * session is revoked), so a reset that landed after the old password was verified is never overwritten.
    */
-  changePassword(id: string, passwordHash: string | null, options?: { keepSessionTokenHash?: string }): Promise<void>;
+  changePassword(id: string, passwordHash: string | null, options?: { keepSessionTokenHash?: string; expectedHash?: string | null }): Promise<void>;
   /**
    * Parameter upgrade after a successful login. NOT a password change: sessions stay. Compare-and-swap on the hash
    * that was verified, so a concurrent change is never overwritten. Returns whether it swapped.
    */
   rehashOnLogin(id: string, expectedHash: string, newHash: string): Promise<boolean>;
   list(): Promise<UserRecord[]>;
+  /** Changes display name and/or admin flag (login and password are separate operations). Blank display name -> InvalidArgumentError, unknown id -> NotFoundError. */
+  update(id: string, patch: { displayName?: string; isSystemAdmin?: boolean }): Promise<UserRecord>;
+  /** `q`: literal, case-insensitive substring of login or display name (wildcards in `q` are NOT special). Ordered by login. */
+  search(options: { q?: string; limit: number; activeOnly?: boolean }): Promise<UserRecord[]>;
+  countActiveSystemAdmins(): Promise<number>;
+  /**
+   * Admin edit in ONE transaction under a store-wide lock: applies display name / admin flag / disabled / password
+   * hash together and refuses (InvalidArgumentError) to leave zero active system administrators, even when several
+   * server instances race. Disabling or a new hash revokes the user's sessions. Unknown id -> NotFoundError.
+   */
+  updateGuarded(id: string, change: { displayName?: string; isSystemAdmin?: boolean; disabled?: boolean; passwordHash?: string | null }): Promise<UserRecord>;
 }
 
 /** The user as the rest of the system (and the browser) may see them. */

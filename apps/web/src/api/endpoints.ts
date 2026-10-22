@@ -2,6 +2,7 @@ import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core
 import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { ColumnOverlayDto, ColumnOverlayWriteDto, FavoritesResponse, HistoryResponse, ObjectOverlayDto, ObjectOverlayWriteDto, RelationDto, RelationsResponse, RelationWriteDto, TaggedObjectsResponse, TagsResponse } from "@gptdba/core";
+import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
 const enc = encodeURIComponent;
@@ -50,6 +51,16 @@ export const paths = {
   taggedObjects: (cid: string, tag: string) => `${base(cid)}/overlays/objects${query({ tag })}`,
   favorites: (cid: string) => `${base(cid)}/favorites`,
   favorite: (cid: string, oid: string) => `${base(cid)}/favorites/${enc(oid)}`,
+  // GPTWEB-37: admin
+  adapters: () => `${API}/adapters`,
+  users: (opts: { q?: string; limit?: number } = {}) => `${API}/users${query(opts)}`,
+  user: (uid: string) => `${API}/users/${enc(uid)}`,
+  password: () => `${API}/auth/password`,
+  connectionList: (includeArchived: boolean) => `${API}/connections${includeArchived ? "?includeArchived=true" : ""}`,
+  hardDelete: (cid: string) => `${base(cid)}?hard=true`,
+  test: (cid: string) => `${base(cid)}/test`,
+  exclusions: (cid: string) => `${base(cid)}/exclusions`,
+  permissions: (cid: string) => `${base(cid)}/permissions`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -67,8 +78,38 @@ export interface ConnectionDto {
   databaseName: string;
   username: string;
   hasPassword: boolean;
+  options?: Record<string, unknown>;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ConnectionWriteBody {
+  name: string;
+  adapterId: string;
+  host: string;
+  port: number;
+  databaseName: string;
+  username: string;
+  options?: Record<string, unknown>;
+  /** Write-only. `null` clears the stored password (PATCH only). */
+  password?: string | null;
+}
+
+export interface GrantRow {
+  userId: string;
+  login: string | null;
+  displayName: string | null;
+  level: string;
+  canPreview: boolean;
+  grantedBy: string | null;
+  grantedAt: string;
+}
+
+export interface GrantWrite {
+  userId: string;
+  level: string;
+  canPreview: boolean;
 }
 
 export type Api = ReturnType<typeof createApi>;
@@ -111,5 +152,20 @@ export function createApi(http: Http) {
     favorites: (cid: string) => http.get<FavoritesResponse>(paths.favorites(cid)),
     addFavorite: (cid: string, oid: string) => http.put<void>(paths.favorite(cid, oid)),
     removeFavorite: (cid: string, oid: string) => http.delete<void>(paths.favorite(cid, oid)),
+    adapters: () => http.get<AdaptersResponse>(paths.adapters()),
+    connectionList: (includeArchived: boolean) => http.get<{ connections: ConnectionDto[] }>(paths.connectionList(includeArchived)),
+    createConnection: (body: ConnectionWriteBody) => http.post<ConnectionDto>(paths.connections(), body),
+    updateConnection: (cid: string, body: Partial<ConnectionWriteBody>) => http.patch<ConnectionDto>(paths.connection(cid), body),
+    archiveConnection: (cid: string) => http.delete<ConnectionDto>(paths.connection(cid)),
+    deleteConnection: (cid: string) => http.delete<void>(paths.hardDelete(cid)),
+    testConnection: (cid: string) => http.post<ConnectionTestResponse>(paths.test(cid)),
+    exclusions: (cid: string) => http.get<ExclusionRulesResponse>(paths.exclusions(cid)),
+    putExclusions: (cid: string, body: { tableIds: string[]; patterns: string[] }) => http.put<ExclusionRulesResponse>(paths.exclusions(cid), body),
+    permissions: (cid: string) => http.get<{ grants: GrantRow[] }>(paths.permissions(cid)),
+    putPermissions: (cid: string, grants: GrantWrite[]) => http.put<{ grants: GrantRow[] }>(paths.permissions(cid), { grants }),
+    users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
+    createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
+    updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),
+    changePassword: (body: PasswordChangeDto) => http.post<void>(paths.password(), body),
   };
 }

@@ -20,6 +20,7 @@ import { createDefaultAdapterRegistry } from "../src";
 class FakeThirdAdapter implements DatabaseAdapter {
   readonly id = "fakedb";
   readonly displayName = "FakeDB";
+  readonly connectionForm = { defaultPort: 1, databaseLabel: "db" };
   readonly capabilities = {
     objectKinds: ["table" as const, "view" as const],
     sourceKinds: [] as never[],

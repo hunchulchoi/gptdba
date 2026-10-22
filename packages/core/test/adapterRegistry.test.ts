@@ -4,6 +4,7 @@ import { AdapterRegistry, DatabaseAdapter, assertDataPreviewSupported, assertSou
 const fake = (id: string, overrides: Partial<DatabaseAdapter> = {}): DatabaseAdapter => ({
   id,
   displayName: id,
+  connectionForm: { defaultPort: 1, databaseLabel: "db" },
   capabilities: { objectKinds: ["table"], sourceKinds: [], dataPreview: false, foreignKeys: false, indexes: false },
   testConnection: async () => ({ ok: true, message: "ok" }),
   getServerInfo: async () => ({ adapterId: id }),

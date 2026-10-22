@@ -220,6 +220,7 @@ export const ORACLE_ERROR_RULES: DriverErrorRules = {
 export class OracleAdapter implements DatabaseAdapter {
   readonly id = "oracle";
   readonly displayName = "Oracle";
+  readonly connectionForm = { defaultPort: 1521, databaseLabel: "서비스 이름" };
   readonly capabilities: DbAdapterCapabilities = {
     // ORACLE_TABLE_SQL / ORACLE_SCHEMA_OBJECT_SQL introspect these; oracleDdlObjectType maps every kind to DBMS_METADATA.GET_DDL.
     objectKinds: ["table", "view", "procedure", "function", "package", "trigger", "sequence"],

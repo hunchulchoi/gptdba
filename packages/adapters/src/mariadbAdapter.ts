@@ -219,6 +219,7 @@ export const MARIADB_ERROR_RULES: DriverErrorRules = {
 export class MariadbAdapter implements DatabaseAdapter {
   readonly id = "mariadb";
   readonly displayName = "MariaDB";
+  readonly connectionForm = { defaultPort: 3306, databaseLabel: "데이터베이스" };
   readonly capabilities: DbAdapterCapabilities = {
     // SHOW CREATE exists for every collected kind. MariaDB has no packages here (Oracle-mode packages are out of scope).
     objectKinds: ["table", "view", "procedure", "function", "trigger", "sequence"],

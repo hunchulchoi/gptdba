@@ -289,12 +289,14 @@ describe.each(kinds)("auth + connection permissions over HTTP (%s)", (kind) => {
       expect(res.raw).not.toMatch(/password"/);
     });
 
-    it("archives instead of deleting; only system admins hard-delete", async () => {
+    it("archives instead of deleting; only system admins archive or hard-delete", async () => {
       const cid = await newConnection("to-archive", PW);
       const admin = await member("admin", cid);
-      const forbidden = await request(s, "DELETE", `/connections/${cid}?hard=true`, { cookie: admin.cookie });
-      expect(forbidden.status).toBe(403);
-      const archived = await request(s, "DELETE", `/connections/${cid}`, { cookie: admin.cookie });
+      expect((await request(s, "DELETE", `/connections/${cid}?hard=true`, { cookie: admin.cookie })).status).toBe(403);
+      const refused = await request(s, "DELETE", `/connections/${cid}`, { cookie: admin.cookie });
+      expect(refused.status).toBe(403);
+      expect((await request(s, "GET", `/connections/${cid}`, { cookie: admin.cookie })).body.archivedAt).toBeNull();
+      const archived = await request(s, "DELETE", `/connections/${cid}`, { cookie: rootCookie });
       expect(archived.status).toBe(200);
       expect(archived.body.archivedAt).not.toBeNull();
       expect((await request(s, "GET", `/connections/${cid}`, { cookie: admin.cookie })).status).toBe(404); // gone for regular users
@@ -305,6 +307,40 @@ describe.each(kinds)("auth + connection permissions over HTTP (%s)", (kind) => {
       expect(list.body.connections.map((c: { id: string }) => c.id)).not.toContain(cid);
       expect((await request(s, "DELETE", `/connections/${cid}?hard=true`, { cookie: rootCookie })).status).toBe(204);
       expect((await request(s, "GET", `/connections/${cid}`, { cookie: rootCookie })).status).toBe(404);
+    });
+
+    it("PATCH options without indexExclusions keeps the stored exclusion rules", async () => {
+      const cid = await newConnection("keeps-exclusions");
+      const put = await request(s, "PUT", `/connections/${cid}/exclusions`, { cookie: rootCookie, body: { tableIds: [], patterns: ["tmp_*"] } });
+      expect(put.status, JSON.stringify(put.body)).toBe(200);
+      const patched = await request(s, "PATCH", `/connections/${cid}`, { cookie: rootCookie, body: { options: { ssl: true } } });
+      expect(patched.status).toBe(200);
+      expect(patched.body.options).toMatchObject({ ssl: true, indexExclusions: expect.anything() });
+      const rules = await request(s, "GET", `/connections/${cid}/exclusions`, { cookie: rootCookie });
+      expect(JSON.stringify(rules.body)).toContain("tmp_*");
+    });
+
+    it("lists archived connections only for system admins with includeArchived=true", async () => {
+      const live = await newConnection("inc-live");
+      const old = await newConnection("inc-old");
+      const admin = await member("admin", old);
+      await s.grants.grant(live, { userId: admin.user.id, level: "read" }, null);
+      await request(s, "DELETE", `/connections/${old}`, { cookie: rootCookie });
+      const ids = (r: { body: { connections: { id: string }[] } }) => r.body.connections.map((c) => c.id);
+      const plain = await request(s, "GET", "/connections", { cookie: rootCookie });
+      expect(ids(plain)).not.toContain(old);
+      const all = await request(s, "GET", "/connections?includeArchived=true", { cookie: rootCookie });
+      expect(all.status).toBe(200);
+      expect(ids(all)).toEqual(expect.arrayContaining([live, old]));
+      const row = all.body.connections.find((c: { id: string }) => c.id === old);
+      expect(row.archivedAt).not.toBeNull();
+      expect(row.access).toEqual({ level: "admin", canPreview: true });
+      expect(all.body.connections.find((c: { id: string }) => c.id === live).archivedAt).toBeNull();
+      // non-system-admins: 403, even if they were once admin of the archived connection
+      expect((await request(s, "GET", "/connections?includeArchived=true", { cookie: admin.cookie })).status).toBe(403);
+      expect(ids(await request(s, "GET", "/connections", { cookie: admin.cookie }))).toEqual([live]);
+      expect((await request(s, "GET", "/connections?includeArchived=false", { cookie: rootCookie })).status).toBe(200);
+      expect((await request(s, "GET", "/connections?includeArchived=yes", { cookie: rootCookie })).status).toBe(400);
     });
   });
 

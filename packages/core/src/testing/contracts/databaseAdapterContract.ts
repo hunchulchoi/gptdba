@@ -71,6 +71,8 @@ export function describeDatabaseAdapterContract(
 
       expect(adapter.id).toMatch(/^[a-z][a-z0-9_-]*$/);
       expect(adapter.displayName).toBeTruthy();
+      expect(adapter.connectionForm.defaultPort).toBeGreaterThan(0);
+      expect(adapter.connectionForm.databaseLabel).toBeTruthy();
       expect(capabilities.objectKinds).toEqual(expect.arrayContaining(["table"]));
       for (const kind of capabilities.sourceKinds) {
         expect(capabilities.objectKinds).toContain(kind);

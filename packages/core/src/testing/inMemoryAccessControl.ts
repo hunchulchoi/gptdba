@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { canonicalUuid, normalizeConnectionFields, normalizeLogin } from "../domain/connection";
-import { ConflictError, ForbiddenError, InvalidArgumentError, NotFoundError } from "../errors";
+import { ConflictError, ForbiddenError, InvalidArgumentError, NotFoundError, UnauthenticatedError } from "../errors";
 import {
   CONNECTION_LEVELS,
   ConnectionAccess,
@@ -76,9 +76,19 @@ export class InMemoryUserRepository implements UserRepository {
     }
   }
 
-  async changePassword(id: string, passwordHash: string | null, options: { keepSessionTokenHash?: string } = {}): Promise<void> {
+  async changePassword(id: string, passwordHash: string | null, options: { keepSessionTokenHash?: string; expectedHash?: string | null } = {}): Promise<void> {
     if (passwordHash !== null && !passwordHash.startsWith("$")) {
       throw new InvalidArgumentError("passwordHash must be a PHC string");
+    }
+    const stale = (): boolean => options.expectedHash !== undefined && this.require(id).passwordHash !== options.expectedHash;
+    if (stale()) {
+      throw new ConflictError("Password changed in the meantime");
+    }
+    if (options.keepSessionTokenHash !== undefined) {
+      await this.requireLiveSession(id, options.keepSessionTokenHash);
+      if (stale()) {
+        throw new ConflictError("Password changed in the meantime");
+      }
     }
     const row = this.require(id);
     row.passwordHash = passwordHash;
@@ -98,6 +108,66 @@ export class InMemoryUserRepository implements UserRepository {
 
   async list(): Promise<UserRecord[]> {
     return [...this.rows.values()].map((row) => ({ ...row }));
+  }
+
+  private async requireLiveSession(userId: string, tokenHash: string): Promise<void> {
+    const session = this.sessions ? await this.sessions.find(tokenHash) : null;
+    if (this.sessions && (!session || session.revokedAt || session.userId !== this.require(userId).id)) {
+      throw new UnauthenticatedError();
+    }
+  }
+
+  async updateGuarded(id: string, change: { displayName?: string; isSystemAdmin?: boolean; disabled?: boolean; passwordHash?: string | null }): Promise<UserRecord> {
+    // Everything up to the session revocation runs without an await, so concurrent calls cannot interleave.
+    const row = this.require(id);
+    if (change.displayName !== undefined && change.displayName.trim() === "") {
+      throw new InvalidArgumentError("displayName must not be blank");
+    }
+    if (change.passwordHash !== undefined && change.passwordHash !== null && !change.passwordHash.startsWith("$")) {
+      throw new InvalidArgumentError("passwordHash must be a PHC string");
+    }
+    const losesAdmin = row.isSystemAdmin && !row.disabledAt && (change.disabled === true || change.isSystemAdmin === false);
+    if (losesAdmin && [...this.rows.values()].filter((r) => r.isSystemAdmin && !r.disabledAt).length <= 1) {
+      throw new InvalidArgumentError("The last active system administrator cannot be disabled or demoted");
+    }
+    if (change.displayName !== undefined) row.displayName = change.displayName.trim();
+    if (change.isSystemAdmin !== undefined) row.isSystemAdmin = change.isSystemAdmin;
+    if (change.disabled !== undefined) row.disabledAt = change.disabled ? (row.disabledAt ?? nowIso()) : null;
+    if (change.passwordHash !== undefined) row.passwordHash = change.passwordHash;
+    row.updatedAt = nowIso();
+    const result = { ...row };
+    if (change.disabled === true || change.passwordHash !== undefined) {
+      await this.sessions?.revokeAllForUser(row.id, nowIso());
+    }
+    return result;
+  }
+
+  async update(id: string, patch: { displayName?: string; isSystemAdmin?: boolean }): Promise<UserRecord> {
+    const row = this.require(id);
+    if (patch.displayName !== undefined && patch.displayName.trim() === "") {
+      throw new InvalidArgumentError("displayName must not be blank");
+    }
+    if (patch.displayName !== undefined) {
+      row.displayName = patch.displayName.trim();
+    }
+    if (patch.isSystemAdmin !== undefined) {
+      row.isSystemAdmin = patch.isSystemAdmin;
+    }
+    row.updatedAt = nowIso();
+    return { ...row };
+  }
+
+  async search(options: { q?: string; limit: number; activeOnly?: boolean }): Promise<UserRecord[]> {
+    const needle = options.q?.trim().toLowerCase();
+    return [...this.rows.values()]
+      .filter((row) => (!options.activeOnly || !row.disabledAt) && (!needle || row.login.includes(needle) || row.displayName.toLowerCase().includes(needle)))
+      .sort((a, b) => (a.login < b.login ? -1 : a.login > b.login ? 1 : 0))
+      .slice(0, options.limit)
+      .map((row) => ({ ...row }));
+  }
+
+  async countActiveSystemAdmins(): Promise<number> {
+    return [...this.rows.values()].filter((row) => row.isSystemAdmin && !row.disabledAt).length;
   }
 
   private require(id: string): UserRecord {
@@ -218,6 +288,9 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
       throw new NotFoundError("Connection");
     }
     const fields = normalizeConnectionFields(patch);
+    if (fields.options && !("indexExclusions" in fields.options) && row.options.indexExclusions !== undefined) {
+      fields.options = { ...fields.options, indexExclusions: row.options.indexExclusions };
+    }
     if (fields.name !== undefined && fields.name.toLowerCase() !== row.name.toLowerCase() && !row.archivedAt) {
       this.assertNameFree(fields.name);
     }

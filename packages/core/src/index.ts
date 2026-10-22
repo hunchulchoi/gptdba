@@ -21,6 +21,7 @@ export * from "./ports/accessControl";
 export * from "./ports/secretVault";
 export * from "./ports/collectionJobs";
 export * from "./domain/connection";
+export * from "./domain/userRules";
 export * from "./security/passwordHash";
 export * from "./security/secretVault";
 export * from "./services/sessionService";

@@ -23,6 +23,7 @@ export interface Call<T = unknown> {
 /** A DatabaseAdapter whose every operation can be replaced per test. */
 export class FakeAdapter implements DatabaseAdapter {
   readonly displayName = "Fake";
+  readonly connectionForm = { defaultPort: 5432, databaseLabel: "데이터베이스" };
   capabilities: DbAdapterCapabilities = {
     objectKinds: ["table", "view"],
     sourceKinds: ["table", "view"],

@@ -5,10 +5,11 @@ import type { CollectionSummaryDto } from "@gptdba/core";
 import { ApiRequestError } from "../api/http";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { useEnv } from "../context";
-import { messages, phaseLabels } from "../i18n/messages";
+import { adminMessages, messages, phaseLabels } from "../i18n/messages";
 import { urls } from "../lib/urls";
 import { useFavorites, useTags } from "../overlayQueries";
-import { isActiveRun, useCanCollect, useCollectionParam, useConnection, useLatestCollection, useMarkStarted, useRegisterTab, useSchemas } from "../queries";
+import { levelAtLeast } from "../lib/levels";
+import { isActiveRun, useCanCollect, useLevel, useCollectionParam, useConnection, useLatestCollection, useMarkStarted, useRegisterTab, useSchemas } from "../queries";
 
 function startErrorText(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -28,12 +29,18 @@ export function ConnectionOverview() {
   const col = useCollectionParam();
   const connection = useConnection(cid).data;
   useRegisterTab(connection?.name);
+  const canSettings = levelAtLeast(useLevel(cid), "edit");
   if (!connection) {
     return null;
   }
   return (
     <section>
       <h1>{connection.name}</h1>
+      {canSettings ? (
+        <p>
+          <Link to={urls.settings(cid)}>{adminMessages.settingsLink}</Link>
+        </p>
+      ) : null}
       <h2>{messages.connectionInfo}</h2>
       <dl className="props">
         <dt>{messages.adapter}</dt>

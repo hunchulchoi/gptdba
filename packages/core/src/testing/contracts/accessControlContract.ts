@@ -106,6 +106,64 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         await expect(h.users.changePassword(MISSING_UUID, "$scrypt$x")).rejects.toMatchObject({ code: "NOT_FOUND" });
       });
 
+      it("changePassword with expectedHash is compare-and-set: a mismatch changes nothing and revokes nothing", async () => {
+        const user = await mkUser(); // "$scrypt$stub"
+        const keep = await sessionFor(user.id);
+        const other = await sessionFor(user.id);
+        await expect(h.users.changePassword(user.id, "$scrypt$mine", { expectedHash: "$scrypt$stale", keepSessionTokenHash: keep })).rejects.toMatchObject({ code: "CONFLICT" });
+        expect((await h.users.getById(user.id))?.passwordHash).toBe("$scrypt$stub");
+        expect((await h.sessions.find(other))?.revokedAt).toBeNull();
+        await h.users.changePassword(user.id, "$scrypt$mine", { expectedHash: "$scrypt$stub", keepSessionTokenHash: keep });
+        expect((await h.users.getById(user.id))?.passwordHash).toBe("$scrypt$mine");
+        expect((await h.sessions.find(keep))?.revokedAt).toBeNull();
+        expect((await h.sessions.find(other))?.revokedAt).not.toBeNull();
+      });
+
+      it("changePassword refuses to keep a session that is revoked or belongs to someone else", async () => {
+        const user = await mkUser();
+        const stranger = await mkUser();
+        const dead = await sessionFor(user.id);
+        await h.sessions.revoke(dead, "2026-10-22T01:00:00.000Z");
+        const foreign = await sessionFor(stranger.id);
+        const live = await sessionFor(user.id);
+        for (const keep of [dead, foreign]) {
+          await expect(h.users.changePassword(user.id, "$scrypt$x", { keepSessionTokenHash: keep })).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+        }
+        expect((await h.users.getById(user.id))?.passwordHash).toBe("$scrypt$stub");
+        expect((await h.sessions.find(live))?.revokedAt).toBeNull();
+      });
+
+      it("updateGuarded applies fields atomically and keeps at least one active system admin", async () => {
+        const target = await mkUser({ admin: true });
+        await mkUser({ admin: true }); // so the target is not the last one
+        const session = await sessionFor(target.id);
+        const total = await h.users.countActiveSystemAdmins();
+        const result = await h.users.updateGuarded(target.id, { displayName: "Guarded", disabled: true, passwordHash: "$scrypt$reset" });
+        expect(result).toMatchObject({ displayName: "Guarded", passwordHash: "$scrypt$reset" });
+        expect(result.disabledAt).not.toBeNull();
+        expect((await h.sessions.find(session))?.revokedAt).not.toBeNull();
+        expect(await h.users.countActiveSystemAdmins()).toBe(total - 1);
+        await expect(h.users.updateGuarded(MISSING_UUID, { displayName: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+        await expect(h.users.updateGuarded(target.id, { displayName: " " })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      });
+
+      it("updateGuarded refuses to remove the last active admin, and lets exactly one of two concurrent demotions through", async () => {
+        const a = await mkUser({ admin: true });
+        const b = await mkUser({ admin: true });
+        // Make a and b the only active admins by disabling every other one.
+        for (const row of await h.users.list()) {
+          if (row.isSystemAdmin && !row.disabledAt && row.id !== a.id && row.id !== b.id) {
+            await h.users.setDisabled(row.id, true);
+          }
+        }
+        expect(await h.users.countActiveSystemAdmins()).toBe(2);
+        const results = await Promise.allSettled([h.users.updateGuarded(a.id, { isSystemAdmin: false }), h.users.updateGuarded(b.id, { disabled: true })]);
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+        expect(rejected.reason).toMatchObject({ code: "INVALID_ARGUMENT" });
+        expect(await h.users.countActiveSystemAdmins()).toBe(1);
+      });
+
       it("rehashOnLogin swaps the hash without touching sessions, and only if the hash is still the one that was verified", async () => {
         const user = await mkUser(); // hash "$scrypt$stub"
         const session = await sessionFor(user.id);
@@ -121,6 +179,39 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         expect(await h.users.getById(MISSING_UUID)).toBeNull();
         expect(await h.users.getById("not-a-uuid")).toBeNull();
         expect(await h.users.getByLogin("no-such-user-here")).toBeNull();
+      });
+
+      it("update changes display name and admin flag only, and bumps nothing else", async () => {
+        const user = await mkUser();
+        const updated = await h.users.update(user.id, { displayName: "  New Name ", isSystemAdmin: true });
+        expect(updated).toMatchObject({ id: user.id, login: user.login, displayName: "New Name", isSystemAdmin: true, passwordHash: "$scrypt$stub" });
+        expect((await h.users.update(user.id, {})).displayName).toBe("New Name");
+        expect((await h.users.update(user.id, { isSystemAdmin: false })).isSystemAdmin).toBe(false);
+        await expect(h.users.update(user.id, { displayName: "   " })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+        await expect(h.users.update(MISSING_UUID, { displayName: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      });
+
+      it("search matches login or display name case-insensitively and literally, honours limit and activeOnly", async () => {
+        const tag = uniq("zq");
+        const a = await h.users.create({ login: `${tag}.alice`, displayName: "Alice Kim", passwordHash: null });
+        const b = await h.users.create({ login: `${tag}.bob`, displayName: `Bobby ${tag.toUpperCase()}`, passwordHash: null });
+        const gone = await h.users.create({ login: `${tag}.gone`, passwordHash: null });
+        await h.users.setDisabled(gone.id, true);
+        const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+        expect(ids(await h.users.search({ q: tag.toUpperCase(), limit: 10 }))).toEqual(ids([a, b, gone]));
+        expect(ids(await h.users.search({ q: tag, limit: 10, activeOnly: true }))).toEqual(ids([a, b]));
+        expect(ids(await h.users.search({ q: "alice kim", limit: 10 }))).toEqual([a.id]);
+        expect(await h.users.search({ q: tag, limit: 1 })).toHaveLength(1);
+        expect(await h.users.search({ q: "%", limit: 10 })).toEqual([]);
+        expect((await h.users.search({ limit: 5 })).length).toBeGreaterThan(0);
+      });
+
+      it("counts active system admins", async () => {
+        const before = await h.users.countActiveSystemAdmins();
+        const admin = await mkUser({ admin: true });
+        expect(await h.users.countActiveSystemAdmins()).toBe(before + 1);
+        await h.users.setDisabled(admin.id, true);
+        expect(await h.users.countActiveSystemAdmins()).toBe(before);
       });
     });
 
@@ -185,6 +276,20 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         const conn = await mkConn();
         expect(conn.hasPassword).toBe(false);
         expect(await h.connections.openPassword(conn.id)).toBeNull();
+      });
+
+      it("keeps the stored indexExclusions when a patch's options omit them (exclusions are owned by the exclusions API)", async () => {
+        const rules = { tableIds: ["t1"], patterns: [] };
+        const conn = await mkConn({ options: { ssl: false, indexExclusions: rules } });
+        const stale = await h.connections.update(conn.id, { options: { ssl: true } });
+        expect(stale.options).toEqual({ ssl: true, indexExclusions: (await h.connections.get(conn.id))?.options.indexExclusions });
+        expect(stale.options.indexExclusions).toMatchObject({ tableIds: ["t1"] });
+        // an explicit value still wins
+        const next = await h.connections.update(conn.id, { options: { indexExclusions: { tableIds: [], patterns: [] } } });
+        expect((next.options.indexExclusions as { tableIds: string[] }).tableIds).toEqual([]);
+        // nothing stored, nothing invented
+        const bare = await mkConn();
+        expect((await h.connections.update(bare.id, { options: { ssl: true } })).options).toEqual({ ssl: true });
       });
 
       it("updates fields, replaces and clears the password", async () => {

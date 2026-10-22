@@ -43,7 +43,15 @@ export class ConnectionService {
     },
   ) {}
 
-  async list(actor: AuthUser): Promise<ConnectionDto[]> {
+  /** `includeArchived` (system admins only, else 403) adds archived connections; `archivedAt` marks them. */
+  async list(actor: AuthUser, options: { includeArchived?: boolean } = {}): Promise<ConnectionDto[]> {
+    if (options.includeArchived) {
+      if (!actor.isSystemAdmin) {
+        throw new ForbiddenError("system_admin");
+      }
+      const records = await this.deps.connections.list({ includeArchived: true });
+      return records.map((record) => ({ ...record, access: { level: "admin" as const, canPreview: true } }));
+    }
     const access = await this.deps.permissions.listAccess(actor.id);
     const byId = new Map(access.map((entry) => [entry.connectionId, entry]));
     const records = await this.deps.connections.list({ ids: [...byId.keys()] });
@@ -68,9 +76,12 @@ export class ConnectionService {
     return this.load(actor, connectionId, "admin");
   }
 
-  /** Soft delete. */
+  /** Soft delete; system admins only (GPTWEB-37 §1). */
   async archive(actor: AuthUser, connectionId: string): Promise<ConnectionDto> {
     const access = await this.deps.permissions.assert(actor.id, connectionId, "admin");
+    if (!actor.isSystemAdmin) {
+      throw new ForbiddenError("system_admin");
+    }
     // Not re-loaded through the permission check: once archived, a regular admin no longer sees the connection.
     return { ...(await this.deps.connections.archive(connectionId)), access };
   }

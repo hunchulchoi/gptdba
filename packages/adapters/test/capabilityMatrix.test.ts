@@ -7,6 +7,17 @@ import { buildCapabilityMatrix, renderCapabilityMatrixDocument } from "../src/ca
 
 const DOC_PATH = resolve(__dirname, "../../../docs/capability-matrix.md");
 
+describe("connection form hints", () => {
+  it("gives every default adapter a default port and a database label", () => {
+    const hints = createDefaultAdapterRegistry().list().map((adapter) => [adapter.id, adapter.connectionForm]);
+    expect(hints).toEqual([
+      ["oracle", { defaultPort: 1521, databaseLabel: "서비스 이름" }],
+      ["postgres", { defaultPort: 5432, databaseLabel: "데이터베이스" }],
+      ["mariadb", { defaultPort: 3306, databaseLabel: "데이터베이스" }],
+    ]);
+  });
+});
+
 describe("buildCapabilityMatrix", () => {
   it("has one column per registered adapter, in registration order", () => {
     const matrix = buildCapabilityMatrix(createDefaultAdapterRegistry());

@@ -4,6 +4,7 @@ import { HttpApiError, VersionConflictApiError } from "./http/httpError";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
+import { registerAdminRoutes } from "./http/adminRoutes";
 import { AuthDeps, registerAuth } from "./http/authRoutes";
 import { CollectionApiDeps, registerCollectionRoutes } from "./http/collectionRoutes";
 
@@ -153,6 +154,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   if (deps.auth) {
     registerAuth(app, deps.auth);
+    registerAdminRoutes(app, deps.auth, { adapters: deps.collections?.adapters });
     if (deps.collections) {
       registerCollectionRoutes(app, deps.auth, deps.collections);
       app.addHook("onClose", async () => {
