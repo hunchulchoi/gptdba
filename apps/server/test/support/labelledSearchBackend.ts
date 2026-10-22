@@ -22,6 +22,11 @@ export class LabelledSearchBackend implements SearchBackend {
     this.capabilities = inner.capabilities;
   }
 
+  /** The real uuid behind a contract label (created on first use). */
+  async connectionId(label: string): Promise<string> {
+    return this.connection(label);
+  }
+
   private async connection(label: string): Promise<string> {
     let id = this.connections.get(label);
     if (!id) {

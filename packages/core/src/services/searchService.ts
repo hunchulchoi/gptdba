@@ -38,7 +38,7 @@ export interface SearchDegradation {
 }
 
 export interface SearchResponse {
-  /** `score` is normalized to (0, 1]; ordering is exact > partial > semantic, then score. */
+  /** `score` is in (0, 1]; exact matches first, then partial and semantic fused by reciprocal rank (see `mergeHits`). */
   hits: SearchHit[];
   nextCursor?: string;
   degraded: SearchDegradation[];
@@ -52,10 +52,8 @@ export const MAX_SEARCH_LIMIT = 100;
  */
 export const MAX_SEARCH_WINDOW = 1000;
 
-const MODE_WEIGHT: Record<SearchMode, number> = { exact: 1, partial: 0.6, semantic: 0.4 };
-
 /**
- * Policy layer over SearchBackends. Each mode is served by the first registered backend that supports it; modes
+ * Policy layer over SearchBackends (hybrid ranking: exact first, then reciprocal rank fusion of partial and semantic). Each mode is served by the first registered backend that supports it; modes
  * sharing a backend are sent in one call. Hits are deduped by (connectionId, objectId) with reasons merged. A failing
  * semantic backend never fails the search: it degrades to lexical results and says so in `degraded`.
  */
@@ -213,36 +211,84 @@ function normalize(hits: SearchHit[]): SearchHit[] {
   return hits.map((hit) => ({ ...hit, score: max > 0 ? hit.score / max : 1 }));
 }
 
-function bestMode(hit: SearchHit): SearchMode {
-  return SEARCH_MODE_PRIORITY.find((mode) => hit.reasons.some((reason) => reason.mode === mode)) ?? "semantic";
+/** Reciprocal rank fusion constant (Cormack et al.); damps the gap between rank 1 and rank 2. */
+export const RRF_K = 60;
+
+interface Candidate {
+  base: SearchHit;
+  reasons: SearchReason[];
+  /** Best normalized backend score among the hits carrying an exact reason (undefined = no exact reason). */
+  exact?: number;
+  /** Best normalized backend score among all of the object's hits. */
+  best: number;
+  rrf: number;
+  lexical: boolean;
 }
 
 /**
- * Ranking depends only on each object's own hits: the winning mode is the best mode among all its reasons, its score
- * is the best normalized score among the backend hits that carry that mode, and ties break by (connectionId, objectId).
+ * Hybrid ranking. Exact matches always come first (an identifier typed in full must stay on top), ordered by their
+ * normalized backend score. Everything else is fused with reciprocal rank fusion over the lexical (partial) list and
+ * the semantic list of each backend response: score = sum over lists of 1/(RRF_K + rank). Ranks count only the
+ * non-exact objects, so exact hits do not push fused ones down. Ties break by lexical-before-semantic, then the best
+ * backend score, then (connectionId, objectId). Reported scores are in (0, 1]: exact hits occupy (0.5, 1], fused hits
+ * (0, 0.5], and the order is never contradicted by the numbers. Ranking depends only on the backends' lists, never on
+ * the requested page.
  */
 function mergeHits(outcomes: SearchHit[][]): SearchHit[] {
-  const groups = new Map<string, SearchHit[]>();
+  const candidates = new Map<string, Candidate>();
+  const keyOf = (hit: SearchHit): string => `${hit.connectionId}\u0000${hit.objectId}`;
   for (const hit of outcomes.flat()) {
-    const key = `${hit.connectionId}\u0000${hit.objectId}`;
-    groups.set(key, [...(groups.get(key) ?? []), hit]);
+    const existing = candidates.get(keyOf(hit));
+    const exactHit = hit.reasons.some((reason) => reason.mode === "exact");
+    const lexicalHit = hit.reasons.some((reason) => reason.mode === "partial");
+    if (existing) {
+      existing.reasons.push(...hit.reasons);
+      existing.best = Math.max(existing.best, hit.score);
+      existing.lexical ||= lexicalHit || exactHit;
+      if (exactHit) {
+        existing.exact = Math.max(existing.exact ?? 0, hit.score);
+      }
+    } else {
+      candidates.set(keyOf(hit), {
+        base: hit,
+        reasons: [...hit.reasons],
+        best: hit.score,
+        rrf: 0,
+        lexical: lexicalHit || exactHit,
+        ...(exactHit ? { exact: hit.score } : {}),
+      });
+    }
   }
 
-  return [...groups.values()]
-    .map((group) => {
-      const reasons = dedupeReasons(group.flatMap((hit) => hit.reasons));
-      const mode = bestMode({ ...group[0], reasons });
-      const score = Math.max(...group.filter((hit) => hit.reasons.some((reason) => reason.mode === mode)).map((hit) => hit.score));
-      return { hit: { ...group[0], score: round(MODE_WEIGHT[mode] * score), reasons }, tier: SEARCH_MODE_PRIORITY.indexOf(mode) };
-    })
-    .sort(
-      (a, b) =>
-        a.tier - b.tier ||
-        b.hit.score - a.hit.score ||
-        a.hit.connectionId.localeCompare(b.hit.connectionId) ||
-        a.hit.objectId.localeCompare(b.hit.objectId),
-    )
-    .map(({ hit }) => hit);
+  let lists = 0;
+  for (const outcome of outcomes) {
+    for (const mode of ["partial", "semantic"] as const) {
+      const ranked = outcome
+        .filter((hit) => hit.reasons.some((reason) => reason.mode === mode) && candidates.get(keyOf(hit))!.exact === undefined)
+        .sort((a, b) => b.score - a.score || a.connectionId.localeCompare(b.connectionId) || a.objectId.localeCompare(b.objectId));
+      if (ranked.length > 0) {
+        lists += 1;
+      }
+      ranked.forEach((hit, index) => {
+        candidates.get(keyOf(hit))!.rrf += 1 / (RRF_K + index + 1);
+      });
+    }
+  }
+
+  const finish = (candidate: Candidate, score: number): SearchHit => ({ ...candidate.base, score: round(Math.max(score, 1e-6)), reasons: dedupeReasons(candidate.reasons) });
+  const byId = (a: Candidate, b: Candidate): number => a.base.connectionId.localeCompare(b.base.connectionId) || a.base.objectId.localeCompare(b.base.objectId);
+  const all = [...candidates.values()];
+  const exact = all.filter((candidate) => candidate.exact !== undefined).sort((a, b) => b.exact! - a.exact! || byId(a, b));
+  const maxRrf = Math.max(lists, 1) / (RRF_K + 1);
+  const fused = all
+    .filter((candidate) => candidate.exact === undefined)
+    .sort((a, b) => rrfKey(b) - rrfKey(a) || Number(b.lexical) - Number(a.lexical) || b.best - a.best || byId(a, b));
+  return [...exact.map((candidate) => finish(candidate, 0.5 + 0.5 * candidate.exact!)), ...fused.map((candidate) => finish(candidate, (0.5 * candidate.rrf) / maxRrf))];
+}
+
+/** RRF sums of equal lists differ by float noise depending on the addition order; compare them rounded. */
+function rrfKey(candidate: Candidate): number {
+  return Math.round(candidate.rrf * 1e12);
 }
 
 function dedupeReasons(reasons: SearchReason[]): SearchReason[] {

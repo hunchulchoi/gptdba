@@ -171,3 +171,11 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .state-ok { color: var(--ok); }
 .conflict { background: var(--warn-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
 .header .user { color: inherit; }
+
+/* GPTWEB-18/19: semantic search settings */
+.progress { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.progress-fill { height: 100%; background: var(--accent); }
+.semantic-counts { display: flex; gap: 16px; flex-wrap: wrap; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+.dialog { max-width: 480px; width: 100%; max-height: 90vh; overflow: auto; }
+.semantic-switch { display: inline-flex; align-items: center; gap: 4px; margin: 8px 0; }

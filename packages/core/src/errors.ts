@@ -20,7 +20,8 @@ export type GptdbaErrorCode =
   | "SHUTTING_DOWN"
   | "QUEUE_FULL"
   | "COLLECTOR_UNAVAILABLE"
-  | "SECRET_VAULT_ERROR";
+  | "SECRET_VAULT_ERROR"
+  | "EMBEDDING_FAILED";
 
 export abstract class GptdbaError extends Error {
   abstract readonly code: GptdbaErrorCode;
@@ -340,6 +341,31 @@ export class ShuttingDownError extends GptdbaError {
   readonly code = "SHUTTING_DOWN" as const;
   constructor() {
     super("The server is shutting down");
+  }
+}
+
+/** Why an embedding call failed; `AUTHENTICATION_FAILED` and `INVALID_REQUEST` are not worth retrying. */
+export type EmbeddingFailureReason = "AUTHENTICATION_FAILED" | "RATE_LIMITED" | "TIMEOUT" | "UNAVAILABLE" | "INVALID_REQUEST" | "BAD_RESPONSE";
+
+/**
+ * The embedding provider could not serve a request (GPTWEB-18). The message is fixed text: it never carries the
+ * provider's response, the API key or the input texts.
+ */
+export class EmbeddingFailedError extends GptdbaError {
+  readonly code = "EMBEDDING_FAILED" as const;
+  /** Worth another attempt later (a transient condition). Authentication, request and configuration errors are not. */
+  readonly retryable: boolean;
+  /** The provider's `Retry-After`, in milliseconds, when it sent one. */
+  readonly retryAfterMs?: number;
+  constructor(
+    readonly reason: EmbeddingFailureReason,
+    options: { retryable?: boolean; retryAfterMs?: number } = {},
+  ) {
+    super(`Embedding provider failed: ${reason}`);
+    this.retryable = options.retryable ?? (reason !== "AUTHENTICATION_FAILED" && reason !== "INVALID_REQUEST");
+    if (options.retryAfterMs !== undefined) {
+      this.retryAfterMs = options.retryAfterMs;
+    }
   }
 }
 

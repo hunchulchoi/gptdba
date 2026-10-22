@@ -175,10 +175,10 @@ export function useDdl(cid: string, oid: string, col: string | undefined, enable
 export const SEARCH_PAGE_SIZE = 20;
 
 /** Search always covers the latest collection, so its cache key has no collection (and is invalidated with the rest). */
-export function useSearch(cid: string, q: string, kind: string | undefined, enabled: boolean) {
+export function useSearch(cid: string, q: string, kind: string | undefined, enabled: boolean, semanticOff = false) {
   const { api, pollIntervalMs } = useEnv();
   return useInfiniteQuery({
-    queryKey: dataKey(cid, undefined, "search", q, kind ?? null),
+    queryKey: dataKey(cid, undefined, "search", q, kind ?? null, semanticOff),
     enabled,
     // While the index is behind the latest collection, keep refetching (all loaded pages) until it catches up.
     refetchInterval: (query: { state: { data?: { pages: SearchResponseDto[] } } }) => {
@@ -186,7 +186,7 @@ export function useSearch(cid: string, q: string, kind: string | undefined, enab
       return first !== undefined && first.indexedCollectionId !== first.collectionId ? pollIntervalMs : false;
     },
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => api.search(cid, { q, limit: SEARCH_PAGE_SIZE, ...(kind ? { kind } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: ({ pageParam }) => api.search(cid, { q, limit: SEARCH_PAGE_SIZE, ...(semanticOff ? { semantic: "0" as const } : {}), ...(kind ? { kind } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
     getNextPageParam: (last) => last.nextCursor,
   });
 }
@@ -202,4 +202,10 @@ export function useRegisterTab(title: string | undefined): void {
       open({ path, title, ...(url !== path ? { url } : {}) });
     }
   }, [open, path, url, title]);
+}
+
+/** Semantic status of a connection for the search page: cached per connection, not polled. Same key as the settings tab's. */
+export function useSemanticAvailability(cid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["conn", cid, "semantic"], queryFn: () => api.semantic(cid), staleTime: 30_000, enabled: cid !== "" });
 }

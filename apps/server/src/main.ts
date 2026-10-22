@@ -18,6 +18,13 @@ import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepositor
 import { PostgresPermissionService } from "./store/postgres/postgresPermissionService";
 import { PostgresSessionStore } from "./store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "./store/postgres/postgresUserRepository";
+import { EmbeddingWorker } from "./embedding/embeddingWorker";
+import { OpenAiEmbeddingProvider } from "./embedding/openAiEmbeddingProvider";
+import { loadEmbeddingConfig } from "./embedding/semanticConfig";
+import { combineCollectorRunners } from "./jobs/combineCollectorRunners";
+import { SemanticService } from "./services/semanticService";
+import { PostgresEmbeddingStore } from "./store/postgres/postgresEmbeddingStore";
+import { PostgresVectorSearchBackend } from "./store/postgres/postgresVectorSearchBackend";
 import { createPostgresHealthProbe } from "./postgresHealthProbe";
 import { buildServer } from "./server";
 import { installShutdown } from "./shutdown";
@@ -79,6 +86,30 @@ async function main(): Promise<void> {
     maxConcurrent: positiveInt("GPTDBA_SEARCH_INDEX_CONCURRENCY", 1),
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
   });
+  // Semantic search (GPTWEB-18/19): without OPENAI_API_KEY, or with GPTDBA_SEMANTIC_SEARCH=off, there is no provider,
+  // no worker and no vector backend, and nothing is ever sent.
+  const embeddingConfig = loadEmbeddingConfig(process.env);
+  const embeddingProvider = embeddingConfig.provider ? new OpenAiEmbeddingProvider(embeddingConfig.provider) : undefined;
+  const embeddingStore = new PostgresEmbeddingStore(pool, storeOptions);
+  const embeddingWorker = embeddingProvider
+    ? new EmbeddingWorker({
+        provider: embeddingProvider,
+        store: embeddingStore,
+        options: embeddingConfig.worker,
+        log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
+      })
+    : undefined;
+  const semantic = new SemanticService({
+    connections,
+    permissions,
+    users,
+    ...(embeddingProvider ? { provider: embeddingProvider, store: embeddingStore } : {}),
+    ...(embeddingWorker ? { worker: embeddingWorker } : {}),
+  });
+  const searchBackends = [
+    searchBackend,
+    ...(embeddingProvider ? [new PostgresVectorSearchBackend(pool, embeddingProvider, { ...storeOptions, ...(embeddingConfig.minSimilarity === undefined ? {} : { minSimilarity: embeddingConfig.minSimilarity }) })] : []),
+  ];
   const runner = new CollectionRunner({
     jobs,
     metadata,
@@ -97,7 +128,11 @@ async function main(): Promise<void> {
     },
     retention: (connectionId) => metadata.pruneCollections(connectionId),
     // After every publish, on activation and on each sweep: re-index connections whose index is behind.
-    indexSearch: (connectionId, signal) => searchIndexer.reindex(connectionId, { signal }),
+    indexSearch: async (connectionId, signal) => {
+      const result = await searchIndexer.reindex(connectionId, { signal });
+      embeddingWorker?.trigger(connectionId); // only does something on the collector (the active worker)
+      return result;
+    },
     listConnectionIds: async () => (await connections.list()).map((record) => record.id),
     // `app` exists by the time any job logs (jobs only start after listen).
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
@@ -119,7 +154,7 @@ async function main(): Promise<void> {
   });
   const collector = new Collector({
     lock: new PostgresCollectorLock(pool, { schema }),
-    runner,
+    runner: embeddingWorker ? combineCollectorRunners(runner, { activate: () => embeddingWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "embedding worker could not start")), deactivate: () => embeddingWorker.deactivate(), shutdown: () => embeddingWorker.deactivate() }) : runner,
     retryMs: positiveInt("GPTDBA_COLLECTOR_RETRY_MS", 15_000),
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
   });
@@ -137,9 +172,13 @@ async function main(): Promise<void> {
       diagrams: new PostgresDiagramRepository(pool, storeOptions),
       favorites: new PostgresFavoriteRepository(pool, storeOptions),
       searchRefreshWaitMs: positiveInt("GPTDBA_SEARCH_REFRESH_WAIT_MS", 2000),
-      refreshSearchObjects: (connectionId, objectIds) => searchIndexer.refreshObjects(connectionId, objectIds).then(() => undefined),
+      refreshSearchObjects: (connectionId, objectIds) =>
+        searchIndexer.refreshObjects(connectionId, objectIds).then(() => {
+          embeddingWorker?.trigger(connectionId); // an overlay edit on a standby instance is picked up by the periodic sweep
+        }),
+      semantic,
       adapters,
-      search: { service: new SearchService([searchBackend]), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
+      search: { service: new SearchService(searchBackends), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),
       sourceTimeoutMs: positiveInt("GPTDBA_SOURCE_TIMEOUT_MS", 30_000),
       maxConcurrentSourceCalls: positiveInt("GPTDBA_SOURCE_CONCURRENCY", 8),
@@ -153,6 +192,7 @@ async function main(): Promise<void> {
       grants: new PostgresGrantRepository(pool, storeOptions),
       allowedOrigins: authConfig.allowedOrigins,
       cookieSecure: authConfig.cookieSecure,
+      onConnectionArchived: (connectionId) => semantic.retire(connectionId),
     },
   });
   app.addHook("onClose", async () => {

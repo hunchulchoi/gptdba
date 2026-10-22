@@ -57,13 +57,14 @@ async function lexical(): Promise<InMemorySearchBackend> {
 }
 
 describe("SearchService", () => {
-  it("ranks exact above partial above semantic and merges reasons for the same object", async () => {
+  it("puts exact first, then fuses partial and semantic by reciprocal rank, and merges reasons for the same object", async () => {
     const semantic = new FakeSemanticBackend([semanticHit("table:customers", 0.99), semanticHit("table:orders", 0.5)]);
     const service = new SearchService([await lexical(), semantic]);
 
     const result = await service.search({ text: "orders", scope: { connectionIds: ["A"] } });
 
     expect(result.degraded).toEqual([]);
+    // orders_archive (partial rank 1) and customers (semantic rank 1) tie on RRF; the lexical tier wins the tie.
     expect(result.hits.map((hit) => hit.objectId)).toEqual(["table:orders", "table:orders_archive", "table:customers"]);
     const orders = result.hits[0];
     expect(orders.reasons.map((reason) => reason.mode).sort()).toEqual(["exact", "partial", "semantic"]);
@@ -249,5 +250,63 @@ describe("SearchService", () => {
     expect(Date.now() - started).toBeLessThan(200);
     expect(seen[0]?.timeoutMs).toBeUndefined();
     expect(seen[0]?.signal?.aborted).toBe(true);
+  });
+
+  describe("reciprocal rank fusion", () => {
+    const listed = (mode: "exact" | "partial" | "semantic", ids: string[], id = `list-${mode}`): SearchBackend => ({
+      id,
+      capabilities: { modes: [mode] },
+      async index() {},
+      async remove() {},
+      async search(query) {
+        return {
+          hits: ids.slice(0, query.limit).map((objectId, i) => ({
+            connectionId: "A",
+            collectionId: "c1",
+            objectId,
+            objectKind: "table" as const,
+            score: 100 - i,
+            reasons: [{ mode, detail: `${mode} ${objectId}` }],
+          })),
+        };
+      },
+    });
+    const order = async (backends: SearchBackend[]) => (await new SearchService(backends).search({ text: "q", scope: { connectionIds: ["A"] }, limit: 20 }, undefined)).hits;
+
+    it("ranks an object found by both lists above one found by a single list, even at a worse rank", async () => {
+      const hits = await order([listed("partial", ["p1", "both", "p3"]), listed("semantic", ["s1", "s2", "both"])]);
+
+      // both: 1/62 + 1/63; p1 and s1: 1/61; s2: 1/62; p3: 1/63
+      expect(hits.map((hit) => hit.objectId)).toEqual(["both", "p1", "s1", "s2", "p3"]);
+    });
+
+    it("keeps an exact match first however strongly the semantic list prefers another object", async () => {
+      const hits = await order([listed("exact", ["customer_id"]), listed("partial", ["customer_id", "other"]), listed("semantic", ["other", "x", "customer_id"])]);
+
+      expect(hits[0].objectId).toBe("customer_id");
+      expect(hits.map((hit) => hit.objectId)).toEqual(["customer_id", "other", "x"]);
+    });
+
+    it("does not let exact objects take rank positions away from the fused objects", async () => {
+      const hits = await order([listed("exact", ["e"]), listed("partial", ["e", "a", "b"]), listed("semantic", ["b", "a"])]);
+
+      // After removing e: partial a=1,b=2; semantic b=1,a=2 -> equal RRF; the better backend score (b: 1.0) breaks the tie.
+      expect(hits.map((hit) => hit.objectId)).toEqual(["e", "b", "a"]);
+    });
+
+    it("reports scores in (0, 1] that never increase down the list, with exact above every fused hit", async () => {
+      const hits = await order([listed("exact", ["e"]), listed("partial", ["a", "b"]), listed("semantic", ["b", "c"])]);
+
+      expect(hits.every((hit) => hit.score > 0 && hit.score <= 1)).toBe(true);
+      const scores = hits.map((hit) => hit.score);
+      expect([...scores].sort((a, b) => b - a)).toEqual(scores);
+      expect(hits[0].score).toBeGreaterThan(hits[1].score);
+    });
+
+    it("lets a semantic-only object appear after the lexical ones when the lists are disjoint", async () => {
+      const hits = await order([listed("partial", ["p1", "p2"]), listed("semantic", ["s1"])]);
+
+      expect(hits.map((hit) => hit.objectId)).toEqual(["p1", "s1", "p2"]);
+    });
   });
 });

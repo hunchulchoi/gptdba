@@ -20,6 +20,8 @@ import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../serv
 import type { AuthDeps } from "./authRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
+import { registerSemanticRoutes } from "./semanticRoutes";
+import type { SemanticService } from "../services/semanticService";
 
 export interface CollectionApiDeps {
   runner: CollectionRunner;
@@ -29,6 +31,8 @@ export interface CollectionApiDeps {
   adapters: AdapterRegistry;
   /** Metadata search (GPTWEB-9). Without it the search route is not registered. */
   search?: { service: SearchService; indexedCollectionId(connectionId: string): Promise<string | null> };
+  /** Semantic search opt-in and status (GPTWEB-18/19). Without it the semantic routes are not registered. */
+  semantic?: SemanticService;
   /** Saved diagrams (GPTWEB-10). Without it the diagram and graph routes are not registered. */
   diagrams?: DiagramRepository;
   /** Personal favorites (GPTWEB-11). Without it the overlay editing routes are not registered. */
@@ -202,7 +206,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     },
   );
 
-  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId });
+  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId, semantic: deps.semantic });
   if (search) {
     // Values are validated by the service (422 INVALID_ARGUMENT like the rest of the domain errors), not by the
     // route schema (400); the schema only fixes the shape.
@@ -215,12 +219,12 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
           querystring: {
             type: "object",
             additionalProperties: false,
-            properties: { q: { type: "string", maxLength: 2000 }, kind: { type: "string", maxLength: 2000 }, schema: { type: "string", minLength: 1, maxLength: 1024 }, limit: { type: "string", maxLength: 100 }, cursor: { type: "string", maxLength: 2000 } },
+            properties: { q: { type: "string", maxLength: 2000 }, kind: { type: "string", maxLength: 2000 }, schema: { type: "string", minLength: 1, maxLength: 1024 }, limit: { type: "string", maxLength: 100 }, cursor: { type: "string", maxLength: 2000 }, semantic: { type: "string", maxLength: 20 } },
           },
         },
       },
       async (request) => {
-        const query = request.query as { q?: string; kind?: string; schema?: string; limit?: string; cursor?: string };
+        const query = request.query as { q?: string; kind?: string; schema?: string; limit?: string; cursor?: string; semantic?: string };
         let limit: number | undefined;
         if (query.limit !== undefined) {
           limit = /^[0-9]{1,3}$/.test(query.limit) ? Number(query.limit) : Number.NaN;
@@ -234,6 +238,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
           ...(query.schema === undefined ? {} : { schema: query.schema }),
           ...(limit === undefined ? {} : { limit }),
           ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+          ...(query.semantic === undefined ? {} : { semantic: query.semantic }),
         });
       },
     );
@@ -266,6 +271,10 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       return reads.graphOfSchema(actor(request), cid(request), query.schema as string, collectionOf(request));
     },
   );
+
+  if (deps.semantic) {
+    registerSemanticRoutes(app, deps.semantic);
+  }
 
   if (deps.diagrams) {
     registerDiagramRoutes(app, auth, { diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays });

@@ -79,7 +79,7 @@ describe("visibility per role", () => {
     expect(screen.queryByRole("link", { name: "관리" })).toBeNull();
     await userEvent.click(link);
     const nav = await screen.findByRole("navigation", { name: "설정 탭" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["연결 정보", "제외 규칙", "권한"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["연결 정보", "제외 규칙", "권한", "의미 검색"]);
   });
 
   it("edit-level user only gets the exclusions tab; read-level gets 403", async () => {
@@ -91,11 +91,11 @@ describe("visibility per role", () => {
     expect((await screen.findAllByText("권한이 부족합니다")).length).toBeGreaterThan(0);
   });
 
-  it("system admin: 관리 link, all four tabs, ?tab= selects", async () => {
+  it("system admin: 관리 link, all five tabs, ?tab= selects", async () => {
     const fake = fakeFor({ level: "read", sys: true });
     renderApp(`/c/${CID}/settings?tab=danger`, fake);
     const nav = await screen.findByRole("navigation", { name: "설정 탭" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["연결 정보", "제외 규칙", "권한", "위험"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["연결 정보", "제외 규칙", "권한", "의미 검색", "위험"]);
     expect(await screen.findByRole("button", { name: "연결 보관" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "관리" }).getAttribute("href")).toBe("/admin/connections");
   });

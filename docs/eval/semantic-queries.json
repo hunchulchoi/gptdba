@@ -1,0 +1,288 @@
+{
+  "description": "Representative queries for the semantic-search evaluation (GPTWEB-19). 'expected' lists the objects a good answer contains (ids as collected: views are also 'table:'-prefixed). recall@k = share of expected objects within the top k; MRR uses the first expected object.",
+  "sources": [
+    {
+      "id": "pos_scm",
+      "adapterId": "postgres",
+      "urlEnv": "GPTDBA_TEST_POSTGRE_URL"
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "일별 매출 현황을 볼 수 있는 곳",
+      "expected": [
+        "table:v_sales_daily",
+        "table:v_overview_daily",
+        "table:sales"
+      ]
+    },
+    {
+      "id": "q02",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "할인 금액은 어디에 기록되나요",
+      "expected": [
+        "table:discounts",
+        "table:v_discounts_daily"
+      ]
+    },
+    {
+      "id": "q03",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "매장 목록",
+      "expected": [
+        "table:stores",
+        "table:v_dashboard_stores"
+      ]
+    },
+    {
+      "id": "q04",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "상품 카테고리별 집계",
+      "expected": [
+        "table:v_dashboard_categories",
+        "table:products",
+        "table:v_sales_daily"
+      ]
+    },
+    {
+      "id": "q05",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "생산 계획 대비 실제 생산량",
+      "expected": [
+        "table:production",
+        "table:v_production_daily"
+      ]
+    },
+    {
+      "id": "q06",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "폐기 사유와 폐기량",
+      "expected": [
+        "table:production",
+        "table:v_production_daily"
+      ]
+    },
+    {
+      "id": "q07",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "데이터 수집이 실패한 내역",
+      "expected": [
+        "table:ingestion_failures",
+        "table:v_ingestion_failures_open"
+      ]
+    },
+    {
+      "id": "q08",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "수집 작업 실행 이력",
+      "expected": [
+        "table:ingestion_runs",
+        "table:v_ingestion_runs_history"
+      ]
+    },
+    {
+      "id": "q09",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "수집 상태가 정상인지, 지연 시간은 얼마인지",
+      "expected": [
+        "table:v_ingestion_health",
+        "table:v_ingestion_health_snapshot"
+      ]
+    },
+    {
+      "id": "q10",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "아직 처리되지 않고 격리된 레코드",
+      "expected": [
+        "table:quarantined_records",
+        "table:v_quarantined_records_open"
+      ]
+    },
+    {
+      "id": "q11",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "외부 시스템에서 받은 원본 응답 보관",
+      "expected": [
+        "table:raw_records"
+      ]
+    },
+    {
+      "id": "q12",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "원천 시스템 건수와 DB 건수가 맞지 않는 경우",
+      "expected": [
+        "table:reconciliation_results",
+        "table:v_reconciliation_mismatches"
+      ]
+    },
+    {
+      "id": "q13",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "재처리 작업 진행 상태",
+      "expected": [
+        "table:reprocessing_jobs",
+        "table:v_reprocessing_jobs_status"
+      ]
+    },
+    {
+      "id": "q14",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "관리자 계정 승인과 차단",
+      "expected": [
+        "table:app_users"
+      ]
+    },
+    {
+      "id": "q15",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "누가 언제 어떤 작업을 했는지 감사 기록",
+      "expected": [
+        "table:audit_logs"
+      ]
+    },
+    {
+      "id": "q16",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "동기화가 마지막으로 성공한 시각",
+      "expected": [
+        "table:sync_checkpoints"
+      ]
+    },
+    {
+      "id": "q17",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "결제 수단별 매출",
+      "expected": [
+        "table:v_sales_daily",
+        "table:sales"
+      ]
+    },
+    {
+      "id": "q18",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "순매출과 총매출, 거래 건수",
+      "expected": [
+        "table:v_overview_daily",
+        "table:v_sales_daily"
+      ]
+    },
+    {
+      "id": "q19",
+      "source": "pos_scm",
+      "kind": "business",
+      "text": "DB 마이그레이션 적용 이력",
+      "expected": [
+        "table:schema_migrations"
+      ]
+    },
+    {
+      "id": "q20",
+      "source": "pos_scm",
+      "kind": "identifier",
+      "text": "sales",
+      "expected": [
+        "table:sales"
+      ]
+    },
+    {
+      "id": "q21",
+      "source": "pos_scm",
+      "kind": "identifier",
+      "text": "source_record_id",
+      "expected": [
+        "table:sales",
+        "table:discounts",
+        "table:production",
+        "table:raw_records",
+        "table:quarantined_records"
+      ]
+    },
+    {
+      "id": "q22",
+      "source": "pos_scm",
+      "kind": "identifier",
+      "text": "v_ingestion_health",
+      "expected": [
+        "table:v_ingestion_health"
+      ]
+    },
+    {
+      "id": "q23",
+      "source": "pos_scm",
+      "kind": "identifier",
+      "text": "payload_hash",
+      "expected": [
+        "table:raw_records"
+      ]
+    },
+    {
+      "id": "q24",
+      "source": "pos_scm",
+      "kind": "identifier",
+      "text": "waste_reason",
+      "expected": [
+        "table:production",
+        "table:v_production_daily"
+      ]
+    },
+    {
+      "id": "q25",
+      "source": "pos_scm",
+      "kind": "abbreviation",
+      "text": "recon 불일치",
+      "expected": [
+        "table:reconciliation_results",
+        "table:v_reconciliation_mismatches"
+      ]
+    },
+    {
+      "id": "q26",
+      "source": "pos_scm",
+      "kind": "abbreviation",
+      "text": "ingest 헬스",
+      "expected": [
+        "table:v_ingestion_health",
+        "table:v_ingestion_health_snapshot"
+      ]
+    },
+    {
+      "id": "q27",
+      "source": "pos_scm",
+      "kind": "abbreviation",
+      "text": "reproc 잡",
+      "expected": [
+        "table:reprocessing_jobs",
+        "table:v_reprocessing_jobs_status"
+      ]
+    },
+    {
+      "id": "q28",
+      "source": "pos_scm",
+      "kind": "abbreviation",
+      "text": "tz 매장",
+      "expected": [
+        "table:stores"
+      ]
+    }
+  ]
+}

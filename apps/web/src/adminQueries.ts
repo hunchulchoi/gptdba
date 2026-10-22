@@ -25,3 +25,17 @@ export function useUserSearch(q: string, limit: number, enabled = true) {
   const { api } = useEnv();
   return useQuery({ queryKey: ["users", q, limit], queryFn: () => api.users({ q: q || undefined, limit }), enabled, staleTime: 0 });
 }
+
+/** Semantic-search status; polls while documents are still waiting for their vectors. */
+export function useSemanticStatus(cid: string) {
+  const { api, pollIntervalMs } = useEnv();
+  return useQuery({
+    queryKey: ["conn", cid, "semantic"],
+    queryFn: () => api.semantic(cid),
+    staleTime: 0,
+    refetchInterval: (query: { state: { data?: { enabled: boolean; counts: { pending: number } } } }) => {
+      const d = query.state.data;
+      return d !== undefined && d.enabled && d.counts.pending > 0 ? pollIntervalMs : false;
+    },
+  });
+}

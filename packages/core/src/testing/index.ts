@@ -12,3 +12,6 @@ export * from "./contracts/accessControlContract";
 export * from "./inMemoryCollectionJobStore";
 export * from "./contracts/collectionJobStoreContract";
 export * from "./inMemoryFavoriteRepository";
+export * from "./fakeEmbeddingProvider";
+export * from "./inMemoryVectorSearchBackend";
+export * from "./contracts/vectorSearchBackendContract";

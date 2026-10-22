@@ -1,4 +1,4 @@
-import type { ConnectionInput, ConnectionPatch } from "../domain/connection";
+import type { ConnectionInput, ConnectionPatch, SemanticSearchSettings } from "../domain/connection";
 
 export type { ConnectionInput, ConnectionPatch };
 
@@ -168,6 +168,11 @@ export interface ConnectionRepository {
   archive(id: string): Promise<ConnectionRecord>;
   /** Permanent. Callers must be system admins. Cascades to secret, grants, collections, overlays. */
   hardDelete(id: string): Promise<void>;
+  /**
+   * Stores the semantic-search opt-in (`options.semanticSearch`, GPTWEB-18) without touching the other options. This is
+   * the ONLY way to change it: `create`/`update` drop the key from the options they are given and keep the stored value.
+   */
+  setSemanticSearch(id: string, settings: SemanticSearchSettings): Promise<ConnectionRecord>;
   /** SERVER-INTERNAL: decrypts the stored password for the DatabaseAdapter. Must never be returned by an API. */
   openPassword(id: string): Promise<string | null>;
 }

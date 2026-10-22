@@ -18,7 +18,8 @@
     "user:create": "node --env-file-if-exists=../../.env dist/cli/userCreateCli.js",
     "preuser:create": "npm run build --silent",
     "secrets:rewrap": "node --env-file-if-exists=../../.env dist/cli/secretsRewrapCli.js",
-    "presecrets:rewrap": "npm run build --silent"
+    "presecrets:rewrap": "npm run build --silent",
+    "eval:semantic": "tsx --env-file-if-exists=../../.env scripts/semanticEval.ts"
   },
   "dependencies": {
     "@gptdba/adapters": "0.0.1",

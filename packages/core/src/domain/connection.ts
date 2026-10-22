@@ -18,6 +18,32 @@ export interface ConnectionInput {
 
 export type ConnectionPatch = Partial<ConnectionInput>;
 
+/**
+ * Semantic-search opt-in of a connection (GPTWEB-18 §1), stored in `options.semanticSearch`. Owned by
+ * `ConnectionRepository.setSemanticSearch`: create/update ignore any value in `options`, so an options patch can
+ * neither switch the feature on (nothing is sent to the embedding provider before an admin approved it) nor drop it.
+ */
+export interface SemanticSearchSettings {
+  enabled: boolean;
+  approvedBy: string | null;
+  approvedAt: string | null;
+}
+
+export const SEMANTIC_OFF: SemanticSearchSettings = { enabled: false, approvedBy: null, approvedAt: null };
+
+/** Settings stored in a connection's options; anything missing or malformed reads as "off". */
+export function readSemanticSettings(options: Record<string, unknown> | undefined): SemanticSearchSettings {
+  const stored = options?.semanticSearch as Partial<SemanticSearchSettings> | undefined;
+  if (typeof stored !== "object" || stored === null || stored.enabled !== true) {
+    return { ...SEMANTIC_OFF };
+  }
+  return {
+    enabled: true,
+    approvedBy: typeof stored.approvedBy === "string" ? stored.approvedBy : null,
+    approvedAt: typeof stored.approvedAt === "string" ? stored.approvedAt : null,
+  };
+}
+
 function requireText(value: unknown, field: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new InvalidArgumentError(`${field} must be a non-empty string`);
@@ -44,6 +70,10 @@ export function normalizeConnectionFields<T extends ConnectionPatch>(patch: T): 
   }
   if (result.options && "indexExclusions" in result.options) {
     result.options = { ...result.options, indexExclusions: normalizeExclusionRules(result.options.indexExclusions) };
+  }
+  if (result.options && "semanticSearch" in result.options) {
+    const { semanticSearch: _owned, ...rest } = result.options;
+    result.options = rest;
   }
   return result as T;
 }
