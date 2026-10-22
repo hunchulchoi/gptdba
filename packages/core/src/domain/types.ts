@@ -68,6 +68,12 @@ export interface RelationalSchemaObjectMetadata extends BaseSchemaObjectMetadata
 
 export interface RoutineSchemaObjectMetadata extends BaseSchemaObjectMetadata {
   kind: "procedure" | "function" | "package";
+  /**
+   * Overload discriminator: canonical identity argument types, one element per IN/INOUT/VARIADIC argument
+   * (PostgreSQL, e.g. `["integer", "public.mytype[]"]`; empty array = no arguments). Pass it back as
+   * `DbObjectSourceRequest.signature` to read the source of this specific overload.
+   */
+  signature?: string[];
 }
 
 export interface SequenceSchemaObjectMetadata extends BaseSchemaObjectMetadata {
@@ -76,6 +82,8 @@ export interface SequenceSchemaObjectMetadata extends BaseSchemaObjectMetadata {
 
 export interface TriggerSchemaObjectMetadata extends BaseSchemaObjectMetadata {
   kind: "trigger";
+  /** Table the trigger fires on, when the database scopes trigger names per table (PostgreSQL). */
+  tableId?: string;
 }
 
 export type SchemaObjectMetadata =

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { POSTGRES_METADATA_SQL, POSTGRES_OBJECT_SOURCE_SQL, normalizePostgresMetadataRows } from "../src/postgresAdapter";
+import { POSTGRES_METADATA_SQL, POSTGRES_ROUTINE_SQL, POSTGRES_OBJECT_SOURCE_SQL, PostgresAdapter, normalizePostgresMetadataRows } from "../src/postgresAdapter";
+import { migrateLegacyPostgresObjectKey } from "../src/postgresObjectKeyMigration";
 
 describe("normalizePostgresMetadataRows", () => {
   it("loads PostgreSQL object DDL through pg_get object definition functions", () => {
@@ -124,9 +125,9 @@ describe("normalizePostgresMetadataRows", () => {
       [],
       [],
       [
-        { schema_name: "public", object_name: "refresh_orders", object_type: "PROCEDURE" },
-        { schema_name: "public", object_name: "order_total", object_type: "FUNCTION" },
-        { schema_name: "public", object_name: "orders_audit_trg", object_type: "TRIGGER" },
+        { schema_name: "public", object_name: "refresh_orders", object_type: "PROCEDURE", signature_types: [] },
+        { schema_name: "public", object_name: "order_total", object_type: "FUNCTION", signature_types: ["integer"] },
+        { schema_name: "public", object_name: "orders_audit_trg", object_type: "TRIGGER", table_name: "orders" },
         { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
       ],
     );
@@ -134,23 +135,26 @@ describe("normalizePostgresMetadataRows", () => {
     expect(metadataWithObjects.objects).toEqual([
       ...metadata.objects,
       {
-        id: "procedure:public.refresh_orders",
+        id: "procedure:public.refresh_orders()",
         schemaId: "schema:public",
         name: "refresh_orders",
+        signature: [],
         kind: "procedure",
         searchText: "public refresh_orders",
       },
       {
-        id: "function:public.order_total",
+        id: "function:public.order_total(integer)",
         schemaId: "schema:public",
         name: "order_total",
+        signature: ["integer"],
         kind: "function",
         searchText: "public order_total",
       },
       {
-        id: "trigger:public.orders_audit_trg",
+        id: "trigger:public.orders.orders_audit_trg",
         schemaId: "schema:public",
         name: "orders_audit_trg",
+        tableId: "table:orders",
         kind: "trigger",
         searchText: "public orders_audit_trg",
       },
@@ -272,7 +276,7 @@ describe("normalizePostgresMetadataRows", () => {
     ]);
     expect(metadata.foreignKeys).toEqual([
       {
-        id: "fk:public.Account_userId_fkey",
+        id: "fk:public.Account.Account_userId_fkey",
         name: "Account_userId_fkey",
         sourceTableId: "table:Account",
         sourceColumnIds: ["column:Account.userId"],
@@ -357,34 +361,159 @@ describe("normalizePostgresMetadataRows", () => {
   });
 });
 
-describe("PostgreSQL id uniqueness (GPTWEB-17 section 7) - known gaps, ids intentionally unchanged", () => {
-  const fkRow = (table: string) => ({
+describe("PostgreSQL id uniqueness (GPTWEB-35)", () => {
+  const fkRow = (table: string, column = "parent_id") => ({
     constraint_schema: "public",
     constraint_name: "fk_parent", // constraint names are only unique per table in PostgreSQL
     source_table_schema: "public",
     source_table_name: table,
-    source_column_name: "parent_id",
+    source_column_name: column,
     target_table_schema: "public",
     target_table_name: "parent",
     target_column_name: "id",
     ordinal_position: 1,
   });
 
-  it("never emits duplicate ids for overloaded functions (the repeat collapses into one object)", () => {
+  it("keeps overloaded functions apart by identity argument types", () => {
     const metadata = normalizePostgresMetadataRows("shop", [], undefined, [], [], [], [
-      { schema_name: "public", object_name: "f", object_type: "FUNCTION" },
-      { schema_name: "public", object_name: "f", object_type: "FUNCTION" },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ["integer"] },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ["integer", "character varying"] },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: [] },
+      { schema_name: "public", object_name: "p", object_type: "PROCEDURE", signature_types: ["text"] },
     ]);
 
-    expect(metadata.objects.map((object) => object.id)).toEqual(["function:public.f"]);
+    expect(metadata.objects.map((object) => object.id)).toEqual([
+      "function:public.f(integer)",
+      "function:public.f(integer,~character~20varying)",
+      "function:public.f()",
+      "procedure:public.p(text)",
+    ]);
+    expect(metadata.objects[1]).toMatchObject({ name: "f", kind: "function", signature: ["integer", "character varying"] });
   });
 
-  // TODO(GPTWEB-17 section 7): `fk:schema.constraint` is not unique across tables, so two tables sharing a constraint name
-  // are merged into ONE foreign key with mixed columns. Fix needs table in the id (+ overlay key migration); it.fails keeps
-  // this visible and flips to red when fixed.
-  it.fails("keeps same-named foreign keys of different tables apart", () => {
-    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [fkRow("a"), fkRow("b")]);
+  it("keeps same-named triggers on different tables apart", () => {
+    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [], [], [], [
+      { schema_name: "public", object_name: "audit", object_type: "TRIGGER", table_name: "a" },
+      { schema_name: "public", object_name: "audit", object_type: "TRIGGER", table_name: "b" },
+      { schema_name: "public", object_name: "audit", object_type: "TRIGGER", table_name: "b" },
+    ]);
 
-    expect(metadata.foreignKeys).toHaveLength(2);
+    expect(metadata.objects.map((object) => object.id)).toEqual(["trigger:public.a.audit", "trigger:public.b.audit"]);
+    expect(metadata.objects[0]).toMatchObject({ tableId: "table:a" });
+  });
+
+  it("keeps same-named foreign keys of different tables apart", () => {
+    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [fkRow("a", "pa"), fkRow("b", "pb")]);
+
+    expect(metadata.foreignKeys.map((fk) => [fk.id, fk.sourceColumnIds])).toEqual([
+      ["fk:public.a.fk_parent", ["column:a.pa"]],
+      ["fk:public.b.fk_parent", ["column:b.pb"]],
+    ]);
+  });
+
+  it("keeps distinct quoted type names apart even when they differ only by a comma and space", () => {
+    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [], [], [], [
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ['public."a, b"'] },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ['public."a,b"'] },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ["public.mytype[]", "integer"] },
+    ]);
+
+    expect(new Set(metadata.objects.map((object) => object.id)).size).toBe(3);
+    expect(metadata.objects[2]?.id).toBe("function:public.f(~public~2Emytype~5B~5D,integer)");
+  });
+
+  it("derives identity arguments from IN/INOUT/VARIADIC modes so PG13 and PG14 catalogs agree", () => {
+    const sql = POSTGRES_ROUTINE_SQL + POSTGRES_OBJECT_SOURCE_SQL;
+    for (const needle of ["proallargtypes", "proargmodes", "format_type", "pg_has_role", "has_function_privilege"]) {
+      expect(sql, needle).toContain(needle);
+    }
+    expect(sql).not.toContain("oidvectortypes");
+    expect(sql).not.toContain("replace(");
+  });
+
+  it("leaves primary key and index ids schema-scoped (names are unique per schema in PostgreSQL)", () => {
+    const metadata = normalizePostgresMetadataRows(
+      "shop", [], undefined, [],
+      [{ constraint_schema: "public", constraint_name: "a_pkey", table_schema: "public", table_name: "a", column_name: "id", ordinal_position: 1 }],
+      [{ index_schema: "public", index_name: "a_idx", table_schema: "public", table_name: "a", column_name: "id", unique: false, ordinal_position: 1 }],
+    );
+
+    expect(metadata.primaryKeys[0]?.id).toBe("pk:public.a_pkey");
+    expect(metadata.indexes[0]?.id).toBe("idx:public.a_idx");
+  });
+
+  it("reads routine source by name + identity signature with bound parameters", async () => {
+    const calls: { sql: string; params?: unknown[] }[] = [];
+    const adapter = new PostgresAdapter({
+      createClient: () => ({
+        connect: async () => undefined,
+        end: async () => undefined,
+        query: (async (sql: string, params?: unknown[]) => {
+          calls.push({ sql, params });
+          return { rows: [{ source: "CREATE FUNCTION ...", candidate_count: 2 }] };
+        }) as never,
+      }),
+    });
+    const spec = { host: "h", port: 1, database: "d" };
+    const credentials = { username: "u", password: "p" };
+
+    await adapter.getObjectSource(spec, credentials, { schemaName: "s", objectName: "f", objectKind: "function", signature: ["integer"] });
+    expect(calls[2]?.params).toEqual(["s", "f", "function", ["integer"]]);
+    expect(calls[2]?.sql).not.toContain("integer");
+    expect(calls.map((call) => call.sql.trim().split(/\s+/).slice(0, 2).join(" "))).toEqual(["begin read", "set local", "with relation_object", "commit"]);
+
+    await expect(
+      adapter.getObjectSource(spec, credentials, { schemaName: "s", objectName: "f", objectKind: "function" }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+});
+
+describe("migrateLegacyPostgresObjectKey", () => {
+  const metadata = normalizePostgresMetadataRows(
+    "shop",
+    [],
+    undefined,
+    [
+      { constraint_schema: "public", constraint_name: "fk_parent", source_table_schema: "public", source_table_name: "a", source_column_name: "x", target_table_schema: "public", target_table_name: "p", target_column_name: "id", ordinal_position: 1 },
+      { constraint_schema: "public", constraint_name: "fk_parent", source_table_schema: "public", source_table_name: "b", source_column_name: "x", target_table_schema: "public", target_table_name: "p", target_column_name: "id", ordinal_position: 1 },
+      { constraint_schema: "public", constraint_name: "fk_only", source_table_schema: "public", source_table_name: "a", source_column_name: "y", target_table_schema: "public", target_table_name: "p", target_column_name: "id", ordinal_position: 1 },
+    ],
+    [],
+    [],
+    [
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ["integer"] },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION", signature_types: ["text"] },
+      { schema_name: "public", object_name: "g", object_type: "FUNCTION", signature_types: [] },
+      { schema_name: "public", object_name: "pr", object_type: "PROCEDURE", signature_types: ["integer"] },
+      { schema_name: "public", object_name: "trg", object_type: "TRIGGER", table_name: "a" },
+      { schema_name: "public", object_name: "trg", object_type: "TRIGGER", table_name: "b" },
+      { schema_name: "public", object_name: "solo", object_type: "TRIGGER", table_name: "a" },
+    ],
+  );
+
+  it("maps a unique legacy key to its new id", () => {
+    expect(migrateLegacyPostgresObjectKey("fk:public.fk_only", metadata)).toEqual({ status: "migrated", key: "fk:public.a.fk_only" });
+    expect(migrateLegacyPostgresObjectKey("function:public.g", metadata)).toEqual({ status: "migrated", key: "function:public.g()" });
+    expect(migrateLegacyPostgresObjectKey("procedure:public.pr", metadata)).toEqual({ status: "migrated", key: "procedure:public.pr(integer)" });
+    expect(migrateLegacyPostgresObjectKey("trigger:public.solo", metadata)).toEqual({ status: "migrated", key: "trigger:public.a.solo" });
+  });
+
+  it("reports ambiguous legacy keys with all candidates", () => {
+    expect(migrateLegacyPostgresObjectKey("fk:public.fk_parent", metadata)).toEqual({
+      status: "ambiguous",
+      candidates: ["fk:public.a.fk_parent", "fk:public.b.fk_parent"],
+    });
+    expect(migrateLegacyPostgresObjectKey("function:public.f", metadata)).toEqual({
+      status: "ambiguous",
+      candidates: ["function:public.f(integer)", "function:public.f(text)"],
+    });
+    expect(migrateLegacyPostgresObjectKey("trigger:public.trg", metadata)).toMatchObject({ status: "ambiguous" });
+  });
+
+  it("keeps keys that already exist and flags the rest as missing", () => {
+    expect(migrateLegacyPostgresObjectKey("fk:public.a.fk_parent", metadata)).toEqual({ status: "unchanged", key: "fk:public.a.fk_parent" });
+    expect(migrateLegacyPostgresObjectKey("fk:public.gone", metadata)).toEqual({ status: "missing" });
+    expect(migrateLegacyPostgresObjectKey("function:public.nope", metadata)).toEqual({ status: "missing" });
+    expect(migrateLegacyPostgresObjectKey("table:public.nope", metadata)).toEqual({ status: "missing" });
   });
 });

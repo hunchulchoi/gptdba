@@ -52,13 +52,17 @@ const ROWS_BY_QUERY: [(sql: string) => boolean, unknown[]][] = [
     [{ index_schema: "public", index_name: "orders_customer_idx", table_schema: "public", table_name: "orders", column_name: "customer_id", unique: false, ordinal_position: 1 }],
   ],
   [
-    (sql) => sql.includes("information_schema.routines"),
+    (sql) => sql.includes("from pg_proc") && sql !== POSTGRES_OBJECT_SOURCE_SQL,
     [
-      { schema_name: "public", object_name: "refresh_orders", object_type: "FUNCTION" },
-      { schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" },
+      { schema_name: "public", object_name: "refresh_orders", object_type: "FUNCTION", signature_types: [] },
     ],
   ],
+  [
+    (sql) => sql.includes("information_schema.sequences"),
+    [{ schema_name: "public", object_name: "order_seq", object_type: "SEQUENCE" }],
+  ],
   [(sql) => sql === POSTGRES_OBJECT_SOURCE_SQL, [{ source: "CREATE TABLE public.orders (\n  id integer NOT NULL\n);" }]],
+  [(sql) => /^(begin|set local|commit|rollback)/.test(sql), []],
   [(sql) => sql.startsWith("select 1"), [{ "?column?": 1 }]],
 ];
 

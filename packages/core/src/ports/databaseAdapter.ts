@@ -38,6 +38,8 @@ export interface DbObjectSourceRequest {
   schemaName: string;
   objectName: string;
   objectKind: SchemaObjectKind;
+  /** Selects one overload of a routine (`RoutineSchemaObjectMetadata.signature`). Required when a name is overloaded. */
+  signature?: string[];
 }
 
 /** What a database adapter can collect and do; DB differences live here, not in ad-hoc checks. */
