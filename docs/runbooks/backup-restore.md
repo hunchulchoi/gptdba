@@ -103,3 +103,17 @@ PG_BIN=/opt/homebrew/opt/libpq/bin npx tsx --env-file=../../.env scripts/rehears
 - 4.1(새 DB 복원)은 **실행하지 못했다**: 앱 role에 `CREATEDB`가 없다. 같은 DB 안에서 스키마를 rename하는 4.2로 대체했다. 확장(`vector`) 의존 컬럼(`embeddings.embedding`)은 빈 테이블이라 값 복원은 검증하지 못했다.
 - 시크릿 행(`connection_secrets`)은 비어 있었다. 복구 후 KEK로 복호화되는지는 SecretVault 구현(GPTWEB-6) 때 같은 절차에 추가한다.
 - 대용량(수십만 컬럼) 덤프/복원 시간은 측정하지 않았다. 소규모에서 복원이 덤프보다 2배 이상 걸렸다(원격 DB 왕복·인덱스 재생성).
+
+## 8. 새 환경 복구 재현 (2026-10-22, GPTWEB-13 완료 조건)
+
+| 단계 | 결과 |
+|---|---|
+| 백업 | 운영 `gptdba` 스키마(stage PostgreSQL 18.6)를 `pg_dump -Fc -n gptdba --no-owner --no-privileges`(18.6)로 덤프, 65KB |
+| 새 클러스터 | 로컬 Docker `pgvector/pgvector:0.8.7-pg18-trixie`, 빈 DB `gptdba`에 `vector`·`pg_trgm` 확장 생성 |
+| 복구 | `pg_restore --exit-on-error --no-owner --no-privileges` 성공. 마이그레이션 버전 2, 사용자 1 |
+| 앱 기동 | 운영 이미지(`deploy/Dockerfile`, main)를 `NODE_ENV=production`·같은 MASTER KEY로 실행 → `/api/v1/health` ok(schema 2/2, collector active), `GPTDBA_MIGRATE_ON_START=true`는 "already at 2"로 통과 |
+| 로그인 | 백업 당시 관리자 계정으로 로그인 성공(`/auth/me` system admin), 웹 `/` 200 |
+| 정리 | 로컬 컨테이너·이미지·덤프 파일 삭제(덤프에는 비밀번호 해시와 암호화된 원본 DB 비밀번호가 들어 있음) |
+
+- 운영 안전장치 확인: `NODE_ENV=production`에서 `GPTDBA_COOKIE_SECURE=false`는 시작을 거부한다(정상).
+- 이 재현은 연결·overlay 데이터가 없는 시점이라 원본 DB 비밀번호 복호화(MASTER KEY 필요)는 §6 리허설(스키마 내 복구)에서 검증한 결과에 기댄다.
