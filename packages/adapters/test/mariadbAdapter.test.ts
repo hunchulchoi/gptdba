@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getDiagnostic } from "@gptdba/core";
 import { MARIADB_SQL, MariadbAdapter, quoteMariadbIdentifier } from "../src/mariadbAdapter";
 import { buildMariadbSeedStatements } from "./support/mariadbSeed";
 import { FakeMariadbConnection, MARIADB_PASSWORD, fakeMariadbFactory } from "./support/fakeMariadb";
@@ -9,6 +10,29 @@ const adapter = (scenario: Parameters<typeof fakeMariadbFactory>[0] = "ok") => n
 const last = () => FakeMariadbConnection.instances[FakeMariadbConnection.instances.length - 1];
 
 describe("MariadbAdapter connection", () => {
+  it("keeps a synchronously throwing driver inside the classified connect phase", async () => {
+    const broken = new MariadbAdapter({
+      createConnection: (() => {
+        throw Object.assign(new Error("bad config for user app at 10.1.2.3"), { code: "ERR_INVALID_ARG_TYPE" });
+      }) as never,
+    });
+
+    const error = await broken.getServerInfo(spec, credentials).catch((caught: unknown) => caught as Error);
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED" });
+    expect(error.message).not.toMatch(/10\.1\.2\.3|bad config/);
+  });
+
+  it("answers wrong credentials (1045) with the public message and no account or IP, also from testConnection", async () => {
+    const wrong = adapter("unreachable");
+
+    const error = await wrong.collect(spec, credentials).catch((caught: unknown) => caught as Error);
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED", causeCode: "ER_ACCESS_DENIED_ERROR", messageKey: "errors.authenticationFailed" });
+    const probe = await wrong.testConnection(spec, credentials);
+    for (const text of [error.message, probe.message, JSON.stringify(probe)]) {
+      expect(text).not.toMatch(/app|10\.0\.0\.1|Access denied/);
+    }
+  });
+
   it("maps spec and credentials onto the driver config and closes the connection", async () => {
     FakeMariadbConnection.instances = [];
     await adapter().getServerInfo({ ...spec, options: { ssl: true } }, credentials);
@@ -76,7 +100,10 @@ describe("MariadbAdapter connection", () => {
     const error = await adapter("unreachable").collect(spec, credentials).catch((caught: unknown) => caught as Error & { causeCode?: string; code?: string });
 
     expect(error).toMatchObject({ code: "CONNECTION_FAILED", causeCode: "ER_ACCESS_DENIED_ERROR" });
-    expect(error.message).toContain("Access denied for user 'app'");
+    expect(error.message).not.toContain("Access denied");
+    const diagnostic = getDiagnostic(error) ?? "";
+    expect(diagnostic).toContain("Access denied");
+    expect(diagnostic).not.toMatch(/app|10\.0\.0\.1|maria-s3cr3t/);
     expect(error.message).not.toContain(MARIADB_PASSWORD);
     expect(JSON.stringify(error)).not.toContain(MARIADB_PASSWORD);
   });
@@ -320,7 +347,7 @@ describe("MariadbAdapter.getObjectSource", () => {
     await expect(source("package")).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
   });
 
-  it("fails with QUERY_FAILED when the server hides a routine body (no privilege returns NULL)", async () => {
+  it("fails with PERMISSION_DENIED when the server hides a routine body (no privilege returns NULL)", async () => {
     FakeMariadbConnection.instances = [];
     const hidden = new MariadbAdapter({
       createConnection: async (config) => {
@@ -331,7 +358,9 @@ describe("MariadbAdapter.getObjectSource", () => {
     });
 
     await expect(hidden.getObjectSource(spec, credentials, { schemaName: "shop", objectName: "p", objectKind: "procedure" })).rejects.toMatchObject({
-      code: "QUERY_FAILED",
+      code: "PERMISSION_DENIED",
+      operation: "source",
+      objectRef: { schemaName: "shop", objectName: "p", objectKind: "procedure" },
     });
   });
 });
@@ -400,7 +429,7 @@ describe("MariadbAdapter.previewData", () => {
           const sql = typeof query === "string" ? query : query.sql;
           if (sql.startsWith("SELECT * FROM")) {
             fake.statements.push(sql);
-            throw Object.assign(new Error("denied"), { code: "ER_TABLEACCESS_DENIED_ERROR" });
+            throw Object.assign(new Error("no table"), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
           }
           return original(query);
         };
@@ -410,7 +439,7 @@ describe("MariadbAdapter.previewData", () => {
 
     await expect(failing.previewData(spec, credentials, { schemaName: "shop", tableName: "t", limit: 5 })).rejects.toMatchObject({
       code: "QUERY_FAILED",
-      causeCode: "ER_TABLEACCESS_DENIED_ERROR",
+      causeCode: "ER_NO_SUCH_TABLE",
     });
     expect(last().statements.at(-1)).toBe("ROLLBACK");
   });

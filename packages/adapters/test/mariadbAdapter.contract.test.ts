@@ -8,7 +8,7 @@ describeDatabaseAdapterContract(
   {
     spec: { host: "db.local", port: 3306, database: "shop" },
     credentials: { username: "app", password: MARIADB_PASSWORD },
-    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true },
+    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true, permissionDenied: true },
     probe: mariadbProbe,
     expectedObjectIds: [
       "table:shop.orders",

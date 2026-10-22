@@ -1,5 +1,10 @@
 import {
-  ConnectionFailedError,
+  DriverErrorRules,
+  ObjectRef,
+  redactionFor,
+  previewObjectRef,
+  classifyDriverError,
+  permissionOperationFor,
   ConnectionSpec,
   ConnectionTestResult,
   Credentials,
@@ -10,13 +15,11 @@ import {
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
-  QueryFailedError,
   ServerInfo,
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
   isGptdbaError,
-  sanitizeErrorMessage,
   withOperationContext,
 } from "@gptdba/core";
 import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
@@ -190,6 +193,30 @@ export interface OracleAdapterOptions {
   loadDriver?: () => OracleDriver;
 }
 
+/**
+ * Oracle error numbers (GPTWEB-36). ORA-31603 (DBMS_METADATA) cannot tell "no privilege" from "does not exist", so it is
+ * PERMISSION_DENIED with `mayBeMissing`. ORA-00942 is deliberately unclassified: Oracle hides objects without privileges
+ * but also reports dropped or misspelled ones with it.
+ */
+export const ORACLE_ERROR_RULES: DriverErrorRules = {
+  permission: ["ORA-01031", "ORA-01039", "ORA-31603"],
+  ambiguous: ["ORA-31603"],
+  auth: ["ORA-01017"],
+  extract(error) {
+    const { code, errorNum, message } = (error ?? {}) as { code?: unknown; errorNum?: unknown; message?: unknown };
+    const keys: string[] = [];
+    let display = typeof code === "string" && code.startsWith("ORA-") ? code : undefined;
+    if (typeof code === "string") keys.push(code);
+    const num = typeof errorNum === "number" ? errorNum : /ORA-(\d{5})/.exec(typeof message === "string" ? message : "")?.[1];
+    if (num !== undefined) {
+      const ora = `ORA-${String(num).padStart(5, "0")}`;
+      keys.push(ora);
+      display ??= ora;
+    }
+    return { keys, display: display ?? (typeof code === "string" ? code : undefined) };
+  },
+};
+
 export class OracleAdapter implements DatabaseAdapter {
   readonly id = "oracle";
   readonly displayName = "Oracle";
@@ -212,7 +239,7 @@ export class OracleAdapter implements DatabaseAdapter {
 
   async testConnection(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ConnectionTestResult> {
     try {
-      await this.withConnection(spec, credentials, ctx, "testConnection", (connection) =>
+      await this.withConnection(spec, credentials, ctx, "testConnection", undefined, (connection) =>
         connection.execute("select 1 from dual"),
       );
       return { ok: true, message: "Connection successful" };
@@ -220,13 +247,13 @@ export class OracleAdapter implements DatabaseAdapter {
       if (error instanceof OperationTimeoutError || error instanceof OperationCancelledError) {
         throw error;
       }
-      const message = error instanceof Error ? error.message : "Connection failed";
-      return { ok: false, message: sanitizeErrorMessage(message, [credentials.password]) };
+      // Typed errors carry fixed public text; anything else is reported generically (never the raw driver message).
+      return { ok: false, message: isGptdbaError(error) ? error.message : "Connection failed" };
     }
   }
 
   async getServerInfo(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ServerInfo> {
-    return this.withConnection(spec, credentials, ctx, "getServerInfo", async (connection, driver) => {
+    return this.withConnection(spec, credentials, ctx, "getServerInfo", undefined, async (connection, driver) => {
       const result = await connection.execute<OracleVersionRow>(
         "select banner_full, banner from v$version where rownum = 1",
         {},
@@ -238,7 +265,7 @@ export class OracleAdapter implements DatabaseAdapter {
   }
 
   async collect(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<DatabaseMetadata> {
-    return this.withConnection(spec, credentials, ctx, "collect", async (connection, driver) => {
+    return this.withConnection(spec, credentials, ctx, "collect", undefined, async (connection, driver) => {
       const options = { outFormat: driver.OUT_FORMAT_OBJECT };
       const result = await connection.execute<OracleMetadataRow>(
         ORACLE_METADATA_SQL,
@@ -345,7 +372,7 @@ export class OracleAdapter implements DatabaseAdapter {
     ctx?: OperationContext,
   ): Promise<TableDataPreview> {
     const limit = normalizePreviewLimit(request.limit);
-    return this.withConnection(spec, credentials, ctx, "previewData", async (connection, driver) => {
+    return this.withConnection(spec, credentials, ctx, "previewData", previewObjectRef(request), async (connection, driver) => {
       const result = await connection.execute<Record<string, unknown>>(
         `select * from ${quoteOracleIdentifier(request.schemaName)}.${quoteOracleIdentifier(request.tableName)} fetch first ${limit + 1} rows only`,
         {},
@@ -369,7 +396,7 @@ export class OracleAdapter implements DatabaseAdapter {
     ctx?: OperationContext,
   ): Promise<string> {
     assertSourceSupported(this, request.objectKind);
-    return this.withConnection(spec, credentials, ctx, "getObjectSource", async (connection, driver) => {
+    return this.withConnection(spec, credentials, ctx, "getObjectSource", request, async (connection, driver) => {
       const result = await connection.execute<Record<string, unknown>>(
         ORACLE_OBJECT_SOURCE_SQL,
         {
@@ -397,6 +424,7 @@ export class OracleAdapter implements DatabaseAdapter {
     credentials: Credentials,
     ctx: OperationContext | undefined,
     operation: string,
+    objectRef: ObjectRef | undefined,
     fn: (connection: OracleConnection, driver: OracleDriver) => Promise<T>,
   ): Promise<T> {
     return withOperationContext(
@@ -414,7 +442,7 @@ export class OracleAdapter implements DatabaseAdapter {
             driver = this.loadDriver();
             connection = await driver.getConnection(toConnectionConfig(spec, credentials, ctx));
           } catch (error) {
-            throw new ConnectionFailedError(this.id, error, [credentials.password]);
+            throw classifyDriverError(error, { adapterId: this.id, operation: "connect", phase: "connect", redaction: redactionFor(spec, credentials), rules: ORACLE_ERROR_RULES });
           }
           if (signal.aborted) {
             // The connection arrived after cancellation/timeout: close it (finally) and run nothing on it.
@@ -423,7 +451,9 @@ export class OracleAdapter implements DatabaseAdapter {
           try {
             return await fn(connection, driver);
           } catch (error) {
-            throw isGptdbaError(error) ? error : new QueryFailedError(this.id, error, [credentials.password]);
+            throw isGptdbaError(error)
+              ? error
+              : classifyDriverError(error, { adapterId: this.id, operation: permissionOperationFor(operation), objectRef, redaction: redactionFor(spec, credentials), rules: ORACLE_ERROR_RULES });
           }
         } finally {
           signal.removeEventListener("abort", interrupt);

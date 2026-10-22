@@ -12,7 +12,7 @@ describeDatabaseAdapterContract(
   {
     spec,
     credentials,
-    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true },
+    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true, permissionDenied: true },
     probe: postgresProbe,
     expectedObjectIds: ["table:orders", "table:customers", "table:order_summary", "function:public.refresh_orders()", "sequence:public.order_seq"],
     sourceRequest: { schemaName: "public", objectName: "orders", objectKind: "table" },
@@ -109,8 +109,23 @@ describe("PostgresAdapter specifics", () => {
     const failing = new PostgresAdapter({ createClient: fakePostgresFactory("unreachable") });
 
     const error = await failing.collect(spec, credentials).catch((caught: unknown) => caught as Error & { causeCode?: string });
-    expect(error.message).toContain('user "app"');
+    expect(error.message).not.toContain('"app"');
     expect(error.message).not.toContain(PG_PASSWORD);
-    expect(error.causeCode).toBe("28P01");
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED", causeCode: "28P01", messageKey: "errors.authenticationFailed" });
+  });
+
+  it("keeps a throwing client constructor inside the classified connect phase", async () => {
+    const broken = new PostgresAdapter({
+      createClient: () => {
+        throw Object.assign(new Error("bad config for user app at 10.1.2.3"), { code: "ERR_INVALID_ARG_TYPE" });
+      },
+    });
+
+    const error = await broken.getServerInfo(spec, credentials).catch((caught: unknown) => caught as Error);
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED" });
+    expect(error.message).not.toMatch(/10\.1\.2\.3|bad config/);
+    const probe = await broken.testConnection(spec, credentials);
+    expect(probe.ok).toBe(false);
+    expect(probe.message).not.toMatch(/10\.1\.2\.3|bad config/);
   });
 });

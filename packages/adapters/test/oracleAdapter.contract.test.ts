@@ -12,7 +12,7 @@ describeDatabaseAdapterContract(
   {
     spec,
     credentials,
-    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true },
+    scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true, permissionDenied: true },
     probe: oracleProbe,
     expectedObjectIds: ["table:APP.CUSTOMERS", "table:APP.ORDERS", "table:APP.ORDER_SUMMARY", "package:APP.ORDERS_PKG", "trigger:APP.ORDERS_TRG"],
     sourceRequest: { schemaName: "APP", objectName: "ORDERS", objectKind: "table" },
@@ -76,7 +76,7 @@ describe("OracleAdapter specifics", () => {
 
     const error = await failing.collect(spec, credentials).catch((caught: unknown) => caught as Error & { causeCode?: string; code?: string });
     expect(error).toMatchObject({ code: "QUERY_FAILED", causeCode: "ORA-00942" });
-    expect(error.message).toContain("ORA-00942");
+    expect(error.message).not.toContain("ORA-00942");
     expect(error.message).not.toContain(ORACLE_PASSWORD);
   });
 
@@ -85,8 +85,24 @@ describe("OracleAdapter specifics", () => {
 
     const error = await failing.collect(spec, credentials).catch((caught: unknown) => caught as Error & { causeCode?: string });
     expect(error.message).not.toContain(ORACLE_PASSWORD);
-    expect(error.message).toContain("ORA-01017");
-    expect((error as { causeCode?: string }).causeCode).toBe("ORA-01017");
+    expect(error.message).not.toContain("ORA-01017");
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED", causeCode: "ORA-01017", messageKey: "errors.authenticationFailed" });
+  });
+
+  it("keeps a throwing getConnection call inside the classified connect phase", async () => {
+    const driver = fakeOracleDriver("ok");
+    const broken = new OracleAdapter({
+      loadDriver: () => ({
+        ...driver,
+        getConnection: () => {
+          throw new Error("sync failure for user app at 10.1.2.3");
+        },
+      }),
+    });
+
+    const error = await broken.getServerInfo(spec, credentials).catch((caught: unknown) => caught as Error);
+    expect(error).toMatchObject({ code: "CONNECTION_FAILED" });
+    expect(error.message).not.toMatch(/10\.1\.2\.3|sync failure/);
   });
 
   it("treats a missing oracledb driver as a connection failure, not a crash", async () => {

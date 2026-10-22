@@ -1,4 +1,4 @@
-import { isApiError, HealthResponse } from "@gptdba/core";
+import { isApiError, HealthResponse, PermissionDeniedError } from "@gptdba/core";
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../src/server";
 import { HealthProbe } from "../src/healthProbe";
@@ -84,5 +84,23 @@ describe("error model", () => {
     const res = await app.inject({ method: "GET", url: "/boom" });
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ code: "INTERNAL_ERROR", message: "Internal server error" });
+  });
+});
+
+describe("error handler: PERMISSION_DENIED", () => {
+  it("maps PermissionDeniedError to 403 with only the safe code and message", async () => {
+    const app = buildServer({ healthCheck: okProbe });
+    app.get("/test/denied", async () => {
+      throw new PermissionDeniedError("mariadb", "source", {
+        objectRef: { schemaName: "mysql", objectName: "user", objectKind: "table" },
+        cause: Object.assign(new Error("SHOW command denied to user 'oksung-demo'@'192.168.96.1'"), { errno: 1142 }),
+      });
+    });
+    const res = await app.inject({ method: "GET", url: "/test/denied" });
+
+    expect(res.statusCode).toBe(403);
+    const body = res.json();
+    expect(body).toEqual({ code: "PERMISSION_DENIED", message: expect.any(String) });
+    expect(res.body).not.toMatch(/oksung|192\.168|denied to user/);
   });
 });

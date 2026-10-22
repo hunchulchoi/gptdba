@@ -15,8 +15,10 @@ import {
  * - queryFails: connecting works, every statement fails; the driver error echoes the password
  * - hangQuery: connecting works, statements never settle (an active query that must be interrupted)
  * - lateConnect: connecting completes only after ~40ms, i.e. after the tests below cancelled the operation
+ * - permissionDenied: connecting works, every statement fails with the driver's "insufficient privilege" error; the
+ *   driver message echoes the account name and a client IP (GPTWEB-36), which must never reach the typed error
  */
-export type AdapterScenario = "ok" | "unreachable" | "hang" | "queryFails" | "hangQuery" | "lateConnect";
+export type AdapterScenario = "ok" | "unreachable" | "hang" | "queryFails" | "hangQuery" | "lateConnect" | "permissionDenied";
 
 /** Lets the contract see what the mocked driver did, so cancellation can be checked for cleanup, not just rejection. */
 export interface AdapterResourceProbe {
@@ -33,7 +35,7 @@ export interface DatabaseAdapterContractFixtures {
   /** Use a distinctive password: it is asserted to be absent from every error and result. */
   credentials: Credentials;
   /** Scenarios the factory can produce besides "ok". */
-  scenarios: { unreachable: boolean; hang: boolean; queryFails?: boolean; hangQuery?: boolean; lateConnect?: boolean };
+  scenarios: { unreachable: boolean; hang: boolean; queryFails?: boolean; hangQuery?: boolean; lateConnect?: boolean; permissionDenied?: boolean };
   /** Required for the hangQuery and lateConnect scenarios. */
   probe?: AdapterResourceProbe;
   /** Object ids `collect` must include when the scenario is "ok". */
@@ -56,6 +58,11 @@ export function describeDatabaseAdapterContract(
   skip = false,
 ): void {
   const { spec, credentials } = fixtures;
+  const expectNoIdentifyingText = (text: string, label: string) => {
+    expect(text, label).not.toContain(credentials.username);
+    expect(text, label).not.toContain(spec.host);
+    expect(text, label).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+  };
 
   describe.skipIf(skip)(`${name} database adapter contract`, () => {
     it("identifies itself and declares consistent capabilities", () => {
@@ -142,11 +149,13 @@ export function describeDatabaseAdapterContract(
         );
         expect(error?.code).toBe("CONNECTION_FAILED");
         expect(error?.message).not.toContain(credentials.password);
+        expectNoIdentifyingText(error!.message, "connection error message");
       }
 
       const probe = await adapter.testConnection(spec, credentials);
       expect(probe.ok).toBe(false);
       expect(probe.message).not.toContain(credentials.password);
+      expectNoIdentifyingText(JSON.stringify(probe), "testConnection result");
     });
 
     it.runIf(fixtures.scenarios.hang)("honors timeoutMs with OperationTimeoutError", async () => {
@@ -188,6 +197,38 @@ export function describeDatabaseAdapterContract(
       const probe = await adapter.testConnection(spec, credentials);
       expect(probe.ok).toBe(false);
       expect(probe.message).not.toContain(credentials.password);
+    });
+
+    it.runIf(fixtures.scenarios.permissionDenied)("maps insufficient-privilege failures to PERMISSION_DENIED without leaking driver text, account or host", async () => {
+      const adapter = makeAdapter("permissionDenied");
+      const calls: [string, () => Promise<unknown>, { schemaName: string; objectName: string; objectKind: string } | undefined][] = [];
+      if (adapter.getObjectSource && fixtures.sourceRequest) {
+        calls.push(["source", () => adapter.getObjectSource!(spec, credentials, fixtures.sourceRequest!), fixtures.sourceRequest]);
+      }
+      if (adapter.previewData && fixtures.previewRequest) {
+        const { schemaName, tableName } = fixtures.previewRequest;
+        calls.push(["preview", () => adapter.previewData!(spec, credentials, fixtures.previewRequest!), { schemaName, objectName: tableName, objectKind: "table" }]);
+      }
+      expect(calls.length).toBeGreaterThan(0);
+
+      for (const [operation, call, ref] of calls) {
+        const error = await call().then(
+          () => undefined,
+          (caught: unknown) => caught as Error & { code?: string; operation?: string; objectRef?: unknown; causeCode?: string },
+        );
+        expect(error?.code, operation).toBe("PERMISSION_DENIED");
+        expect(error?.operation).toBe(operation);
+        expect(error?.objectRef).toMatchObject(ref ?? {});
+        expect(error?.causeCode).toBeTruthy();
+        for (const text of [error!.message, JSON.stringify(error)]) {
+          expect(text).not.toContain(credentials.password);
+          expect(text).not.toContain(credentials.username);
+          expect(text).not.toContain(spec.host);
+          expect(text).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+          expect(text.toLowerCase()).not.toContain("denied to user");
+          expect(text.toLowerCase()).not.toContain("insufficient privileges");
+        }
+      }
     });
 
     it.runIf(fixtures.scenarios.hangQuery)("closes the connection when an active query is cancelled or times out", async () => {

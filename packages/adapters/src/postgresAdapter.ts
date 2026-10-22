@@ -1,6 +1,11 @@
 import { Client } from "pg";
 import {
-  ConnectionFailedError,
+  DriverErrorRules,
+  ObjectRef,
+  redactionFor,
+  previewObjectRef,
+  classifyDriverError,
+  permissionOperationFor,
   ConnectionSpec,
   ConnectionTestResult,
   Credentials,
@@ -12,13 +17,11 @@ import {
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
-  QueryFailedError,
   ServerInfo,
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
   isGptdbaError,
-  sanitizeErrorMessage,
   withOperationContext,
 } from "@gptdba/core";
 import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
@@ -242,6 +245,12 @@ export interface PostgresAdapterOptions {
   createClient?: (config: PostgresClientConfig) => PostgresClientLike;
 }
 
+/** PostgreSQL SQLSTATEs (GPTWEB-36): 42501 insufficient_privilege; 28P01/28000 authentication. */
+export const POSTGRES_ERROR_RULES: DriverErrorRules = {
+  permission: ["42501"],
+  auth: ["28P01", "28000"],
+};
+
 export class PostgresAdapter implements DatabaseAdapter {
   readonly id = "postgres";
   readonly displayName = "PostgreSQL";
@@ -263,26 +272,26 @@ export class PostgresAdapter implements DatabaseAdapter {
 
   async testConnection(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ConnectionTestResult> {
     try {
-      await this.withClient(spec, credentials, ctx, "testConnection", (client) => client.query("select 1"));
+      await this.withClient(spec, credentials, ctx, "testConnection", undefined, (client) => client.query("select 1"));
       return { ok: true, message: "Connection successful" };
     } catch (error) {
       if (error instanceof OperationTimeoutError || error instanceof OperationCancelledError) {
         throw error;
       }
-      const message = error instanceof Error ? error.message : "Connection failed";
-      return { ok: false, message: sanitizeErrorMessage(message, [credentials.password]) };
+      // Typed errors carry fixed public text; anything else is reported generically (never the raw driver message).
+      return { ok: false, message: isGptdbaError(error) ? error.message : "Connection failed" };
     }
   }
 
   async getServerInfo(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ServerInfo> {
-    return this.withClient(spec, credentials, ctx, "getServerInfo", async (client) => {
+    return this.withClient(spec, credentials, ctx, "getServerInfo", undefined, async (client) => {
       const result = await client.query<PostgresVersionRow>("select version()");
       return { adapterId: this.id, version: formatPostgresServerVersion(result.rows[0]?.version) };
     });
   }
 
   async collect(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<DatabaseMetadata> {
-    return this.withClient(spec, credentials, ctx, "collect", async (client) => {
+    return this.withClient(spec, credentials, ctx, "collect", undefined, async (client) => {
       const result = await client.query<PostgresMetadataRow>(POSTGRES_METADATA_SQL);
       const versionResult = await client.query<PostgresVersionRow>("select version()");
       const foreignKeyResult = await client.query<PostgresForeignKeyRow>(`
@@ -402,7 +411,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     ctx?: OperationContext,
   ): Promise<TableDataPreview> {
     const limit = normalizePreviewLimit(request.limit);
-    return this.withClient(spec, credentials, ctx, "previewData", async (client) => {
+    return this.withClient(spec, credentials, ctx, "previewData", previewObjectRef(request), async (client) => {
       const result = await client.query<Record<string, unknown>>(
         `select * from ${quotePostgresIdentifier(request.schemaName)}.${quotePostgresIdentifier(request.tableName)} limit $1`,
         [limit + 1],
@@ -425,7 +434,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     ctx?: OperationContext,
   ): Promise<string> {
     assertSourceSupported(this, request.objectKind);
-    return this.withClient(spec, credentials, ctx, "getObjectSource", async (client) => {
+    return this.withClient(spec, credentials, ctx, "getObjectSource", request, async (client) => {
       const isRoutine = request.objectKind === "function" || request.objectKind === "procedure";
       const run = () =>
         client.query<{ source?: string | null; candidate_count?: number | null }>(POSTGRES_OBJECT_SOURCE_SQL, [
@@ -451,19 +460,22 @@ export class PostgresAdapter implements DatabaseAdapter {
     credentials: Credentials,
     ctx: OperationContext | undefined,
     operation: string,
+    objectRef: ObjectRef | undefined,
     fn: (client: PostgresClientLike) => Promise<T>,
   ): Promise<T> {
     return withOperationContext(
       ctx,
       async (signal) => {
-        const client = this.createClient(toClientConfig(spec, credentials, ctx));
-        const closeOnAbort = () => void client.end().catch(() => undefined);
+        let client: PostgresClientLike | undefined;
+        const closeOnAbort = () => void client?.end().catch(() => undefined);
         signal.addEventListener("abort", closeOnAbort, { once: true });
         try {
           try {
+            // Constructing the client (and its config) can throw too; it belongs inside the classified connect phase.
+            client = this.createClient(toClientConfig(spec, credentials, ctx));
             await client.connect();
           } catch (error) {
-            throw new ConnectionFailedError(this.id, error, [credentials.password]);
+            throw classifyDriverError(error, { adapterId: this.id, operation: "connect", phase: "connect", redaction: redactionFor(spec, credentials), rules: POSTGRES_ERROR_RULES });
           }
           if (signal.aborted) {
             // The connection completed after cancellation/timeout: release it without running anything.
@@ -472,11 +484,13 @@ export class PostgresAdapter implements DatabaseAdapter {
           try {
             return await fn(client);
           } catch (error) {
-            throw isGptdbaError(error) ? error : new QueryFailedError(this.id, error, [credentials.password]);
+            throw isGptdbaError(error)
+              ? error
+              : classifyDriverError(error, { adapterId: this.id, operation: permissionOperationFor(operation), objectRef, redaction: redactionFor(spec, credentials), rules: POSTGRES_ERROR_RULES });
           }
         } finally {
           signal.removeEventListener("abort", closeOnAbort);
-          await client.end().catch(() => undefined);
+          await client?.end().catch(() => undefined);
         }
       },
       `postgres ${operation}`,

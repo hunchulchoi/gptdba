@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   ConnectionFailedError,
+  DriverErrorRules,
+  classifyDriverError,
   ConnectionSpec,
   Credentials,
   DatabaseAdapter,
@@ -81,6 +83,23 @@ describe("a third database adapter", () => {
     expect(registry.list().map((adapter) => adapter.id)).toEqual(["oracle", "postgres", "mariadb", "fakedb"]);
     expect(registry.require("fakedb").displayName).toBe("FakeDB");
     expect(() => registry.register(new FakeThirdAdapter("ok"))).toThrowError(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
+  });
+});
+
+describe("a third adapter supplies its own driver error rules (GPTWEB-20 done criterion)", () => {
+  const FAKE_RULES: DriverErrorRules = { permission: ["FAKE_NOPRIV"], auth: ["FAKE_BADPW"] };
+
+  it("classifies with rules owned by the adapter; core has no entry for it", () => {
+    const driver = (code: string) => Object.assign(new Error("fakedb: user 'u'@'10.9.8.7' lacks privilege"), { code });
+    const denied = classifyDriverError(driver("FAKE_NOPRIV"), { adapterId: "fakedb", rules: FAKE_RULES, operation: "source" });
+    expect(denied).toMatchObject({ code: "PERMISSION_DENIED", causeCode: "FAKE_NOPRIV" });
+    expect(denied.message).not.toMatch(/10\.9|lacks/);
+    expect(classifyDriverError(driver("FAKE_BADPW"), { adapterId: "fakedb", rules: FAKE_RULES, operation: "connect", phase: "connect" })).toMatchObject({
+      code: "CONNECTION_FAILED",
+      messageKey: "errors.authenticationFailed",
+    });
+    // Without the adapter's rules the same error is an ordinary query failure.
+    expect(classifyDriverError(driver("FAKE_NOPRIV"), { adapterId: "fakedb", operation: "source" })).toMatchObject({ code: "QUERY_FAILED" });
   });
 });
 

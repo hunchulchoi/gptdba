@@ -100,6 +100,51 @@ describe.skipIf(!url)("MariaDB adapter against a real server", () => {
   });
 });
 
+describe.skipIf(!url)("MariaDB permission denied against a real server (GPTWEB-36)", () => {
+  it("maps SHOW CREATE on mysql.user to PERMISSION_DENIED without leaking account or host", async (context) => {
+    const probe = await admin();
+    let canRead = false;
+    try {
+      await probe.query("SHOW CREATE TABLE `mysql`.`user`");
+      canRead = true;
+    } catch {
+      // denied (or otherwise unreadable): the scenario this test needs
+    } finally {
+      await probe.end();
+    }
+    context.skip(canRead, "account can read mysql.user: no permission failure to observe");
+
+    const error = await new MariadbAdapter()
+      .getObjectSource(spec, credentials, { schemaName: "mysql", objectName: "user", objectKind: "table" })
+      .then(() => undefined, (caught: unknown) => caught as Error & { code?: string; operation?: string; causeCode?: string });
+
+    expect(error).toMatchObject({ code: "PERMISSION_DENIED", operation: "source", causeCode: "ER_TABLEACCESS_DENIED_ERROR" });
+    const json = JSON.stringify(error);
+    for (const text of [error!.message, json]) {
+      expect(text).not.toContain(credentials.username);
+      expect(text).not.toContain(credentials.password);
+      expect(text).not.toContain(spec.host);
+      expect(text).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+      expect(text.toLowerCase()).not.toContain("denied to user");
+    }
+    console.info("GPTWEB-36 safe error JSON:", json);
+  });
+
+  it("still returns source for readable tables and views in the configured database", async (context) => {
+    const metadata = await new MariadbAdapter().collect(spec, credentials);
+    const schemaName = metadata.schemas.find((schema) => schema.name === spec.database)?.name;
+    const objects = metadata.objects.filter((object) => object.schemaId.endsWith(schemaName ?? "\0") || metadata.schemas.find((s) => s.id === object.schemaId)?.name === spec.database);
+    const table = objects.find((object) => object.kind === "table");
+    const view = objects.find((object) => object.kind === "view");
+    context.skip(!table, "configured database has no table");
+    for (const object of [table, view]) {
+      if (!object) continue;
+      const source = await new MariadbAdapter().getObjectSource(spec, credentials, { schemaName: spec.database, objectName: object.name, objectKind: object.kind as "table" | "view" });
+      expect(source.length, `${object.kind} ${object.name}`).toBeGreaterThan(0);
+    }
+  });
+});
+
 describeDatabaseAdapterContract(
   "MariaDB (real server)",
   () => new MariadbAdapter(),

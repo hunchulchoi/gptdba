@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import {
   ConnectionFailedError,
@@ -5,7 +6,9 @@ import {
   NotFoundError,
   OperationCancelledError,
   OperationTimeoutError,
+  PermissionDeniedError,
   QueryFailedError,
+  getDiagnostic,
   UnknownAdapterError,
   UnsupportedCapabilityError,
   VersionConflictError,
@@ -43,7 +46,9 @@ describe("ConnectionFailedError sanitization", () => {
     const error = new ConnectionFailedError("postgres", driverError, ["s3cr3t"]);
 
     expect(error.message).not.toContain("s3cr3t");
-    expect(error.message).toContain("postgres://app:***@db:5432/x");
+    expect(error.message).not.toContain("app");
+    expect(error.messageKey).toBe("errors.connectionFailed");
+    expect(getDiagnostic(error)).toContain("postgres://app:***@db:5432/x");
     expect(error.causeCode).toBe("28P01");
     expect(error.cause).toBeUndefined();
     expect(JSON.stringify(error)).not.toContain("s3cr3t");
@@ -66,6 +71,49 @@ describe("QueryFailedError sanitization", () => {
     expect(error.causeCode).toBe("42P01");
     expect(error.cause).toBeUndefined();
     expect(JSON.stringify(error)).not.toContain("s3cr3t");
+  });
+});
+
+describe("driver text never escapes typed errors (GPTWEB-36 review)", () => {
+  const DRIVER = "Access denied for user 'oksung-demo'@'192.168.96.1' on db.internal.local ([fe80::1]) host ::1 (using password: s3cr3t)";
+  const redaction = { secrets: ["s3cr3t"], hosts: ["db.internal.local"], usernames: ["oksung-demo"] };
+  const LEAK = /oksung|192\.168|db\.internal|fe80|s3cr3t|Access denied|::1/;
+  const make = (): [string, Error][] => {
+    const cause = Object.assign(new Error(DRIVER), { errno: 1045, code: "ER_ACCESS_DENIED_ERROR" });
+    return [
+      ["ConnectionFailedError", new ConnectionFailedError("mariadb", cause, redaction)],
+      ["QueryFailedError", new QueryFailedError("mariadb", cause, redaction)],
+      ["PermissionDeniedError", new PermissionDeniedError("mariadb", "source", { cause, secrets: redaction.secrets, redaction })],
+    ];
+  };
+
+  it.each(make().map(([name, error]) => [name, error] as const))("%s: no view of the error exposes the driver text", (_name, error) => {
+    const views = [
+      error.message,
+      String(error.stack),
+      inspect(error, { showHidden: true, depth: 6 }),
+      JSON.stringify(error),
+      JSON.stringify({ ...error }),
+      JSON.stringify(structuredClone(error)),
+      JSON.stringify((error as unknown as { toJSON?: () => unknown }).toJSON?.() ?? {}),
+    ];
+    for (const view of views) {
+      expect(view).not.toMatch(LEAK);
+    }
+    expect((error as { cause?: unknown }).cause).toBeUndefined();
+  });
+
+  it.each(make().map(([name, error]) => [name, error] as const))("%s: getDiagnostic keeps redacted text for server logs", (_name, error) => {
+    const diagnostic = getDiagnostic(error) ?? "";
+    expect(diagnostic.length).toBeGreaterThan(0);
+    expect(diagnostic).not.toMatch(/oksung|192\.168|db\.internal|fe80|s3cr3t|::1/);
+    expect(diagnostic).toContain("***");
+  });
+
+  it("auth failures use their own public message key", () => {
+    const error = new ConnectionFailedError("mariadb", new Error(DRIVER), redaction, { authentication: true });
+    expect(error.messageKey).toBe("errors.authenticationFailed");
+    expect(error.message).not.toMatch(LEAK);
   });
 });
 

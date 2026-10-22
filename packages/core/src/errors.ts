@@ -1,3 +1,6 @@
+import type { SchemaObjectKind } from "./domain/types";
+import type { ConnectionSpec, Credentials } from "./ports/databaseAdapter";
+
 /** Stable machine-readable codes; routes map these to HTTP status, never the message text. */
 export type GptdbaErrorCode =
   | "UNSUPPORTED_CAPABILITY"
@@ -5,6 +8,7 @@ export type GptdbaErrorCode =
   | "OPERATION_CANCELLED"
   | "CONNECTION_FAILED"
   | "QUERY_FAILED"
+  | "PERMISSION_DENIED"
   | "UNKNOWN_ADAPTER"
   | "NOT_FOUND"
   | "VERSION_CONFLICT"
@@ -16,6 +20,11 @@ export abstract class GptdbaError extends Error {
   constructor(message: string) {
     super(message);
     this.name = new.target.name;
+  }
+
+  /** Public view: the code, the (fixed) message and the enumerable fields. Diagnostics are never part of it. */
+  toJSON(): Record<string, unknown> {
+    return { ...(this as unknown as Record<string, unknown>), code: this.code, message: this.message };
   }
 }
 
@@ -51,49 +60,183 @@ export class OperationCancelledError extends GptdbaError {
   }
 }
 
+/** What the failed operation was doing; the UI picks its wording from this. */
+export type ErrorOperation = "source" | "preview" | "collect" | "connect";
+/** @deprecated alias kept for readability at permission call sites. */
+export type PermissionOperation = ErrorOperation;
+
+/** The object a request targeted, taken from the REQUEST (never parsed out of a driver message). */
+export interface ObjectRef {
+  schemaName: string;
+  objectName: string;
+  objectKind: SchemaObjectKind;
+  signature?: string[];
+}
+
+/** What to mask in retained diagnostics: secrets, plus data that identifies the account or the server. */
+export interface RedactionContext {
+  secrets?: readonly string[];
+  hosts?: readonly string[];
+  usernames?: readonly string[];
+}
+/** A bare string list means `secrets` (the original form). */
+export type Redaction = readonly string[] | RedactionContext;
+
+/** Redaction for one connection attempt: password, host and account name are all masked in diagnostics. */
+export function redactionFor(spec: Pick<ConnectionSpec, "host">, credentials: Pick<Credentials, "username" | "password">): RedactionContext {
+  return { secrets: [credentials.password], hosts: [spec.host], usernames: [credentials.username] };
+}
+
+function normalizeRedaction(redaction: Redaction | undefined): RedactionContext {
+  if (redaction === undefined) return {};
+  return Array.isArray(redaction) ? { secrets: redaction as readonly string[] } : (redaction as RedactionContext);
+}
+
+const diagnostics = new WeakMap<object, string>();
+
+/**
+ * Redacted driver text of a typed error, for SERVER LOGS ONLY. It lives outside the error object, so `inspect`
+ * (even with showHidden), JSON, structuredClone and logger serializers never see it. Do not put it in API responses.
+ */
+export function getDiagnostic(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null ? diagnostics.get(error) : undefined;
+}
+
+function retainDiagnostic(error: object, cause: unknown, redaction: Redaction | undefined): void {
+  const text = redactDiagnostic(describeCause(cause), normalizeRedaction(redaction));
+  if (text) {
+    diagnostics.set(error, text);
+  }
+}
+
+function replaceLiteral(text: string, values: readonly string[] | undefined): string {
+  let result = text;
+  for (const value of [...(values ?? [])].filter((candidate) => candidate.length > 0).sort((a, b) => b.length - a.length)) {
+    result = result.split(value).join(MASK);
+  }
+  return result;
+}
+
+const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
+const IPV6 = /(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b|(?:[0-9a-f]{1,4}:){1,7}:|::(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{0,4}/gi;
+const QUOTED_ACCOUNT = /(['"`])[^'"`\s]*\1@(['"`])[^'"`\s]*\2/g;
+
+/** sanitizeErrorMessage plus masking of `'user'@'host'`, IPv4/IPv6 addresses, and the given hosts and usernames. */
+export function redactDiagnostic(message: string, redaction: RedactionContext = {}): string {
+  let result = sanitizeErrorMessage(message, redaction.secrets ?? []);
+  result = result.replace(QUOTED_ACCOUNT, `'${MASK}'@'${MASK}'`);
+  result = replaceLiteral(result, redaction.hosts);
+  result = replaceLiteral(result, redaction.usernames);
+  return result.replace(IPV6, MASK).replace(IPV4, MASK);
+}
+
+function causeCodeOf(cause: unknown, redaction: Redaction | undefined): string | undefined {
+  const code = driverErrorCode(cause);
+  return code === undefined ? undefined : redactDiagnostic(code, normalizeRedaction(redaction));
+}
+
+export const CONNECTION_FAILED_KEY = "errors.connectionFailed";
+export const AUTHENTICATION_FAILED_KEY = "errors.authenticationFailed";
+export const QUERY_FAILED_KEY = "errors.queryFailed";
+export const PERMISSION_DENIED_MESSAGE = "The database account does not have permission to perform this operation.";
+export const PERMISSION_DENIED_MESSAGE_KEY = "errors.permissionDenied";
+
 /**
  * Connecting to (or authenticating against) a source database failed.
- * The message is sanitized: known secrets and URL credentials are masked, and the driver error object is not retained.
+ * `message` is fixed public text: driver text routinely echoes account names, client IPs and hosts, so it is never
+ * copied into the message, stack, JSON or `cause`. The redacted driver text is available to server logs through
+ * `getDiagnostic(error)`; only the driver's own error code survives, as `causeCode`.
  */
 export class ConnectionFailedError extends GptdbaError {
   readonly code = "CONNECTION_FAILED" as const;
+  readonly messageKey: string;
   /** Driver error code such as ECONNREFUSED, when the driver exposed one. */
   readonly causeCode?: string;
+  readonly operation?: ErrorOperation;
 
   constructor(
     readonly adapterId: string,
     cause?: unknown,
-    secrets: readonly string[] = [],
+    redaction?: Redaction,
+    extra: { operation?: ErrorOperation; authentication?: boolean } = {},
   ) {
-    const detail = sanitizeErrorMessage(describeCause(cause), secrets);
-    super(detail ? `Connection to ${adapterId} failed: ${detail}` : `Connection to ${adapterId} failed`);
-    const code = typeof cause === "object" && cause !== null ? (cause as { code?: unknown }).code : undefined;
-    if (typeof code === "string") {
-      this.causeCode = code;
+    super(extra.authentication ? `Authentication to ${adapterId} failed` : `Connection to ${adapterId} failed`);
+    this.messageKey = extra.authentication ? AUTHENTICATION_FAILED_KEY : CONNECTION_FAILED_KEY;
+    if (extra.operation) {
+      this.operation = extra.operation;
     }
+    const causeCode = causeCodeOf(cause, redaction);
+    if (causeCode !== undefined) {
+      this.causeCode = causeCode;
+    }
+    retainDiagnostic(this, cause, redaction);
+  }
+}
+
+/** A statement against a source database failed after connecting. Same disclosure rules as ConnectionFailedError. */
+export class QueryFailedError extends GptdbaError {
+  readonly code = "QUERY_FAILED" as const;
+  readonly messageKey = QUERY_FAILED_KEY;
+  readonly causeCode?: string;
+  readonly operation?: ErrorOperation;
+
+  constructor(
+    readonly adapterId: string,
+    cause?: unknown,
+    redaction?: Redaction,
+    extra: { operation?: ErrorOperation } = {},
+  ) {
+    super(`Query on ${adapterId} failed`);
+    if (extra.operation) {
+      this.operation = extra.operation;
+    }
+    const causeCode = causeCodeOf(cause, redaction);
+    if (causeCode !== undefined) {
+      this.causeCode = causeCode;
+    }
+    retainDiagnostic(this, cause, redaction);
   }
 }
 
 /**
- * A statement against a source database failed after connecting. Same sanitizing rules as ConnectionFailedError:
- * the message is masked and the driver error object is dropped; only the driver's own error code (SQLSTATE, ORA-xxxxx)
- * survives, as `causeCode`.
+ * The source database refused an operation for lack of privileges (GPTWEB-36). `message` is a fixed constant; the
+ * redacted driver text is only reachable through `getDiagnostic(error)` (server logs only).
  */
-export class QueryFailedError extends GptdbaError {
-  readonly code = "QUERY_FAILED" as const;
+export class PermissionDeniedError extends GptdbaError {
+  readonly code = "PERMISSION_DENIED" as const;
+  readonly messageKey = PERMISSION_DENIED_MESSAGE_KEY;
+  readonly objectRef?: ObjectRef;
+  /** Driver error code (ER_TABLEACCESS_DENIED_ERROR, 42501, ORA-01031), when the driver exposed one. */
   readonly causeCode?: string;
+  /** The code cannot distinguish "no privilege" from "does not exist" (Oracle ORA-31603): the object may be absent. */
+  readonly mayBeMissing?: boolean;
 
   constructor(
     readonly adapterId: string,
-    cause?: unknown,
-    secrets: readonly string[] = [],
+    readonly operation: ErrorOperation,
+    options: {
+      objectRef?: ObjectRef;
+      cause?: unknown;
+      /** Shorthand for `redaction.secrets`. */
+      secrets?: readonly string[];
+      redaction?: Redaction;
+      causeCode?: string;
+      mayBeMissing?: boolean;
+    } = {},
   ) {
-    const detail = sanitizeErrorMessage(describeCause(cause), secrets);
-    super(detail ? `Query on ${adapterId} failed: ${detail}` : `Query on ${adapterId} failed`);
-    const code = typeof cause === "object" && cause !== null ? (cause as { code?: unknown }).code : undefined;
-    if (typeof code === "string") {
-      this.causeCode = sanitizeErrorMessage(code, secrets);
+    super(PERMISSION_DENIED_MESSAGE);
+    const redaction = options.redaction ?? options.secrets;
+    if (options.objectRef) {
+      this.objectRef = options.objectRef;
     }
+    const causeCode = options.causeCode ?? causeCodeOf(options.cause, redaction);
+    if (causeCode !== undefined) {
+      this.causeCode = redactDiagnostic(causeCode, normalizeRedaction(redaction));
+    }
+    if (options.mayBeMissing) {
+      this.mayBeMissing = true;
+    }
+    retainDiagnostic(this, options.cause, redaction);
   }
 }
 
@@ -169,6 +312,100 @@ export function sanitizeErrorMessage(message: string, secrets: readonly string[]
   result = result.replace(/((?:^|[\s"'(])[^\s:/@"'()=?&]+):(?!\*\*\*@)[^\s@/"']+@(?=[\w.[-])/g, `$1:${MASK}@`);
   result = result.replace(/\b(password|passwd|pwd)=("[^"]*"|'[^']*'|[^&\s;,"')]*)/gi, `$1=${MASK}`);
   return result;
+}
+
+/**
+ * Per-adapter knowledge of which driver codes mean what. Each adapter owns and exports its rules; core only applies
+ * them, so a new database needs no change here (GPTWEB-20).
+ */
+export interface DriverErrorRules {
+  /** Codes meaning "authenticated, but not allowed". */
+  permission: readonly string[];
+  /** Permission codes that cannot tell "no privilege" from "does not exist"; the error gets `mayBeMissing`. */
+  ambiguous?: readonly string[];
+  /** Codes meaning wrong credentials. */
+  auth: readonly string[];
+  /** Codes meaning the object does not exist (NOT_FOUND). Leave empty where "missing" and "hidden" are indistinguishable. */
+  notFound?: readonly string[];
+  /** Reads rule keys out of a driver error. `display` is the code exposed as `causeCode`. Default: `error.code`. */
+  extract?(error: unknown): { keys: readonly string[]; display?: string };
+}
+
+/** Default extractor: the driver's string `code`. */
+export function extractErrorCode(error: unknown): { keys: readonly string[]; display?: string } {
+  const code = driverErrorCode(error);
+  return { keys: code === undefined ? [] : [code], display: code };
+}
+
+function driverErrorCode(cause: unknown): string | undefined {
+  const code = typeof cause === "object" && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : undefined;
+}
+
+export interface ClassifyDriverErrorOptions {
+  adapterId: string;
+  /** The adapter's rules. Without them every failure is a plain connection/query failure. */
+  rules?: DriverErrorRules;
+  operation: ErrorOperation;
+  /** From the request; shown to the user and never parsed from the driver message. */
+  objectRef?: ObjectRef;
+  /** What to mask in the retained diagnostic. A bare list means secrets. */
+  redaction?: Redaction;
+  /** "connect": a failure while opening the session (default "query"). */
+  phase?: "connect" | "query";
+}
+
+/**
+ * One place that turns a driver failure into a typed error, so every adapter classifies consistently:
+ * insufficient privilege -> PermissionDeniedError; wrong credentials -> ConnectionFailedError (authentication);
+ * missing object -> NotFoundError; anything else -> ConnectionFailedError while connecting, QueryFailedError after.
+ */
+export function classifyDriverError(cause: unknown, options: ClassifyDriverErrorOptions): GptdbaError {
+  const { adapterId, rules, operation, objectRef, redaction, phase = "query" } = options;
+  if (isGptdbaError(cause)) {
+    return cause;
+  }
+  const { keys, display } = rules ? (rules.extract ?? extractErrorCode)(cause) : { keys: [] as readonly string[], display: undefined };
+  const matches = (list: readonly string[] | undefined) => keys.some((key) => list?.includes(key));
+  if (matches(rules?.permission)) {
+    return new PermissionDeniedError(adapterId, operation, {
+      objectRef,
+      cause,
+      redaction,
+      causeCode: display ?? keys[0],
+      mayBeMissing: matches(rules?.ambiguous),
+    });
+  }
+  if (matches(rules?.auth)) {
+    return new ConnectionFailedError(adapterId, cause, redaction, { operation, authentication: true });
+  }
+  if (matches(rules?.notFound)) {
+    const error = new NotFoundError("Schema object", objectRef ? `${objectRef.schemaName}.${objectRef.objectName}` : undefined);
+    retainDiagnostic(error, cause, redaction);
+    return error;
+  }
+  return phase === "connect"
+    ? new ConnectionFailedError(adapterId, cause, redaction, { operation })
+    : new QueryFailedError(adapterId, cause, redaction, { operation });
+}
+
+/** The ObjectRef of a data-preview request (previews target a relation; the request does not say table or view). */
+export function previewObjectRef(request: { schemaName: string; tableName: string }): ObjectRef {
+  return { schemaName: request.schemaName, objectName: request.tableName, objectKind: "table" };
+}
+
+/** Maps an adapter method name (withConnection's `operation`) onto the user-facing operation. */
+export function permissionOperationFor(method: string): ErrorOperation {
+  switch (method) {
+    case "getObjectSource":
+      return "source";
+    case "previewData":
+      return "preview";
+    case "collect":
+      return "collect";
+    default:
+      return "connect";
+  }
 }
 
 function describeCause(cause: unknown): string {

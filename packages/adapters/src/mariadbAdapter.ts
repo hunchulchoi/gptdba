@@ -1,6 +1,12 @@
 import { createConnection } from "mariadb";
 import {
-  ConnectionFailedError,
+  DriverErrorRules,
+  ObjectRef,
+  redactionFor,
+  PermissionDeniedError,
+  previewObjectRef,
+  classifyDriverError,
+  permissionOperationFor,
   ConnectionSpec,
   ConnectionTestResult,
   Credentials,
@@ -12,14 +18,12 @@ import {
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
-  QueryFailedError,
   SchemaObjectKind,
   ServerInfo,
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
   isGptdbaError,
-  sanitizeErrorMessage,
   withOperationContext,
 } from "@gptdba/core";
 
@@ -190,6 +194,28 @@ const SHOW_CREATE_KEYWORD: Partial<Record<SchemaObjectKind, string>> = {
   sequence: "SEQUENCE",
 };
 
+const MARIADB_ERRNO_BY_CODE: Record<string, string> = {
+  ER_TABLEACCESS_DENIED_ERROR: "1142",
+  ER_COLUMNACCESS_DENIED_ERROR: "1143",
+  ER_DBACCESS_DENIED_ERROR: "1044",
+  ER_SPECIFIC_ACCESS_DENIED_ERROR: "1227",
+  ER_PROCACCESS_DENIED_ERROR: "1370",
+  ER_ACCESS_DENIED_ERROR: "1045",
+};
+
+/** MariaDB driver error codes (GPTWEB-36). 1045 is wrong credentials, not a missing privilege. */
+export const MARIADB_ERROR_RULES: DriverErrorRules = {
+  permission: ["1142", "1143", "1044", "1227", "1370"],
+  auth: ["1045"],
+  extract(error) {
+    const { errno, code } = (error ?? {}) as { errno?: unknown; code?: unknown };
+    const keys: string[] = [];
+    if (typeof errno === "number") keys.push(String(errno));
+    if (typeof code === "string") keys.push(MARIADB_ERRNO_BY_CODE[code] ?? code);
+    return { keys, display: typeof code === "string" ? code : undefined };
+  },
+};
+
 export class MariadbAdapter implements DatabaseAdapter {
   readonly id = "mariadb";
   readonly displayName = "MariaDB";
@@ -211,26 +237,26 @@ export class MariadbAdapter implements DatabaseAdapter {
 
   async testConnection(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ConnectionTestResult> {
     try {
-      await this.withConnection(spec, credentials, ctx, "testConnection", (connection) => connection.query("SELECT 1"));
+      await this.withConnection(spec, credentials, ctx, "testConnection", undefined, (connection) => connection.query("SELECT 1"));
       return { ok: true, message: "Connection successful" };
     } catch (error) {
       if (error instanceof OperationTimeoutError || error instanceof OperationCancelledError) {
         throw error;
       }
-      const message = error instanceof Error ? error.message : "Connection failed";
-      return { ok: false, message: sanitizeErrorMessage(message, [credentials.password]) };
+      // Typed errors carry fixed public text; anything else is reported generically (never the raw driver message).
+      return { ok: false, message: isGptdbaError(error) ? error.message : "Connection failed" };
     }
   }
 
   async getServerInfo(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<ServerInfo> {
-    return this.withConnection(spec, credentials, ctx, "getServerInfo", async (connection) => {
+    return this.withConnection(spec, credentials, ctx, "getServerInfo", undefined, async (connection) => {
       const rows = (await connection.query(MARIADB_SQL.version)) as { version?: string }[];
       return { adapterId: this.id, version: formatMariadbVersion(rows[0]?.version) };
     });
   }
 
   async collect(spec: ConnectionSpec, credentials: Credentials, ctx?: OperationContext): Promise<DatabaseMetadata> {
-    return this.withConnection(spec, credentials, ctx, "collect", async (connection) => {
+    return this.withConnection(spec, credentials, ctx, "collect", undefined, async (connection) => {
       const run = async <T>(sql: string) => (await connection.query(sql)) as unknown as T[];
       const schemas = await run<SchemaRow>(MARIADB_SQL.schemas);
       const tables = await run<TableRow>(MARIADB_SQL.tables);
@@ -265,14 +291,14 @@ export class MariadbAdapter implements DatabaseAdapter {
     assertSourceSupported(this, request.objectKind);
     const keyword = SHOW_CREATE_KEYWORD[request.objectKind];
     const sql = `SHOW CREATE ${keyword} ${quoteMariadbIdentifier(request.schemaName)}.${quoteMariadbIdentifier(request.objectName)}`;
-    return this.withConnection(spec, credentials, ctx, "getObjectSource", async (connection) => {
+    return this.withConnection(spec, credentials, ctx, "getObjectSource", request, async (connection) => {
       const rows = (await connection.query(sql)) as Record<string, unknown>[];
       const row = rows[0] ?? {};
       const key = Object.keys(row).find((name) => name.startsWith("Create ") || name === "SQL Original Statement");
       const source = key === undefined ? undefined : row[key];
       if (typeof source !== "string" || source.length === 0) {
         // Routines/triggers return NULL here when the account lacks the privilege to see the body.
-        throw new QueryFailedError(this.id, new Error(`No source returned for ${request.objectKind} (insufficient privileges?)`));
+        throw new PermissionDeniedError(this.id, "source", { objectRef: { ...request } });
       }
       return source;
     });
@@ -286,7 +312,7 @@ export class MariadbAdapter implements DatabaseAdapter {
   ): Promise<TableDataPreview> {
     const limit = Math.max(1, Math.min(100, Math.trunc(request.limit)));
     const sql = `SELECT * FROM ${quoteMariadbIdentifier(request.schemaName)}.${quoteMariadbIdentifier(request.tableName)} LIMIT ${limit + 1}`;
-    return this.withConnection(spec, credentials, ctx, "previewData", async (connection) => {
+    return this.withConnection(spec, credentials, ctx, "previewData", previewObjectRef(request), async (connection) => {
       // A READ ONLY transaction rejects writes even if the account has write privileges; always rolled back.
       await connection.query("START TRANSACTION READ ONLY");
       try {
@@ -310,6 +336,7 @@ export class MariadbAdapter implements DatabaseAdapter {
     credentials: Credentials,
     ctx: OperationContext | undefined,
     operation: string,
+    objectRef: ObjectRef | undefined,
     fn: (connection: MariadbConnectionLike) => Promise<T>,
   ): Promise<T> {
     return withOperationContext(
@@ -324,7 +351,7 @@ export class MariadbAdapter implements DatabaseAdapter {
           try {
             connection = await connecting;
           } catch (error) {
-            throw new ConnectionFailedError(this.id, error, [credentials.password]);
+            throw classifyDriverError(error, { adapterId: this.id, operation: "connect", phase: "connect", redaction: redactionFor(spec, credentials), rules: MARIADB_ERROR_RULES });
           }
           if (signal.aborted) {
             throw new OperationCancelledError(`mariadb ${operation}`);
@@ -332,7 +359,9 @@ export class MariadbAdapter implements DatabaseAdapter {
           try {
             return await fn(connection);
           } catch (error) {
-            throw isGptdbaError(error) ? error : new QueryFailedError(this.id, error, [credentials.password]);
+            throw isGptdbaError(error)
+              ? error
+              : classifyDriverError(error, { adapterId: this.id, operation: permissionOperationFor(operation), objectRef, redaction: redactionFor(spec, credentials), rules: MARIADB_ERROR_RULES });
           }
         } finally {
           signal.removeEventListener("abort", destroyOnAbort);
