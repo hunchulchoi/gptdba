@@ -7,6 +7,7 @@ import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { useEnv } from "../context";
 import { messages, phaseLabels } from "../i18n/messages";
 import { urls } from "../lib/urls";
+import { useFavorites, useTags } from "../overlayQueries";
 import { isActiveRun, useCanCollect, useCollectionParam, useConnection, useLatestCollection, useMarkStarted, useRegisterTab, useSchemas } from "../queries";
 
 function startErrorText(error: unknown): string {
@@ -47,6 +48,8 @@ export function ConnectionOverview() {
         <dd>{connection.username}</dd>
       </dl>
       <CollectionPanel key={cid} cid={cid} />
+      <FavoritesList cid={cid} col={col} />
+      <TagList cid={cid} />
       <SchemaList cid={cid} col={col} />
     </section>
   );
@@ -140,5 +143,50 @@ function SchemaList({ cid, col }: { cid: string; col: string | undefined }) {
         </ul>
       ) : null}
     </>
+  );
+}
+
+const shortId = (id: string) => id.replace(/^[a-z]+:/, "");
+
+/** Personal favorites; silent while loading or when the list cannot be read (it is a convenience). */
+function FavoritesList({ cid, col }: { cid: string; col: string | undefined }) {
+  const favorites = useFavorites(cid);
+  if (!favorites.isSuccess) {
+    return null;
+  }
+  return (
+    <section aria-label={messages.favorites}>
+      <h2>{messages.favorites}</h2>
+      {favorites.data.objectIds.length === 0 ? (
+        <p className="state muted">{messages.noFavorites}</p>
+      ) : (
+        <ul className="plain">
+          {favorites.data.objectIds.map((id) => (
+            <li key={id}>
+              <Link to={urls.object(cid, id, col)}>{shortId(id)}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TagList({ cid }: { cid: string }) {
+  const tags = useTags(cid);
+  if (!tags.isSuccess || tags.data.tags.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-label={messages.tagList}>
+      <h2>{messages.tagList}</h2>
+      <ul className="tags">
+        {tags.data.tags.map((t) => (
+          <li key={t.tag} className="badge">
+            <Link to={urls.tag(cid, t.tag)}>{t.tag}</Link> <span className="muted">{t.count}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

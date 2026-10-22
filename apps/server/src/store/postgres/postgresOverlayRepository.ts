@@ -289,6 +289,20 @@ export class PostgresOverlayRepository implements OverlayRepository {
     const state = relationInputState(input);
     const actor = checkedActor(options.actor);
     return withTransaction(this.pool, async (client) => {
+      if (state.relationType === "virtual_fk") {
+        // Endpoint uniqueness of virtual FKs is not a unique index (the label is part of the row identity), so
+        // concurrent creates are serialized per connection and re-checked under the lock.
+        await client.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${this.t("virtual_relations")}:${connectionId}`]);
+        const same = await client.query<{ version: number }>(
+          `select version from ${this.t("virtual_relations")}
+            where connection_id = $1 and relation_type = 'virtual_fk' and source_object_key = $2 and coalesce(source_column_key,'') = $3
+              and target_object_key = $4 and coalesce(target_column_key,'') = $5 limit 1`,
+          [connectionId, state.sourceTableId, state.sourceColumnId ?? "", state.targetTableId, state.targetColumnId ?? ""],
+        );
+        if (same.rows[0]) {
+          throw new VersionConflictError(`relation ${state.label}`, null, same.rows[0].version);
+        }
+      }
       const inserted = await client.query<RelationRow>(
         `insert into ${this.t("virtual_relations")}
            (id, connection_id, relation_type, source_object_key, source_column_key, target_object_key, target_column_key, label, note, created_by)
@@ -396,8 +410,12 @@ export class PostgresOverlayRepository implements OverlayRepository {
          from ${this.t("overlay_history")}
         where connection_id = $1 and ($2::text is null or target_type = $2) and ($3::text is null or target_key = $3)
           and ($4::bigint is null or id < $4::bigint)
+          and ($6::text is null
+               or (target_type = 'object' and target_key = $6)
+               or (target_type = 'column' and coalesce(after, before)->>'objectId' = $6)
+               or (target_type = 'relation' and (coalesce(after, before)->>'sourceTableId' = $6 or coalesce(after, before)->>'targetTableId' = $6)))
         order by id desc limit $5`,
-      [connectionId, query.targetType ?? null, query.targetKey ?? null, query.beforeId ?? null, limit],
+      [connectionId, query.targetType ?? null, query.targetKey ?? null, query.beforeId ?? null, limit, query.objectId ?? null],
     );
     return result.rows.map((row) => ({
       id: row.id,

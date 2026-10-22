@@ -74,7 +74,7 @@ export function saveTabs(userId: string, tabs: Tab[], storage: Storage | undefin
 }
 
 /** Params that only change the view of a screen; they do not make a separate screen tab. */
-const VIEW_PARAMS = ["tab", "kind", "depth", "dir", "disc"];
+const VIEW_PARAMS = ["tab", "kind", "depth", "dir", "disc", "addRelation"];
 
 export function tabPath(path: string): string {
   const at = path.indexOf("?");

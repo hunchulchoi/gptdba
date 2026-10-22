@@ -110,6 +110,9 @@ export function useCollectionWatcher(cid: string | undefined): void {
     const staleReads = succeededId !== null && cachedReads?.collectionId !== undefined && cachedReads.collectionId !== succeededId;
     if (finished || newPublished || staleReads) {
       void client.invalidateQueries({ queryKey: ["conn", cid, "data"] });
+      // Tagged-object lists are hydrated from the latest collection; the tag list counts only what overlays hold.
+      void client.invalidateQueries({ queryKey: ["conn", cid, "tag"] });
+      void client.invalidateQueries({ queryKey: ["conn", cid, "tags"] });
     }
     const started = client.getQueryData<string>(startedKey(cid));
     if (started !== undefined && latestId === started && !active) {

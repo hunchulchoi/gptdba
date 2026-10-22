@@ -13,6 +13,7 @@ import { ConnectionOverview } from "./pages/ConnectionOverview";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { ObjectPage } from "./pages/ObjectPage";
+import { TagPage } from "./pages/TagPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SchemaPage } from "./pages/SchemaPage";
 import { DiagramList } from "./pages/erd/DiagramList";
@@ -69,6 +70,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="s/:schema" element={<SchemaPage />} />
               <Route path="search" element={<SearchPage />} />
               <Route path="o/:oid" element={<ObjectPage />} />
+              <Route path="tags/:tag" element={<TagPage />} />
               <Route path="d" element={<DiagramList />} />
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />

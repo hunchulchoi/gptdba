@@ -166,6 +166,19 @@ export class InMemoryOverlayRepository implements OverlayRepository {
     if (duplicate) {
       throw new VersionConflictError(`relation ${state.label}`, null, duplicate.version);
     }
+    if (state.relationType === "virtual_fk") {
+      const sameEnds = [...data.relations.values()].find(
+        (r) =>
+          r.state.relationType === "virtual_fk" &&
+          r.state.sourceTableId === state.sourceTableId &&
+          (r.state.sourceColumnId ?? "") === (state.sourceColumnId ?? "") &&
+          r.state.targetTableId === state.targetTableId &&
+          (r.state.targetColumnId ?? "") === (state.targetColumnId ?? ""),
+      );
+      if (sameEnds) {
+        throw new VersionConflictError(`relation ${state.label}`, null, sameEnds.version);
+      }
+    }
     const at = now();
     const stored: StoredRelation = { id, version: 1, state, createdAt: at, updatedAt: at };
     data.relations.set(id, stored);
@@ -214,6 +227,7 @@ export class InMemoryOverlayRepository implements OverlayRepository {
     const before = query.beforeId === undefined ? Infinity : Number(query.beforeId);
     return this.of(connectionId)
       .history.filter((e) => (query.targetType === undefined || e.targetType === query.targetType) && (query.targetKey === undefined || e.targetKey === query.targetKey))
+      .filter((e) => query.objectId === undefined || touchesObject(e, query.objectId))
       .filter((e) => Number(e.id) < before)
       .sort((a, b) => Number(b.id) - Number(a.id))
       .slice(0, limit)
@@ -308,4 +322,16 @@ function relationState(input: OverlayRelationInput): RelationState {
       note: input.note === "" ? undefined : input.note,
     }).filter(([, v]) => v !== undefined),
   ) as unknown as RelationState;
+}
+
+/** Whether a history entry is about the object, one of its column overlays, or a relation with the object as an end. */
+function touchesObject(entry: OverlayHistoryEntry, objectId: string): boolean {
+  const state = (entry.after ?? entry.before ?? {}) as Record<string, unknown>;
+  if (entry.targetType === "object") {
+    return entry.targetKey === objectId;
+  }
+  if (entry.targetType === "column") {
+    return state.objectId === objectId;
+  }
+  return state.sourceTableId === objectId || state.targetTableId === objectId;
 }

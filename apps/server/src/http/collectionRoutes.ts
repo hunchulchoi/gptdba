@@ -4,6 +4,7 @@ import {
   AuthUser,
   CollectionJobStore,
   DiagramRepository,
+  FavoriteRepository,
   MetadataRepository,
   OverlayRepository,
   SchemaObjectKind,
@@ -18,6 +19,7 @@ import { SearchQueryService } from "../services/searchQueryService";
 import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
 import type { AuthDeps } from "./authRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
+import { registerOverlayRoutes } from "./overlayRoutes";
 
 export interface CollectionApiDeps {
   runner: CollectionRunner;
@@ -29,6 +31,12 @@ export interface CollectionApiDeps {
   search?: { service: SearchService; indexedCollectionId(connectionId: string): Promise<string | null> };
   /** Saved diagrams (GPTWEB-10). Without it the diagram and graph routes are not registered. */
   diagrams?: DiagramRepository;
+  /** Personal favorites (GPTWEB-11). Without it the overlay editing routes are not registered. */
+  favorites?: FavoriteRepository;
+  /** Refreshes the search documents of objects whose overlay changed (GPTWEB-11 §2.2); failures are only logged. */
+  refreshSearchObjects?: (connectionId: string, objectIds: string[]) => Promise<void>;
+  /** How long an overlay write waits for its search refresh (default 2000 ms). */
+  searchRefreshWaitMs?: number;
   /** Deadline of a connection test (default 15s). */
   testTimeoutMs?: number;
   /** Deadline of a DDL or preview call to the source database (default 30s). */
@@ -261,5 +269,9 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
 
   if (deps.diagrams) {
     registerDiagramRoutes(app, auth, { diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays });
+  }
+
+  if (deps.favorites) {
+    registerOverlayRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays, favorites: deps.favorites, refreshSearch: deps.refreshSearchObjects, refreshWaitMs: deps.searchRefreshWaitMs });
   }
 }

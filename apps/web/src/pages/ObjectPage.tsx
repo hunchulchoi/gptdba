@@ -6,6 +6,11 @@ import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { kindLabels, messages, usageLabels } from "../i18n/messages";
 import { RELATIONAL_KINDS, resolveTab, tabsFor, type ObjectTab } from "../lib/levels";
 import { urls } from "../lib/urls";
+import { useCanEdit, useFavorites, useToggleFavorite } from "../overlayQueries";
+import { ColumnRow } from "./overlay/ColumnRow";
+import { HistoryTab } from "./overlay/HistoryTab";
+import { ObjectOverlayEditor } from "./overlay/ObjectOverlayEditor";
+import { RelationsSection } from "./overlay/RelationsSection";
 import { useCollectionParam, useColumns, useDdl, useIndexes, useKeys, useObject, useRegisterTab } from "../queries";
 import { useRouteIds } from "../routeIds";
 
@@ -15,6 +20,7 @@ const tabLabels: Record<ObjectTab, string> = {
   keys: messages.keys,
   indexes: messages.indexes,
   ddl: messages.ddl,
+  history: messages.historyTab,
 };
 
 /** "table:public.orders" -> "public.orders" */
@@ -25,6 +31,8 @@ export function ObjectPage() {
   const col = useCollectionParam();
   const [params] = useSearchParams();
   const detail = useObject(cid, oid, col);
+  // Overlay writes target the latest collection; a past snapshot is read-only.
+  const canEdit = useCanEdit(cid) && col === undefined;
   useRegisterTab(detail.data?.object.name);
 
   if (detail.isPending) {
@@ -46,11 +54,15 @@ export function ObjectPage() {
     return `?${next.toString()}`;
   };
   return (
-    <section>
+    // Keyed: edit drafts and per-row editors belong to one (connection, object, collection) and never carry over.
+    <section key={`${cid}|${oid}|${col ?? ""}`}>
       <p className="crumbs">
         <Link to={urls.connection(cid, col)}>{messages.backToConnection}</Link>
       </p>
-      <h1>{object.name}</h1>
+      <div className="title-row">
+        <h1>{object.name}</h1>
+        <FavoriteStar cid={cid} oid={oid} />
+      </div>
       {RELATIONAL_KINDS.includes(object.kind) ? (
         <p>
           <Link to={urls.erd(cid, object.id, 1, col)}>{messages.erdOpenErd}</Link>
@@ -63,20 +75,44 @@ export function ObjectPage() {
           </Link>
         ))}
       </nav>
-      {tab === "overview" ? <Overview cid={cid} col={col} data={detail.data} /> : null}
-      {tab === "columns" ? <ColumnsTab cid={cid} oid={oid} col={col} /> : null}
-      {tab === "keys" ? <KeysTab cid={cid} oid={oid} col={col} /> : null}
+      {tab === "overview" ? <Overview cid={cid} oid={oid} col={col} data={detail.data} canEdit={canEdit} /> : null}
+      {tab === "columns" ? <ColumnsTab cid={cid} oid={oid} col={col} canEdit={canEdit} /> : null}
+      {tab === "keys" ? <KeysTab cid={cid} oid={oid} col={col} canEdit={canEdit} openAdd={params.get("addRelation") === "1"} /> : null}
       {tab === "indexes" ? <IndexesTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "ddl" ? <DdlTab cid={cid} oid={oid} col={col} /> : null}
+      {tab === "history" ? <HistoryTab cid={cid} oid={oid} kind={object.kind} col={col} /> : null}
     </section>
   );
 }
 
-function Overview({ cid, col, data }: { cid: string; col: string | undefined; data: NonNullable<ReturnType<typeof useObject>["data"]> }) {
+function FavoriteStar({ cid, oid }: { cid: string; oid: string }) {
+  const favorites = useFavorites(cid);
+  const toggle = useToggleFavorite(cid);
+  if (!favorites.isSuccess) {
+    return null;
+  }
+  const on = favorites.data.objectIds.includes(oid);
+  return (
+    <>
+      <button type="button" className="star" aria-pressed={on} aria-label={on ? messages.favoriteRemove : messages.favoriteAdd} disabled={toggle.isPending} onClick={() => toggle.mutate({ oid, on: !on })}>
+        {on ? "★" : "☆"}
+      </button>
+      {toggle.isError ? (
+        <span role="alert" className="state-error">
+          {messages.favoriteFailed}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function Overview({ cid, oid, col, data, canEdit }: { cid: string; oid: string; col: string | undefined; data: NonNullable<ReturnType<typeof useObject>["data"]>; canEdit: boolean }) {
   const { object, overlay, effectiveComment } = data;
   const relational = RELATIONAL_KINDS.includes(object.kind);
   const none = <span className="muted">{messages.none}</span>;
+  const [editing, setEditing] = useState(false);
   return (
+    <>
     <dl className="props">
       <dt>{messages.kind}</dt>
       <dd>{kindLabels[object.kind] ?? object.kind}</dd>
@@ -85,7 +121,16 @@ function Overview({ cid, col, data }: { cid: string; col: string | undefined; da
         <Link to={urls.schema(cid, object.schemaId, col)}>{object.schemaName}</Link>
       </dd>
       <dt>{messages.comment}</dt>
-      <dd>{effectiveComment ?? none}</dd>
+      <dd>
+        {effectiveComment ?? none}
+        {overlay?.comment ? <span className="muted"> ({messages.teamCommentWins})</span> : null}
+      </dd>
+      <dt>{messages.collectedComment}</dt>
+      <dd>{object.comment ?? none}</dd>
+      <dt>{messages.teamComment}</dt>
+      <dd>{overlay?.comment ?? none}</dd>
+      <dt>{messages.note}</dt>
+      <dd>{overlay?.note ?? none}</dd>
       {object.signature ? (
         <>
           <dt>{messages.signature}</dt>
@@ -125,7 +170,7 @@ function Overview({ cid, col, data }: { cid: string; col: string | undefined; da
           <ul className="tags">
             {overlay.tags.map((t) => (
               <li key={t} className="badge">
-                {t}
+                <Link to={urls.tag(cid, t)}>{t}</Link>
               </li>
             ))}
           </ul>
@@ -134,10 +179,19 @@ function Overview({ cid, col, data }: { cid: string; col: string | undefined; da
         )}
       </dd>
     </dl>
+    {canEdit && !editing ? (
+      <p>
+        <button type="button" onClick={() => setEditing(true)}>
+          {messages.edit}
+        </button>
+      </p>
+    ) : null}
+    {canEdit && editing ? <ObjectOverlayEditor cid={cid} oid={oid} overlay={overlay} onDone={() => setEditing(false)} /> : null}
+    </>
   );
 }
 
-function ColumnsTab({ cid, oid, col }: { cid: string; oid: string; col: string | undefined }) {
+function ColumnsTab({ cid, oid, col, canEdit }: { cid: string; oid: string; col: string | undefined; canEdit: boolean }) {
   const columns = useColumns(cid, oid, col, true);
   if (columns.isPending) {
     return <Loading />;
@@ -158,18 +212,14 @@ function ColumnsTab({ cid, oid, col }: { cid: string; oid: string; col: string |
           <th>{messages.colNullable}</th>
           <th>{messages.colDefault}</th>
           <th>{messages.colComment}</th>
+          <th>{messages.colNote}</th>
+          <th>{messages.colMarks}</th>
+          {canEdit ? <th /> : null}
         </tr>
       </thead>
       <tbody>
         {columns.data.columns.map((c) => (
-          <tr key={c.id}>
-            <td>{c.ordinal}</td>
-            <td>{c.name}</td>
-            <td>{c.dataType}</td>
-            <td>{c.nullable ? messages.yes : messages.no}</td>
-            <td>{c.defaultValue ?? ""}</td>
-            <td>{c.effectiveComment ?? ""}</td>
-          </tr>
+          <ColumnRow key={c.id} cid={cid} oid={oid} c={c} canEdit={canEdit} />
         ))}
       </tbody>
     </table>
@@ -179,7 +229,7 @@ function ColumnsTab({ cid, oid, col }: { cid: string; oid: string; col: string |
 const nameMap = (columns: ColumnDto[] | undefined) => new Map((columns ?? []).map((c) => [c.id, c.name]));
 const names = (ids: string[], map: Map<string, string>) => ids.map((id) => map.get(id) ?? id);
 
-function KeysTab({ cid, oid, col }: { cid: string; oid: string; col: string | undefined }) {
+function KeysTab({ cid, oid, col, canEdit, openAdd }: { cid: string; oid: string; col: string | undefined; canEdit: boolean; openAdd: boolean }) {
   const keys = useKeys(cid, oid, col, true);
   const columns = useColumns(cid, oid, col, true);
   if (keys.isPending) {
@@ -209,6 +259,7 @@ function KeysTab({ cid, oid, col }: { cid: string; oid: string; col: string | un
       </section>
       <FkSection title={messages.fkOutgoing} fks={outgoing} direction="outgoing" cid={cid} col={col} local={local} />
       <FkSection title={messages.fkIncoming} fks={incoming} direction="incoming" cid={cid} col={col} local={local} />
+      <RelationsSection cid={cid} oid={oid} col={col} canEdit={canEdit} openAdd={openAdd} />
     </div>
   );
 }

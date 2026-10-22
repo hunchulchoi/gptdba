@@ -1,4 +1,4 @@
-import { ColumnMetadata, MetadataRepository, OperationCancelledError, OperationContext, OverlayRepository, SchemaObjectMetadata, SearchDocument } from "@gptdba/core";
+import { ColumnMetadata, ColumnMetadataOverlay, MetadataRepository, OperationCancelledError, OperationContext, OverlayRepository, SchemaObjectMetadata, SearchDocument } from "@gptdba/core";
 import type { RunnerLogger } from "./collectionRunner";
 
 /** What the indexer needs from the search index (the Postgres backend implements it). */
@@ -7,6 +7,13 @@ export interface SearchIndexStore {
   indexedCollectionId(connectionId: string): Promise<string | null>;
   /** Replaces the connection's documents atomically (see `PostgresLexicalSearchBackend.replaceConnection`). */
   replaceConnection(connectionId: string, collectionId: string, batches: AsyncIterable<SearchDocument[]>, ctx?: OperationContext): Promise<void>;
+  /**
+   * Upserts single documents (GPTWEB-11) only while the index still reflects `collectionId`; false = skipped because
+   * a different collection is indexed (a newer full index must not be overwritten). Leaves the marker untouched.
+   */
+  indexIfCurrent?(docs: SearchDocument[], collectionId: string, ctx?: OperationContext): Promise<boolean>;
+  /** Last write time (epoch ms) of each indexed object's document; lets the reconcile find overlay edits that never reached the index. */
+  documentTimes?(connectionId: string): Promise<Map<string, number>>;
 }
 
 export interface SearchIndexerDeps {
@@ -57,12 +64,27 @@ export class SearchIndexer {
    * next batch boundary), so a stuck run cannot block later ones.
    */
   reindex(connectionId: string, options: ReindexOptions = {}): Promise<ReindexResult> {
+    return this.schedule(connectionId, options.signal, () => this.run(connectionId, options));
+  }
+
+  /**
+   * Refreshes the documents of just these objects from the latest collection (GPTWEB-11: an overlay edit should be
+   * searchable at once). Queues behind work for the same connection and takes an indexing slot like `reindex`.
+   * Skipped (`skipped`) when the index does not reflect the latest collection yet: the pending full reindex reads the
+   * overlays itself. Objects missing from the collection are left alone.
+   */
+  refreshObjects(connectionId: string, objectIds: string[], options: { signal?: AbortSignal } = {}): Promise<{ status: "refreshed" | "skipped"; count: number }> {
+    const ids = [...new Set(objectIds)];
+    return this.schedule(connectionId, options.signal, () => this.refresh(connectionId, ids, options.signal));
+  }
+
+  private schedule<T>(connectionId: string, signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(connectionId);
     const run = (async () => {
       if (previous && !previous.signal?.aborted) {
         await previous.promise.catch(() => undefined);
       }
-      await this.acquire(options.signal);
+      await this.acquire(signal);
       // An aborted run is rolling back; it gives its slot back at once so a stuck query cannot starve the others.
       let held = true;
       const give = (): void => {
@@ -71,15 +93,15 @@ export class SearchIndexer {
           this.release();
         }
       };
-      options.signal?.addEventListener("abort", give, { once: true });
+      signal?.addEventListener("abort", give, { once: true });
       try {
-        return await this.run(connectionId, options);
+        return await work();
       } finally {
-        options.signal?.removeEventListener("abort", give);
+        signal?.removeEventListener("abort", give);
         give();
       }
     })();
-    const entry = { promise: run.catch(() => undefined), signal: options.signal };
+    const entry = { promise: run.catch(() => undefined), signal };
     this.tails.set(connectionId, entry);
     void entry.promise.then(() => {
       if (this.tails.get(connectionId) === entry) {
@@ -87,6 +109,71 @@ export class SearchIndexer {
       }
     });
     return run;
+  }
+
+  /**
+   * A per-object refresh that failed (or never ran) leaves a document older than its overlay. Finds objects whose
+   * object or column overlay was written after their document (or that have no document) and refreshes them. Overlay
+   * deletions leave nothing to compare and are not repaired here.
+   */
+  private async repairStale(connectionId: string, signal: AbortSignal | undefined): Promise<void> {
+    const store = this.deps.store;
+    if (!store.documentTimes || !store.indexIfCurrent) {
+      return;
+    }
+    try {
+      const times = await store.documentTimes(connectionId);
+      const stale = new Set<string>();
+      const consider = (objectId: string | undefined, updatedAt: string): void => {
+        const written = objectId === undefined ? undefined : times.get(objectId);
+        if (objectId !== undefined && (written === undefined || Date.parse(updatedAt) >= written)) {
+          stale.add(objectId);
+        }
+      };
+      for (const entry of await this.deps.overlays.listObjectOverlays(connectionId)) {
+        consider(entry.value.objectId ?? entry.value.tableId, entry.value.updatedAt);
+      }
+      for (const entry of await this.deps.overlays.listColumnOverlays(connectionId)) {
+        consider(entry.value.objectId, entry.value.updatedAt);
+      }
+      if (stale.size > 0) {
+        const result = await this.refresh(connectionId, [...stale], signal);
+        this.log.info({ connectionId, candidates: stale.size, refreshed: result.count }, "search documents repaired after overlay edits");
+      }
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      this.log.warn({ connectionId, errorName: (error as Error)?.name }, "search document repair failed");
+    }
+  }
+
+  private async refresh(connectionId: string, objectIds: string[], signal: AbortSignal | undefined): Promise<{ status: "refreshed" | "skipped"; count: number }> {
+    const store = this.deps.store;
+    const reader = this.deps.metadata.forConnection(connectionId);
+    const latest = await reader.getLatestCollection();
+    if (!store.indexIfCurrent || !latest || (await store.indexedCollectionId(connectionId)) !== latest.id) {
+      return { status: "skipped", count: 0 };
+    }
+    const docs: SearchDocument[] = [];
+    for (const objectId of objectIds) {
+      if (signal?.aborted) {
+        throw new OperationCancelledError("search index");
+      }
+      const object = (await reader.getSchemaObject(objectId, { collectionId: latest.id })).data;
+      if (!object) {
+        continue;
+      }
+      const columns = object.kind === "table" || object.kind === "view" ? ((await reader.getColumns([object.id], { collectionId: latest.id })).data[object.id] ?? []) : [];
+      const overlay = await this.deps.overlays.getObjectOverlay(connectionId, object.id);
+      const columnOverlays = new Map((await this.deps.overlays.listColumnOverlays(connectionId, object.id)).map((entry) => [entry.value.columnId, entry.value]));
+      docs.push(toDocument(connectionId, latest.id, object, columns, overlay?.value, columnOverlays));
+    }
+    if (docs.length > 0 && !(await store.indexIfCurrent(docs, latest.id, { signal }))) {
+      this.log.warn({ connectionId, collectionId: latest.id }, "search refresh skipped: the index moved to another collection");
+      return { status: "skipped", count: 0 };
+    }
+    return { status: "refreshed", count: docs.length };
   }
 
   private acquire(signal: AbortSignal | undefined): Promise<void> {
@@ -130,6 +217,7 @@ export class SearchIndexer {
       return { status: "no_collection" };
     }
     if (!options.force && (await this.deps.store.indexedCollectionId(connectionId)) === latest.id) {
+      await this.repairStale(connectionId, options.signal);
       return { status: "current", collectionId: latest.id };
     }
     // Read phase first, write transaction after: the write holds one pool client and must never wait for another.
@@ -146,6 +234,7 @@ export class SearchIndexer {
     const reader = this.deps.metadata.forConnection(connectionId);
     // Overlays are keyed by object and survive recollection; one list read, then looked up per object.
     const overlays = new Map((await this.deps.overlays.listObjectOverlays(connectionId)).map((entry) => [entry.value.objectId ?? entry.value.tableId, entry.value]));
+    const columnOverlays = new Map((await this.deps.overlays.listColumnOverlays(connectionId)).map((entry) => [entry.value.columnId, entry.value]));
     let cursor: string | undefined;
     do {
       if (signal?.aborted) {
@@ -154,7 +243,7 @@ export class SearchIndexer {
       const page = await reader.listSchemaObjects({ collectionId, limit: this.batchSize, ...(cursor === undefined ? {} : { cursor }) });
       const relational = page.data.filter((object) => object.kind === "table" || object.kind === "view").map((object) => object.id);
       const columns = relational.length === 0 ? {} : (await reader.getColumns(relational, { collectionId })).data;
-      yield page.data.map((object) => toDocument(connectionId, collectionId, object, columns[object.id] ?? [], overlays.get(object.id)));
+      yield page.data.map((object) => toDocument(connectionId, collectionId, object, columns[object.id] ?? [], overlays.get(object.id), columnOverlays));
       cursor = page.nextCursor;
     } while (cursor !== undefined);
   }
@@ -166,8 +255,10 @@ function toDocument(
   object: SchemaObjectMetadata,
   columns: ColumnMetadata[],
   overlay: { comment?: string; note?: string; tags?: string[] } | undefined,
+  columnOverlays: Map<string, ColumnMetadataOverlay>,
 ): SearchDocument {
-  const text = [object.comment, overlay?.comment, overlay?.note, ...columns.map((column) => column.comment)].filter((part): part is string => typeof part === "string" && part !== "").join("\n");
+  const columnText = columns.flatMap((column) => [column.comment, columnOverlays.get(column.id)?.comment, columnOverlays.get(column.id)?.note]);
+  const text = [object.comment, overlay?.comment, overlay?.note, ...columnText].filter((part): part is string => typeof part === "string" && part !== "").join("\n");
   return {
     connectionId,
     collectionId,

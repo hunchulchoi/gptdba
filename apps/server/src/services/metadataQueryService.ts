@@ -21,6 +21,7 @@ import {
   isRelationalObject,
   isRoutineObject,
 } from "@gptdba/core";
+import { toColumnOverlayDto, toObjectOverlayDto } from "./overlayDto";
 
 export interface MetadataQuery {
   collectionId?: string;
@@ -79,19 +80,7 @@ export class MetadataQueryService {
     const { object, collectionId } = await this.find(reader, objectId, query);
     const schemas = await reader.listSchemas({ collectionId });
     const stored = await this.deps.overlays.getObjectOverlay(connectionId, objectId);
-    let overlay: ObjectOverlayDto | null = null;
-    if (stored) {
-      const value = stored.value;
-      overlay = {
-        version: stored.version,
-        ...(value.usageStatus === undefined ? {} : { usageStatus: value.usageStatus }),
-        ...(value.usageStatusSource === undefined ? {} : { usageStatusSource: value.usageStatusSource }),
-        ...(value.comment === undefined ? {} : { comment: value.comment }),
-        ...(value.note === undefined ? {} : { note: value.note }),
-        tags: value.tags ?? [],
-        updatedAt: value.updatedAt,
-      };
-    }
+    const overlay: ObjectOverlayDto | null = stored ? toObjectOverlayDto(stored) : null;
     const effectiveComment = overlay?.comment ?? object.comment;
     return { connectionId, collectionId, object: toObjectDto(object, namesOf(schemas.data)), overlay, ...(effectiveComment === undefined ? {} : { effectiveComment }) };
   }
@@ -104,16 +93,7 @@ export class MetadataQueryService {
     const overlays = new Map((await this.deps.overlays.listColumnOverlays(connectionId, objectId)).map((entry) => [entry.value.columnId, entry]));
     const dtos: ColumnDto[] = columns.map((column) => {
       const stored = overlays.get(column.id);
-      const overlay = stored
-        ? {
-            version: stored.version,
-            ...(stored.value.comment === undefined ? {} : { comment: stored.value.comment }),
-            ...(stored.value.note === undefined ? {} : { note: stored.value.note }),
-            personalInfo: stored.value.personalInfo ?? false,
-            encrypted: stored.value.encrypted ?? false,
-            updatedAt: stored.value.updatedAt,
-          }
-        : null;
+      const overlay = stored ? toColumnOverlayDto(stored) : null;
       const effectiveComment = overlay?.comment ?? column.comment;
       return {
         id: column.id,

@@ -8,6 +8,7 @@ import { kindLabels, messages } from "../../i18n/messages";
 import { layoutWithFixed, nodeSize, type Positions } from "../../lib/erdLayout";
 import { loadErdState, saveErdState, type ErdViewState } from "../../lib/erdState";
 import { urls } from "../../lib/urls";
+import { useCanEdit } from "../../overlayQueries";
 import { ErdNode, type ErdFlowNode } from "./ErdNode";
 import { useLayoutSaver } from "./useLayoutSaver";
 
@@ -337,6 +338,7 @@ function Inner(props: WorkspaceProps) {
 function NodePanel({ cid, col, node, graph, editable, onAddNeighbours, onRemove, onClose }: { cid: string; col: string | undefined; node: GraphNodeDto; graph: GraphResponseDto; editable: boolean; onAddNeighbours: (id: string) => void; onRemove?: (ids: string[]) => void; onClose: () => void }) {
   const names = new Map(graph.nodes.map((n) => [n.id, n.name]));
   const related = graph.edges.filter((e) => e.source === node.id || e.target === node.id);
+  const canEditRelations = useCanEdit(cid) && col === undefined && (node.kind === "table" || node.kind === "view");
   return (
     <aside className="erd-panel" aria-label={messages.erdPanel}>
       <div className="erd-panel-head">
@@ -369,6 +371,12 @@ function NodePanel({ cid, col, node, graph, editable, onAddNeighbours, onRemove,
       ) : null}
       <p>
         <Link to={urls.object(cid, node.id, col)}>{messages.erdOpenDetail}</Link>
+        {canEditRelations ? (
+          <>
+            {" "}
+            <Link to={urls.addRelation(cid, node.id)}>{messages.erdAddRelation}</Link>
+          </>
+        ) : null}
       </p>
       <p className="erd-panel-actions">
         <button type="button" onClick={() => onAddNeighbours(node.id)}>

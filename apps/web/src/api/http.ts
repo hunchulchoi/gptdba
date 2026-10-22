@@ -4,6 +4,8 @@ export class ApiRequestError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Parsed JSON body of the failed response (e.g. `current` of a 409 VERSION_CONFLICT). */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -59,7 +61,7 @@ export function createHttp(fetchImpl: FetchLike = (input, init) => fetch(input, 
       parsed = undefined;
     }
     const apiError = readApiError(parsed);
-    throw new ApiRequestError(response.status, apiError?.code ?? `HTTP_${response.status}`, apiError?.message ?? `HTTP ${response.status}`);
+    throw new ApiRequestError(response.status, apiError?.code ?? `HTTP_${response.status}`, apiError?.message ?? `HTTP ${response.status}`, parsed);
   }
   return {
     get: (path) => request("GET", path),
