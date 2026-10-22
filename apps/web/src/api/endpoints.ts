@@ -1,6 +1,7 @@
 import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core";
 import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
+import type { ColumnOverlayDto, ColumnOverlayWriteDto, FavoritesResponse, HistoryResponse, ObjectOverlayDto, ObjectOverlayWriteDto, RelationDto, RelationsResponse, RelationWriteDto, TaggedObjectsResponse, TagsResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
 const enc = encodeURIComponent;
@@ -38,6 +39,17 @@ export const paths = {
   diagram: (cid: string, did: string) => `${base(cid)}/diagrams/${enc(did)}`,
   diagramLayout: (cid: string, did: string) => `${base(cid)}/diagrams/${enc(did)}/layout`,
   diagramGraph: (cid: string, did: string, collection?: string) => `${base(cid)}/diagrams/${enc(did)}/graph${query({ collection })}`,
+  // GPTWEB-11: team overlay (latest data, no `collection`)
+  objectOverlay: (cid: string, oid: string, expectedVersion?: number) => `${base(cid)}/overlays/objects/${enc(oid)}${query({ expectedVersion })}`,
+  columnOverlay: (cid: string, colId: string, expectedVersion?: number) => `${base(cid)}/overlays/columns/${enc(colId)}${query({ expectedVersion })}`,
+  relations: (cid: string, objectId?: string) => `${base(cid)}/overlays/relations${query({ objectId })}`,
+  relation: (cid: string, rid: string, expectedVersion?: number) => `${base(cid)}/overlays/relations/${enc(rid)}${query({ expectedVersion })}`,
+  history: (cid: string, opts: { objectId: string; limit?: number; before?: string }) =>
+    `${base(cid)}/overlays/history${query({ objectId: opts.objectId, limit: opts.limit, before: opts.before })}`,
+  tags: (cid: string) => `${base(cid)}/overlays/tags`,
+  taggedObjects: (cid: string, tag: string) => `${base(cid)}/overlays/objects${query({ tag })}`,
+  favorites: (cid: string) => `${base(cid)}/favorites`,
+  favorite: (cid: string, oid: string) => `${base(cid)}/favorites/${enc(oid)}`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -86,5 +98,18 @@ export function createApi(http: Http) {
     patchLayout: (cid: string, did: string, patch: LayoutPatch) => http.patch<DiagramLayout | undefined>(paths.diagramLayout(cid, did), patch),
     deleteDiagram: (cid: string, did: string) => http.delete<void>(paths.diagram(cid, did)),
     diagramGraph: (cid: string, did: string, collection?: string) => http.get<GraphResponseDto>(paths.diagramGraph(cid, did, collection)),
+    putObjectOverlay: (cid: string, oid: string, body: ObjectOverlayWriteDto) => http.put<{ overlay: ObjectOverlayDto }>(paths.objectOverlay(cid, oid), body),
+    deleteObjectOverlay: (cid: string, oid: string, expectedVersion: number) => http.delete<void>(paths.objectOverlay(cid, oid, expectedVersion)),
+    putColumnOverlay: (cid: string, colId: string, body: ColumnOverlayWriteDto) => http.put<{ overlay: ColumnOverlayDto }>(paths.columnOverlay(cid, colId), body),
+    relations: (cid: string, objectId?: string) => http.get<RelationsResponse>(paths.relations(cid, objectId)),
+    createRelation: (cid: string, body: RelationWriteDto) => http.post<RelationDto>(paths.relations(cid), body),
+    updateRelation: (cid: string, rid: string, body: RelationWriteDto) => http.put<RelationDto>(paths.relation(cid, rid), body),
+    deleteRelation: (cid: string, rid: string, expectedVersion: number) => http.delete<void>(paths.relation(cid, rid, expectedVersion)),
+    history: (cid: string, opts: Parameters<typeof paths.history>[1]) => http.get<HistoryResponse>(paths.history(cid, opts)),
+    tags: (cid: string) => http.get<TagsResponse>(paths.tags(cid)),
+    taggedObjects: (cid: string, tag: string) => http.get<TaggedObjectsResponse>(paths.taggedObjects(cid, tag)),
+    favorites: (cid: string) => http.get<FavoritesResponse>(paths.favorites(cid)),
+    addFavorite: (cid: string, oid: string) => http.put<void>(paths.favorite(cid, oid)),
+    removeFavorite: (cid: string, oid: string) => http.delete<void>(paths.favorite(cid, oid)),
   };
 }

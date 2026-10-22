@@ -6,6 +6,7 @@ import { loggerOptions } from "./http/logging";
 import { CollectionRunner } from "./jobs/collectionRunner";
 import { Collector } from "./jobs/collector";
 import { SearchIndexer } from "./jobs/searchIndexer";
+import { PostgresFavoriteRepository } from "./store/postgres/postgresFavoriteRepository";
 import { PostgresLexicalSearchBackend } from "./store/postgres/postgresLexicalSearchBackend";
 import { PostgresCollectorLock } from "./store/postgres/postgresCollectorLock";
 import { PostgresCollectionJobStore } from "./store/postgres/postgresCollectionJobStore";
@@ -134,6 +135,9 @@ async function main(): Promise<void> {
       metadata,
       overlays,
       diagrams: new PostgresDiagramRepository(pool, storeOptions),
+      favorites: new PostgresFavoriteRepository(pool, storeOptions),
+      searchRefreshWaitMs: positiveInt("GPTDBA_SEARCH_REFRESH_WAIT_MS", 2000),
+      refreshSearchObjects: (connectionId, objectIds) => searchIndexer.refreshObjects(connectionId, objectIds).then(() => undefined),
       adapters,
       search: { service: new SearchService([searchBackend]), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),

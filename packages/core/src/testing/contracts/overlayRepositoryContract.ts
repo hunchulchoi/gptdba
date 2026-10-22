@@ -14,7 +14,7 @@ export interface OverlayRepositoryHarness {
   cleanup?(): Promise<void>;
 }
 
-const LABELS = ["create", "stale", "merge", "usage", "iso-A", "iso-B", "history", "tags", "delete", "column", "relation", "recollect", "limits"];
+const LABELS = ["create", "stale", "merge", "usage", "iso-A", "iso-B", "history", "tags", "delete", "column", "relation", "recollect", "limits", "objhistory", "vfk"];
 const UUID = "6f1c1c1e-4a9b-4c1d-8f0e-0a1b2c3d4e5f";
 
 /**
@@ -192,6 +192,42 @@ export function describeOverlayRepositoryContract(name: string, makeRepo: () => 
         expect(secondPage.map((e) => e.version)).toEqual([2, 1]);
         expect((await repo.listHistory(cid("limits"), { targetType: "column" })).map((e) => e.targetKey)).toEqual(["column:p.id"]);
         expect((await repo.listHistory(cid("limits"))).length).toBe(5);
+      });
+    });
+
+    describe("history of an object (GPTWEB-11)", () => {
+      it("filters the object, its column overlays and relations touching it, deleted ones included, with paging", async () => {
+        const c = cid("objhistory");
+        await repo.putObjectOverlay(c, "table:a", { note: "1" }, null);
+        await repo.putObjectOverlay(c, "table:z", { note: "z1" }, null);
+        await repo.putColumnOverlay(c, "column:a.id", { note: "c" }, null, { objectId: "table:a" });
+        await repo.putColumnOverlay(c, "column:z.id", { note: "c" }, null, { objectId: "table:z" });
+        const into = await repo.addRelation(c, { relationType: "semantic", sourceTableId: "table:z", targetTableId: "table:a", label: "into a" });
+        const other = await repo.addRelation(c, { relationType: "semantic", sourceTableId: "table:z", targetTableId: "table:y", label: "unrelated" });
+        await repo.deleteRelation(c, into.value.id, 1);
+        await repo.putObjectOverlay(c, "table:z", { note: "z2" }, 1);
+        await repo.deleteRelation(c, other.value.id, 1);
+        await repo.putObjectOverlay(c, "table:a", { note: "2" }, 1);
+
+        const all = await repo.listHistory(c, { objectId: "table:a" });
+        expect(all.map((e) => `${e.targetType}:${e.action}`)).toEqual(["object:update", "relation:delete", "relation:create", "column:create", "object:create"]);
+        const first = await repo.listHistory(c, { objectId: "table:a", limit: 2 });
+        const rest = await repo.listHistory(c, { objectId: "table:a", limit: 2, beforeId: first[1].id });
+        expect([...first, ...rest].map((e) => e.id)).toEqual(all.slice(0, 4).map((e) => e.id));
+        expect((await repo.listHistory(c, { objectId: "table:a", limit: 2, beforeId: rest[1].id })).map((e) => e.id)).toEqual([all[4].id]);
+        expect(await repo.listHistory(c, { objectId: "table:nope" })).toEqual([]);
+      });
+    });
+
+    describe("virtual foreign key endpoints", () => {
+      it("are unique whatever the label; semantic relations and other column pairs are not affected", async () => {
+        const c = cid("vfk");
+        const fk = { relationType: "virtual_fk" as const, sourceTableId: "table:a", sourceColumnId: "column:a.x", targetTableId: "table:b", targetColumnId: "column:b.y" };
+        await repo.addRelation(c, { ...fk, label: "one" });
+        await expect(repo.addRelation(c, { ...fk, label: "two" })).rejects.toMatchObject({ code: "VERSION_CONFLICT", expected: null });
+        await repo.addRelation(c, { ...fk, targetColumnId: "column:b.z", label: "two" });
+        await repo.addRelation(c, { relationType: "semantic", sourceTableId: "table:a", sourceColumnId: "column:a.x", targetTableId: "table:b", targetColumnId: "column:b.y", label: "two" });
+        expect(await repo.listRelations(c)).toHaveLength(3);
       });
     });
 

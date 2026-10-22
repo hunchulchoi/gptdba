@@ -5,6 +5,7 @@ import { messages, kindLabels } from "../i18n/messages";
 import { KIND_ORDER } from "../lib/levels";
 import { useRouteIds } from "../routeIds";
 import { urls } from "../lib/urls";
+import { useFavorites } from "../overlayQueries";
 import { useCollectionRaw, useConnections, useObject, useObjects, useSchemas } from "../queries";
 import { isStatus } from "./QueryError";
 
@@ -50,6 +51,8 @@ function ConnectionTree({ cid }: { cid: string }) {
   const schemas = useSchemas(cid, col, valid);
   const current = useObject(cid, oid, col, valid).data?.object;
   const [toggled, setToggled] = useState<Overrides>({});
+  const [favOnly, setFavOnly] = useState(false);
+  const favorites = useFavorites(cid).data?.objectIds;
   const activeSchemaId = currentSchema ?? current?.schemaId;
   // Expansion state is per (connection, collection); a manual change to the current ancestry only holds for that navigation.
   const scope = `${cid}|${col ?? ""}|`;
@@ -73,7 +76,34 @@ function ConnectionTree({ cid }: { cid: string }) {
     return isStatus(schemas.error, 404) || isStatus(schemas.error, 401) ? null : <p className="muted tree-hint">{messages.loadFailed}</p>;
   }
 
+  const filter = (
+    <label className="tree-fav">
+      <input type="checkbox" checked={favOnly} onChange={(e) => setFavOnly(e.target.checked)} /> {messages.favoritesOnly}
+    </label>
+  );
+  if (favOnly) {
+    return (
+      <div>
+        {filter}
+        {(favorites ?? []).length === 0 ? (
+          <p className="muted tree-hint">{messages.noFavorites}</p>
+        ) : (
+          <ul>
+            {(favorites ?? []).map((id) => (
+              <li key={id}>
+                <Link to={urls.object(cid, id, col)} aria-current={id === oid ? "page" : undefined} className={id === oid ? "current" : undefined}>
+                  {id.replace(/^[a-z]+:/, "")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
   return (
+    <div>
+    {filter}
     <ul>
       {schemas.data.schemas.map((s) => {
         const key = `s:${s.id}`;
@@ -94,6 +124,7 @@ function ConnectionTree({ cid }: { cid: string }) {
         );
       })}
     </ul>
+    </div>
   );
 }
 

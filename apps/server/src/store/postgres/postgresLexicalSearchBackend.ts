@@ -117,6 +117,52 @@ export class PostgresLexicalSearchBackend implements SearchBackend {
     );
   }
 
+  /** Serializes full replacements and single-document refreshes of one connection, across processes. */
+  private async lockConnectionIndex(client: PoolClient, connectionId: string): Promise<void> {
+    await client.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${this.t("search_index_state")}:${connectionId}`]);
+  }
+
+  /**
+   * Upserts single documents (an overlay edit) only while the connection's index still reflects `collectionId`, the
+   * collection the documents were built from. A newer full index (maybe written by another instance) must not be
+   * overwritten with older content: then nothing is written and false is returned.
+   */
+  async indexIfCurrent(docs: SearchDocument[], collectionId: string, ctx?: OperationContext): Promise<boolean> {
+    throwIfCancelled(ctx);
+    const connectionIds = new Set(docs.map((doc) => doc.connectionId));
+    if (docs.length === 0) {
+      return true;
+    }
+    if (connectionIds.size !== 1 || docs.some((doc) => doc.collectionId !== collectionId)) {
+      throw new InvalidArgumentError("Documents must belong to one connection and the given collection");
+    }
+    const connectionId = docs[0].connectionId;
+    if (!UUID_PATTERN.test(connectionId)) {
+      throw new InvalidArgumentError("Malformed connection id");
+    }
+    return this.writeTransaction(ctx?.signal, async (client) => {
+      await this.lockConnectionIndex(client, connectionId);
+      const state = await client.query<{ collection_id: string }>(`select collection_id from ${this.t("search_index_state")} where connection_id = $1`, [connectionId]);
+      if (state.rows[0]?.collection_id !== collectionId) {
+        return false;
+      }
+      for (let i = 0; i < docs.length; i += this.batchSize) {
+        await this.upsert(client, docs.slice(i, i + this.batchSize));
+        throwIfCancelled(ctx);
+      }
+      return true;
+    });
+  }
+
+  /** When each indexed object's document was last written (epoch ms), for repairing refreshes that failed. */
+  async documentTimes(connectionId: string): Promise<Map<string, number>> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return new Map();
+    }
+    const result = await runQuery<{ object_key: string; at: Date }>(this.pool, `select object_key, updated_at as at from ${this.t("search_documents")} where connection_id = $1`, [connectionId]);
+    return new Map(result.rows.map((row) => [row.object_key, row.at.getTime()]));
+  }
+
   /**
    * The collection the connection's index reflects, or null when it was never indexed. Kept in `search_index_state`
    * (written by `replaceConnection`), so a collection without objects still counts as indexed.
@@ -144,6 +190,7 @@ export class PostgresLexicalSearchBackend implements SearchBackend {
       throw new InvalidArgumentError("Malformed connection id");
     }
     await this.writeTransaction(ctx?.signal, async (client) => {
+      await this.lockConnectionIndex(client, connectionId);
       for await (const batch of batches) {
         throwIfCancelled(ctx);
         for (let i = 0; i < batch.length; i += this.batchSize) {

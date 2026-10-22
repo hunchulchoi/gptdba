@@ -16,21 +16,21 @@ export const KIND_ORDER = ["table", "view", "procedure", "function", "package", 
 
 export const RELATIONAL_KINDS: readonly string[] = ["table", "view"];
 
-export type ObjectTab = "overview" | "columns" | "keys" | "indexes" | "ddl";
+export type ObjectTab = "overview" | "columns" | "keys" | "indexes" | "ddl" | "history";
 
 /** Which tabs an object kind has, first = default. */
 export const KIND_TABS: Record<string, readonly ObjectTab[]> = {
-  table: ["overview", "columns", "keys", "indexes", "ddl"],
-  view: ["overview", "columns", "ddl"],
-  procedure: ["overview", "ddl"],
-  function: ["overview", "ddl"],
-  package: ["overview", "ddl"],
-  trigger: ["overview", "ddl"],
-  sequence: ["overview", "ddl"],
+  table: ["overview", "columns", "keys", "indexes", "ddl", "history"],
+  view: ["overview", "columns", "ddl", "history"],
+  procedure: ["overview", "ddl", "history"],
+  function: ["overview", "ddl", "history"],
+  package: ["overview", "ddl", "history"],
+  trigger: ["overview", "ddl", "history"],
+  sequence: ["overview", "ddl", "history"],
 };
 
 export function tabsFor(kind: string): readonly ObjectTab[] {
-  return KIND_TABS[kind] ?? ["overview", "ddl"];
+  return KIND_TABS[kind] ?? ["overview", "ddl", "history"];
 }
 
 /** A `?tab=` value the kind does not have (or garbage) falls back to the first tab. */

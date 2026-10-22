@@ -93,6 +93,11 @@ export interface OverlayHistoryEntry {
 export interface OverlayHistoryQuery {
   targetType?: OverlayTargetType;
   targetKey?: string;
+  /**
+   * Everything about one object: its own entries, entries of its column overlays (snapshot objectId) and of the
+   * relations that have it as source or target (from the before/after snapshot, so deleted ones are included).
+   */
+  objectId?: string;
   /** Default 100, max 1000. */
   limit?: number;
   /** Only entries older than this history id (paging, newest first). */
@@ -140,7 +145,8 @@ export interface OverlayRepository {
   getRelation(connectionId: string, relationId: string): Promise<VersionedOverlay<OverlayRelation> | undefined>;
   /**
    * Creates a relation (version 1). A relation with the same type, endpoints (object + column) and label already
-   * existing is a VersionConflictError(expected null), so the same link cannot be stored twice.
+   * existing is a VersionConflictError(expected null), so the same link cannot be stored twice. Virtual foreign keys
+   * are unique by endpoints alone (any label), checked atomically with the insert.
    */
   addRelation(connectionId: string, input: OverlayRelationInput, options?: RelationWriteOptions): Promise<VersionedOverlay<OverlayRelation>>;
   /** Only label and note change; a label that makes the relation equal to another one is a VersionConflictError. */

@@ -142,3 +142,21 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .react-flow__edge-text { fill: var(--muted); font-size: 10px; }
 .react-flow__arrowhead polyline { stroke: var(--muted); fill: var(--muted); }
 .react-flow { --xy-background-color: var(--surface); --xy-node-color: var(--text); --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--text); --xy-controls-button-border-color: var(--border); }
+
+/* ── GPTWEB-11: team overlay ── */
+.overlay-form { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin: 8px 0; max-width: 640px; }
+.overlay-form label { display: flex; flex-direction: column; gap: 2px; }
+.overlay-form textarea { min-height: 60px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.form-actions { display: flex; gap: 8px; margin: 4px 0; }
+.conflict { background: var(--warn-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.conflict td[data-side="mine"] { color: var(--accent); }
+.badge-pii { color: var(--danger); border-color: var(--danger); }
+.badge-enc { color: var(--ok); border-color: var(--ok); }
+.badge-rel-virtual_fk { border-style: dashed; }
+.badge-rel-semantic { border-style: dotted; }
+.star { border: none; background: transparent; font-size: 20px; padding: 0 4px; color: var(--accent); }
+.tree-fav { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; }
+.tree-fav input { padding: 0; }
+.history-entry { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.history-entry ul { margin-top: 2px; }
+.title-row { display: flex; align-items: center; gap: 6px; }

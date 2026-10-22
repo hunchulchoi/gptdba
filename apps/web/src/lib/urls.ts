@@ -34,5 +34,8 @@ export const urls = {
     }
     return `/c/${enc(cid)}/erd?${params.toString()}`;
   },
+  tag: (cid: string, tag: string, col?: string | null) => withCollection(`/c/${enc(cid)}/tags/${enc(tag)}`, col),
+  /** Object keys tab with the relation add form open (ERD side panel "관계 추가"). */
+  addRelation: (cid: string, oid: string, col?: string | null) => `/c/${enc(cid)}/o/${enc(oid)}?${col ? `collection=${enc(col)}&` : ""}tab=keys&addRelation=1`,
   object: (cid: string, oid: string, col?: string | null) => withCollection(`/c/${enc(cid)}/o/${enc(oid)}`, col),
 };

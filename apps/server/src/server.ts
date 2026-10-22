@@ -1,6 +1,6 @@
 import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
 import { GptdbaError, PermissionDeniedError, getDiagnostic } from "@gptdba/core";
-import { HttpApiError } from "./http/httpError";
+import { HttpApiError, VersionConflictApiError } from "./http/httpError";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
@@ -162,6 +162,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof VersionConflictApiError) {
+      reply.code(409).send({ code: error.apiCode, message: error.message, current: error.current ?? null });
+      return;
+    }
     if (error instanceof HttpApiError) {
       // Fixed, safe text. The original failure (driver error) only reaches the log as its redacted diagnostic.
       request.log.warn({ code: error.apiCode, diagnostic: getDiagnostic(error.source) }, "source database call failed");

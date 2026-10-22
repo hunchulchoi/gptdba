@@ -108,6 +108,11 @@ export function scenario(s: Scenario = {}): Record<string, Handler> {
       const list = (objects as { schemaId: string }[]).filter((o) => !schema || o.schemaId === schema);
       return [200, { connectionId: cid, collectionId: COL, objects: list }];
     },
+    // GPTWEB-11 defaults: nothing favourited/tagged/related, no history.
+    [`GET ${base}/favorites`]: () => [200, { objectIds: [] }],
+    [`GET ${base}/overlays/tags`]: () => [200, { tags: [] }],
+    [`GET ${base}/overlays/relations`]: () => [200, { relations: [] }],
+    [`GET ${base}/overlays/history`]: () => [200, { entries: [] }],
     [`GET ${base}/objects/table%3Apublic.t0`]: () => [200, { connectionId: cid, collectionId: COL, object: obj("t0", "table"), overlay: { version: 1, tags: ["핵심", "결제"], updatedAt: "2026-01-01T00:00:00Z" }, effectiveComment: "주문 테이블" }],
     [`GET ${base}/objects/table%3Apublic.t0/columns`]: () => [
       200,

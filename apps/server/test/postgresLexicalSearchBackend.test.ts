@@ -159,6 +159,29 @@ describe.skipIf(!hasTestDatabase)("PostgreSQL lexical search backend", () => {
     }
   });
 
+  it("indexIfCurrent never lets a refresh built from an older collection overwrite a newer full index", async () => {
+    const { t, backend, collection, doc, query } = await setup();
+    try {
+      const cid = await insertConnection(t.pool, t.schema);
+      const [c1, c2] = [await collection(cid), await collection(cid)];
+      await backend.replaceConnection(cid, c1, (async function* () { yield [doc(cid, c1, "orders", { text: "old" })]; })());
+      const stale = [doc(cid, c1, "orders", { text: "stale refresh" })];
+      expect(await backend.indexIfCurrent(stale, c1)).toBe(true); // index still reflects c1
+      await backend.replaceConnection(cid, c2, (async function* () { yield [doc(cid, c2, "orders", { text: "fresh full index" })]; })());
+      expect(await backend.indexIfCurrent(stale, c1)).toBe(false); // built from c1 but the index moved on to c2
+      const hits = (await backend.search(query([cid], "orders"))).hits;
+      expect(hits).toHaveLength(1);
+      expect(hits[0].collectionId).toBe(c2);
+      expect((await backend.search(query([cid], "stale"))).hits).toEqual([]);
+      expect((await backend.search(query([cid], "fresh full"))).hits).toHaveLength(1);
+      expect(await backend.indexIfCurrent([doc(cid, c2, "x")], c2)).toBe(true);
+      const never = await insertConnection(t.pool, t.schema);
+      expect(await backend.indexIfCurrent([doc(never, c1, "orders")], c1)).toBe(false); // never indexed: nothing to refresh
+    } finally {
+      await t.drop();
+    }
+  });
+
   it("upserts idempotently, removes by reference, and replaceConnection drops documents of other collections", async () => {
     const { t, backend, collection, doc, query } = await setup();
     try {

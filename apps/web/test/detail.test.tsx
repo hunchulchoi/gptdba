@@ -26,13 +26,13 @@ const ddlCalls = (fake: FakeFetch) => fake.calls.filter((c) => c.path.includes("
 
 describe("kind to tabs", () => {
   const cases: [string, string[]][] = [
-    ["table", ["개요", "열", "키", "인덱스", "DDL"]],
-    ["view", ["개요", "열", "DDL"]],
-    ["procedure", ["개요", "DDL"]],
-    ["function", ["개요", "DDL"]],
-    ["package", ["개요", "DDL"]],
-    ["trigger", ["개요", "DDL"]],
-    ["sequence", ["개요", "DDL"]],
+    ["table", ["개요", "열", "키", "인덱스", "DDL", "이력"]],
+    ["view", ["개요", "열", "DDL", "이력"]],
+    ["procedure", ["개요", "DDL", "이력"]],
+    ["function", ["개요", "DDL", "이력"]],
+    ["package", ["개요", "DDL", "이력"]],
+    ["trigger", ["개요", "DDL", "이력"]],
+    ["sequence", ["개요", "DDL", "이력"]],
   ];
   for (const [kind, expected] of cases) {
     it(`${kind}: ${expected.join(" / ")}`, async () => {

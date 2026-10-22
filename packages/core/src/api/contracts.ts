@@ -328,3 +328,100 @@ export interface GraphResponseDto extends CollectionScoped {
   /** True when expansion stopped at `maxNodes`; picked objects are always kept first. */
   truncated: boolean;
 }
+
+// ── GPTWEB-11: team overlay editing, relations, history, favorites ─────────────────────────────────────────────
+
+/** Body of `PUT /overlays/objects/:oid`. `expectedVersion` null = create; omitted fields keep their value; "" clears. */
+export interface ObjectOverlayWriteDto {
+  expectedVersion: number | null;
+  comment?: string;
+  note?: string;
+  tags?: string[];
+  usageStatus?: "active" | "inactive" | "temporary";
+}
+
+/** Body of `PUT /overlays/columns/:colId`. */
+export interface ColumnOverlayWriteDto {
+  /** Owning table/view id; must contain the column in the latest collection. */
+  objectId: string;
+  expectedVersion: number | null;
+  comment?: string;
+  note?: string;
+  personalInfo?: boolean;
+  encrypted?: boolean;
+}
+
+export interface RelationDto {
+  id: string;
+  version: number;
+  relationType: "virtual_fk" | "semantic";
+  sourceTableId: string;
+  sourceColumnId?: string;
+  targetTableId: string;
+  targetColumnId?: string;
+  label: string;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Body of `POST /overlays/relations` (create) and `PUT /overlays/relations/:rid` (+ `expectedVersion`). */
+export interface RelationWriteDto {
+  relationType: "virtual_fk" | "semantic";
+  sourceTableId: string;
+  sourceColumnId?: string;
+  targetTableId: string;
+  targetColumnId?: string;
+  label: string;
+  note?: string;
+  expectedVersion?: number;
+}
+
+export interface RelationsResponse {
+  relations: RelationDto[];
+}
+
+export interface HistoryEntryDto {
+  id: string;
+  targetType: "object" | "column" | "relation";
+  targetKey: string;
+  action: "create" | "update" | "delete";
+  version: number;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  actor: { source: "user" | "collection" | "import"; userId?: string; displayName?: string };
+  occurredAt: string;
+}
+
+export interface HistoryResponse {
+  entries: HistoryEntryDto[];
+  /** Pass as `before` to get older entries. */
+  nextBefore?: string;
+}
+
+export interface FavoritesResponse {
+  objectIds: string[];
+}
+
+export interface TagCountDto {
+  tag: string;
+  count: number;
+}
+
+export interface TagsResponse {
+  tags: TagCountDto[];
+}
+
+/** `GET /overlays/objects?tag=`: objects carrying the tag, hydrated from the latest collection when present. */
+export interface TaggedObjectsResponse extends CollectionScoped {
+  tag: string;
+  objects: ObjectSummaryDto[];
+  /** Tagged ids not in the latest collection (dropped objects keep their overlay). */
+  missingObjectIds: string[];
+}
+
+/** 409 body of an overlay/relation write that lost the optimistic-concurrency race (GPTWEB-11). `current` null = deleted meanwhile. */
+export interface VersionConflictResponse<T = ObjectOverlayDto | ColumnOverlayDto | RelationDto> extends ApiError {
+  code: "VERSION_CONFLICT";
+  current: T | null;
+}
