@@ -414,6 +414,7 @@ class PostgresConnectionReader implements ConnectionMetadataReader {
     }
   }
 
+  readSnapshot: Reader["readSnapshot"] = (work) => this.snap((reads) => work(reads));
   listCollections: Reader["listCollections"] = () => new SnapshotReads(this.pool, this.t, this.connectionId, this.paging).listCollections();
   getLatestCollection: Reader["getLatestCollection"] = () => new SnapshotReads(this.pool, this.t, this.connectionId, this.paging).getLatestCollection();
   listSchemas: Reader["listSchemas"] = (...a) => this.snap((r) => r.listSchemas(...a));
@@ -421,6 +422,7 @@ class PostgresConnectionReader implements ConnectionMetadataReader {
   getSchemaObject: Reader["getSchemaObject"] = (...a) => this.snap((r) => r.getSchemaObject(...a));
   listRelationalObjects: Reader["listRelationalObjects"] = (...a) => this.snap((r) => r.listRelationalObjects(...a));
   getRelationalObject: Reader["getRelationalObject"] = (...a) => this.snap((r) => r.getRelationalObject(...a));
+  getRelationalObjects: Reader["getRelationalObjects"] = (...a) => this.snap((r) => r.getRelationalObjects(...a));
   getColumns: Reader["getColumns"] = (...a) => this.snap((r) => r.getColumns(...a));
   getPrimaryKeys: Reader["getPrimaryKeys"] = (...a) => this.snap((r) => r.getPrimaryKeys(...a));
   getForeignKeys: Reader["getForeignKeys"] = (...a) => this.snap((r) => r.getForeignKeys(...a));
@@ -437,6 +439,11 @@ class SnapshotReads implements ConnectionMetadataReader {
     readonly connectionId: string,
     private readonly paging: PageSettings,
   ) {}
+
+  /** Already inside a snapshot transaction (see PostgresConnectionReader.snap). */
+  readSnapshot<T>(work: (reader: ConnectionMetadataReader) => Promise<T>): Promise<T> {
+    return work(this);
+  }
 
   async listCollections(): Promise<CollectionRun[]> {
     if (!UUID.test(this.connectionId)) {
@@ -501,6 +508,18 @@ class SnapshotReads implements ConnectionMetadataReader {
       [this.connectionId, collectionId, id, RELATIONAL_KINDS],
     );
     return this.versioned(collectionId, result.rows[0] ? (toObject(result.rows[0]) as RelationalSchemaObjectMetadata) : undefined);
+  }
+
+  async getRelationalObjects(ids: string[], opts: ReadOptions = {}): Promise<Versioned<RelationalSchemaObjectMetadata[]>> {
+    const collectionId = await this.resolve(opts);
+    if (ids.length === 0) {
+      return this.versioned(collectionId, []);
+    }
+    const result = await this.db.query(
+      `${OBJECT_SELECT(this.t)} where connection_id = $1 and collection_id = $2 and object_key = any($3::text[]) and kind = any($4::text[]) order by object_key collate "C"`,
+      [this.connectionId, collectionId, ids, RELATIONAL_KINDS],
+    );
+    return this.versioned(collectionId, result.rows.map((row) => toObject(row) as RelationalSchemaObjectMetadata));
   }
 
   async getColumns(tableIds: string[], opts: ReadOptions = {}): Promise<Versioned<Record<string, ColumnMetadata[]>>> {

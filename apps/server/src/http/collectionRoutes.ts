@@ -3,6 +3,7 @@ import {
   AdapterRegistry,
   AuthUser,
   CollectionJobStore,
+  DiagramRepository,
   MetadataRepository,
   OverlayRepository,
   SchemaObjectKind,
@@ -16,6 +17,7 @@ import { MetadataQueryService } from "../services/metadataQueryService";
 import { SearchQueryService } from "../services/searchQueryService";
 import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
 import type { AuthDeps } from "./authRoutes";
+import { registerDiagramRoutes } from "./diagramRoutes";
 
 export interface CollectionApiDeps {
   runner: CollectionRunner;
@@ -25,6 +27,8 @@ export interface CollectionApiDeps {
   adapters: AdapterRegistry;
   /** Metadata search (GPTWEB-9). Without it the search route is not registered. */
   search?: { service: SearchService; indexedCollectionId(connectionId: string): Promise<string | null> };
+  /** Saved diagrams (GPTWEB-10). Without it the diagram and graph routes are not registered. */
+  diagrams?: DiagramRepository;
   /** Deadline of a connection test (default 15s). */
   testTimeoutMs?: number;
   /** Deadline of a DDL or preview call to the source database (default 30s). */
@@ -254,4 +258,8 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       return reads.graphOfSchema(actor(request), cid(request), query.schema as string, collectionOf(request));
     },
   );
+
+  if (deps.diagrams) {
+    registerDiagramRoutes(app, auth, { diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays });
+  }
 }

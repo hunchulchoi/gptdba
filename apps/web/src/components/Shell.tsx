@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-r
 import { ApiRequestError } from "../api/http";
 import { TabsContext, useEnv, useTabs } from "../context";
 import { badgeLabels, messages } from "../i18n/messages";
+import { forgetErdState } from "../lib/erdState";
 import { addTab, closeTab, loadTabs, saveTabs, type Tab } from "../lib/tabs";
 import { searchUrl, urls } from "../lib/urls";
 import { isActiveRun, useCollectionRaw, useCollectionWatcher, useConnections, useLatestCollection, useMe } from "../queries";
@@ -26,6 +27,20 @@ export function Shell() {
     if (store.owner !== undefined) {
       saveTabs(store.owner, store.tabs);
     }
+  }, [store]);
+  // A tab that closed (or was pushed out by the tab limit) takes its stored ERD view with it. Runs after the closed
+  // screen unmounted, whose last flush would otherwise bring the entry back.
+  const prevTabs = useRef<{ owner?: string; paths: string[] }>({ paths: [] });
+  useEffect(() => {
+    const before = prevTabs.current;
+    if (before.owner !== undefined && before.owner === store.owner) {
+      for (const path of before.paths) {
+        if (!store.tabs.some((t) => t.path === path)) {
+          forgetErdState(before.owner, path);
+        }
+      }
+    }
+    prevTabs.current = { owner: store.owner, paths: store.tabs.map((t) => t.path) };
   }, [store]);
   const open = useCallback((tab: Tab) => setStore((prev) => (prev.owner === undefined ? prev : { ...prev, tabs: addTab(prev.tabs, tab) })), []);
   const close = useCallback(
@@ -125,6 +140,7 @@ function Header({ cid }: { cid: string | undefined }) {
       </select>
       {cid ? <StatusBadge cid={cid} /> : null}
       {cid ? <SearchBox cid={cid} /> : null}
+      {cid ? <Link to={urls.diagrams(cid)}>{messages.diagramsLink}</Link> : null}
       <span className="spacer" />
       {me ? <span className="user">{me.user.displayName}</span> : null}
       <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>

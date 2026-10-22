@@ -147,6 +147,18 @@ class InMemoryConnectionReader implements ConnectionMetadataReader {
     return this.versioned(collectionId, object && isRelationalObject(object) ? object : undefined);
   }
 
+  /** Collections are immutable in memory, so every read is already consistent. */
+  readSnapshot<T>(work: (reader: ConnectionMetadataReader) => Promise<T>): Promise<T> {
+    return work(this);
+  }
+
+  async getRelationalObjects(ids: string[], opts: ReadOptions = {}): Promise<Versioned<RelationalSchemaObjectMetadata[]>> {
+    const { collectionId, metadata } = this.resolve(opts);
+    const wanted = new Set(ids);
+    const found = metadata.objects.filter((object): object is RelationalSchemaObjectMetadata => wanted.has(object.id) && isRelationalObject(object));
+    return this.versioned(collectionId, found.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+  }
+
   async getColumns(tableIds: string[], opts: ReadOptions = {}): Promise<Versioned<Record<string, ColumnMetadata[]>>> {
     const { collectionId, metadata } = this.resolve(opts);
     const requested = new Set(relationalIdsOnly(metadata, tableIds));

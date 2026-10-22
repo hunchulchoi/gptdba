@@ -51,6 +51,11 @@ export function ObjectPage() {
         <Link to={urls.connection(cid, col)}>{messages.backToConnection}</Link>
       </p>
       <h1>{object.name}</h1>
+      {RELATIONAL_KINDS.includes(object.kind) ? (
+        <p>
+          <Link to={urls.erd(cid, object.id, 1, col)}>{messages.erdOpenErd}</Link>
+        </p>
+      ) : null}
       <nav className="objtabs" aria-label={messages.objectTabs}>
         {tabsFor(object.kind).map((t) => (
           <Link key={t} to={tabHref(t)} className={t === tab ? "active" : undefined} aria-current={t === tab ? "page" : undefined}>

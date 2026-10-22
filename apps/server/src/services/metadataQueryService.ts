@@ -145,20 +145,24 @@ export class MetadataQueryService {
   }
 
   async graphAround(actor: AuthUser, connectionId: string, objectId: string, depth: number, query: MetadataQuery): Promise<GraphResponse> {
-    const reader = await this.reader(actor, connectionId);
-    const { collectionId } = await this.find(reader, objectId, query);
-    const result = await reader.getNeighborhood(objectId, depth, { collectionId });
-    return { connectionId, collectionId, graph: result.data };
+    const outer = await this.reader(actor, connectionId);
+    return outer.readSnapshot(async (reader) => {
+      const { collectionId } = await this.find(reader, objectId, query);
+      const result = await reader.getNeighborhood(objectId, depth, { collectionId });
+      return { connectionId, collectionId, graph: result.data };
+    });
   }
 
   async graphOfSchema(actor: AuthUser, connectionId: string, schemaId: string, query: MetadataQuery): Promise<GraphResponse> {
-    const reader = await this.reader(actor, connectionId);
-    const schemas = await reader.listSchemas(query);
-    if (!schemas.data.some((schema) => schema.id === schemaId)) {
-      throw new NotFoundError("Schema", schemaId);
-    }
-    const result = await reader.getSchemaGraph(schemaId, { collectionId: schemas.collectionId });
-    return { connectionId, collectionId: result.collectionId, graph: result.data };
+    const outer = await this.reader(actor, connectionId);
+    return outer.readSnapshot(async (reader) => {
+      const schemas = await reader.listSchemas(query);
+      if (!schemas.data.some((schema) => schema.id === schemaId)) {
+        throw new NotFoundError("Schema", schemaId);
+      }
+      const result = await reader.getSchemaGraph(schemaId, { collectionId: schemas.collectionId });
+      return { connectionId, collectionId: result.collectionId, graph: result.data };
+    });
   }
 
   private async find(reader: ReturnType<MetadataRepository["forConnection"]>, objectId: string, query: MetadataQuery) {

@@ -1,4 +1,5 @@
 import type { CollectionStatus } from "../ports/collectionJobs";
+import type { DiagramDefinition, DiagramLayout } from "../domain/diagram";
 import type { ErdGraph, ForeignKeyMetadata, IndexMetadata, PrimaryKeyMetadata, SchemaObjectKind } from "../domain/types";
 
 /** Uniform error body returned by every non-2xx API response. */
@@ -243,4 +244,87 @@ export interface SearchResponseDto extends CollectionScoped {
   degraded: { mode: "exact" | "partial" | "semantic"; code: string }[];
   /** Collection the search index reflects; differs from `collectionId` while re-indexing. Null = not indexed yet. */
   indexedCollectionId: string | null;
+}
+
+// ── GPTWEB-10: saved diagrams and ERD graphs ───────────────────────────────────────────────────────────────────
+
+/** A saved diagram as the viewer sees it. `layout` is the owner's stored layout. */
+export interface DiagramDto extends DiagramDefinition {
+  id: string;
+  connectionId: string;
+  ownerId: string;
+  /** Display name of the owner; null when unknown. */
+  ownerName: string | null;
+  /** True when the viewer owns it (only the owner can change, re-layout or delete it). */
+  isOwner: boolean;
+  layout: DiagramLayout;
+  /** Optimistic lock for the definition; layout saves do not bump it. */
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiagramListResponse {
+  /** Without `layout` (list view); most recently updated first. */
+  diagrams: Omit<DiagramDto, "layout">[];
+}
+
+/** Input of the ad-hoc graph query and the graph of a saved diagram: what to draw. */
+export interface GraphQueryDto {
+  objectIds: string[];
+  /** 0 = only the picked objects; 1/2 = add FK neighbours that many hops away. */
+  expandDepth: 0 | 1 | 2;
+  expandDirection: "both" | "in" | "out";
+  maxNodes: number;
+  /** Keep picked objects that have no edge to any other drawn node (default true). */
+  includeDisconnected: boolean;
+  edgeSources: ("explicit" | "inferred" | "semantic")[];
+}
+
+export interface GraphColumnDto {
+  id: string;
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  isPrimaryKey: boolean;
+  isForeignKey: boolean;
+}
+
+export interface GraphNodeDto {
+  id: string;
+  kind: SchemaObjectKind;
+  schemaId: string;
+  schemaName: string;
+  name: string;
+  comment?: string;
+  columns: GraphColumnDto[];
+  /** True for objects the user picked; false for ones added by expansion. */
+  seed: boolean;
+}
+
+/**
+ * `fk` = foreign key collected from the database; `virtual_fk` = team overlay relation declared as a FK;
+ * `semantic` = team overlay relation that is not a key; `inferred` = name-based guess (only when requested and supported).
+ */
+export type GraphEdgeKind = "fk" | "virtual_fk" | "semantic" | "inferred";
+
+export interface GraphEdgeDto {
+  /** Unique within the response (FK id or relation id, never derived from labels). */
+  id: string;
+  kind: GraphEdgeKind;
+  source: string;
+  target: string;
+  /** Column names in order; empty when the relation is table-level. */
+  sourceColumns: string[];
+  targetColumns: string[];
+  label?: string;
+}
+
+export interface GraphResponseDto extends CollectionScoped {
+  nodes: GraphNodeDto[];
+  edges: GraphEdgeDto[];
+  /** Picked ids that do not exist in this collection (dropped tables, other connection's ids). */
+  missingObjectIds: string[];
+  /** True when expansion stopped at `maxNodes`; picked objects are always kept first. */
+  truncated: boolean;
 }

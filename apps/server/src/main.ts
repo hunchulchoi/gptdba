@@ -10,6 +10,7 @@ import { PostgresLexicalSearchBackend } from "./store/postgres/postgresLexicalSe
 import { PostgresCollectorLock } from "./store/postgres/postgresCollectorLock";
 import { PostgresCollectionJobStore } from "./store/postgres/postgresCollectionJobStore";
 import { PostgresMetadataRepository } from "./store/postgres/postgresMetadataRepository";
+import { PostgresDiagramRepository } from "./store/postgres/postgresDiagramRepository";
 import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepository";
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
@@ -132,6 +133,7 @@ async function main(): Promise<void> {
       jobs,
       metadata,
       overlays,
+      diagrams: new PostgresDiagramRepository(pool, storeOptions),
       adapters,
       search: { service: new SearchService([searchBackend]), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),

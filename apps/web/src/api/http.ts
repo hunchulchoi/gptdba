@@ -15,6 +15,9 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface Http {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown): Promise<T>;
+  patch<T>(path: string, body?: unknown): Promise<T>;
+  delete<T>(path: string): Promise<T>;
 }
 
 // Web-local guard: core is CJS and is imported for types only.
@@ -61,5 +64,8 @@ export function createHttp(fetchImpl: FetchLike = (input, init) => fetch(input, 
   return {
     get: (path) => request("GET", path),
     post: (path, body) => request("POST", path, body),
+    put: (path, body) => request("PUT", path, body),
+    patch: (path, body) => request("PATCH", path, body),
+    delete: (path) => request("DELETE", path),
   };
 }

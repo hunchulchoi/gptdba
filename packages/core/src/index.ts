@@ -26,3 +26,4 @@ export * from "./security/secretVault";
 export * from "./services/sessionService";
 export * from "./services/passwordAuthProvider";
 export * from "./services/searchService";
+export * from "./services/erdGraph";

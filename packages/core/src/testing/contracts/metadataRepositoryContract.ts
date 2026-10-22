@@ -349,6 +349,19 @@ export function describeMetadataRepositoryContract(
         expect((await reader().getRelationalObject(sequence.id)).data).toBeUndefined();
       });
 
+      it("readSnapshot hands out a reader that answers like the plain one", async () => {
+        const viaSnapshot = await reader().readSnapshot(async (r) => ({ schemas: (await r.listSchemas()).data, graph: (await r.getNeighborhood("table:orders", 1)).data }));
+        expect(viaSnapshot.schemas).toEqual((await reader().listSchemas()).data);
+        expect(viaSnapshot.graph).toEqual((await reader().getNeighborhood("table:orders", 1)).data);
+      });
+
+      it("gets relational objects in one batch, skipping unknown and non-relational ids", async () => {
+        const got = await reader().getRelationalObjects(["table:orders", procedure.id, sequence.id, "table:does-not-exist", "table:orders"]);
+        expect(got.data.map((object) => object.id)).toEqual(["table:orders"]);
+        expect((await reader().getRelationalObjects([])).data).toEqual([]);
+        expect(got.collectionId).toBeTruthy();
+      });
+
       it("returns nothing for non-relational ids in column, key, index queries", async () => {
         const ids = [procedure.id, sequence.id];
         expect((await reader().getColumns(ids)).data).toEqual({});
