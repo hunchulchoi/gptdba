@@ -50,6 +50,8 @@ export interface DbAdapterCapabilities {
   dataPreview: boolean;
   foreignKeys: boolean;
   indexes: boolean;
+  /** Human-readable minimum server versions. Documentation only (capability matrix); never enforced at runtime. */
+  supportedVersions?: string;
 }
 
 /**

@@ -356,3 +356,35 @@ describe("normalizePostgresMetadataRows", () => {
     expect(byName.a_view).not.toHaveProperty("rowCount");
   });
 });
+
+describe("PostgreSQL id uniqueness (GPTWEB-17 section 7) - known gaps, ids intentionally unchanged", () => {
+  const fkRow = (table: string) => ({
+    constraint_schema: "public",
+    constraint_name: "fk_parent", // constraint names are only unique per table in PostgreSQL
+    source_table_schema: "public",
+    source_table_name: table,
+    source_column_name: "parent_id",
+    target_table_schema: "public",
+    target_table_name: "parent",
+    target_column_name: "id",
+    ordinal_position: 1,
+  });
+
+  it("never emits duplicate ids for overloaded functions (the repeat collapses into one object)", () => {
+    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [], [], [], [
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION" },
+      { schema_name: "public", object_name: "f", object_type: "FUNCTION" },
+    ]);
+
+    expect(metadata.objects.map((object) => object.id)).toEqual(["function:public.f"]);
+  });
+
+  // TODO(GPTWEB-17 section 7): `fk:schema.constraint` is not unique across tables, so two tables sharing a constraint name
+  // are merged into ONE foreign key with mixed columns. Fix needs table in the id (+ overlay key migration); it.fails keeps
+  // this visible and flips to red when fixed.
+  it.fails("keeps same-named foreign keys of different tables apart", () => {
+    const metadata = normalizePostgresMetadataRows("shop", [], undefined, [fkRow("a"), fkRow("b")]);
+
+    expect(metadata.foreignKeys).toHaveLength(2);
+  });
+});

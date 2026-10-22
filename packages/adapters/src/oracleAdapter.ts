@@ -200,6 +200,8 @@ export class OracleAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true,
     indexes: true,
+    // getServerInfo/collect select v$version.banner_full, which exists from 18c.
+    supportedVersions: "18c+ (v$version.banner_full is read; 12c and 11g lack it)",
   };
 
   private readonly loadDriver: () => OracleDriver;
