@@ -68,6 +68,21 @@ describe("extension manifest", () => {
     expect(keys.filter((key) => !korean[key])).toEqual([]);
   });
 
+  it("contributes the metadata database command with activation and localized titles", () => {
+    const raw = readJsonFile("package.json") as { activationEvents?: string[] };
+    const manifest = readManifest();
+    const english = readJsonFile("package.nls.json") as Record<string, string>;
+    const korean = readJsonFile("package.nls.ko.json") as Record<string, string>;
+
+    expect(raw.activationEvents).toContain("onCommand:gptdba.configureMetadataDatabase");
+    expect(manifest.contributes?.commands ?? []).toContainEqual({
+      command: "gptdba.configureMetadataDatabase",
+      title: "%gptdba.commands.configureMetadataDatabase.title%",
+    });
+    expect(english["gptdba.commands.configureMetadataDatabase.title"]).toBe("GPTDBA: Configure Metadata Database");
+    expect(korean["gptdba.commands.configureMetadataDatabase.title"]).toBe("GPTDBA: 메타데이터 DB 설정");
+  });
+
   it("contributes GPTDBA as its own activity bar container", () => {
     const manifest = readManifest();
 

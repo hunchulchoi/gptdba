@@ -7,6 +7,7 @@
   "gptdba.commands.refreshDatabaseProfiles.title": "GPTDBA: Refresh Database Profiles",
   "gptdba.commands.copyDatabaseProfileConnection.title": "GPTDBA: Copy Database Profile Connection",
   "gptdba.commands.configureIndexExclusions.title": "GPTDBA: Configure Index Exclusions",
+  "gptdba.commands.configureMetadataDatabase.title": "GPTDBA: Configure Metadata Database",
   "gptdba.commands.openTableDetails.title": "GPTDBA: Open Table Details",
   "gptdba.commands.editTableMetadata.title": "GPTDBA: Edit Table Metadata",
   "gptdba.commands.editColumnMetadata.title": "GPTDBA: Edit Column Metadata",

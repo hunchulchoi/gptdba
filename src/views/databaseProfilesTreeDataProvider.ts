@@ -8,7 +8,7 @@ import {
   TableUsageStatus,
 } from "../domain/semanticOverlay";
 import { DatabaseProfileManager } from "../profiles/databaseProfiles";
-import { KeyColumnsForTable, MetadataStore } from "../store/metadataStore";
+import { isMetadataNotIndexedError as isMissingMetadataError, KeyColumnsForTable, MetadataStore, ProfileMetadataStores, isProfileMetadataStores, toProfileMetadataStores } from "../store/metadataStore";
 import {
   createDatabaseProfilesPresentationModel,
   formatDatabaseProfileConnection,
@@ -150,7 +150,7 @@ class SimpleEventEmitter<T> {
 
 export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider<DatabaseProfilesTreeItem> {
   private readonly changeEmitter = new SimpleEventEmitter<DatabaseProfilesTreeItem | undefined>();
-  private readonly metadataStore?: MetadataStore;
+  private readonly metadataStores?: ProfileMetadataStores;
   private readonly commandIds: DatabaseProfilesTreeCommandIds;
   private hideUnusedTables = false;
   private showFavoriteTablesOnly = false;
@@ -160,14 +160,14 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   constructor(
     private readonly profiles: DatabaseProfileManager,
-    metadataStoreOrCommandIds?: MetadataStore | Partial<DatabaseProfilesTreeCommandIds>,
+    metadataStoreOrCommandIds?: MetadataStore | ProfileMetadataStores | Partial<DatabaseProfilesTreeCommandIds>,
     commandIds: Partial<DatabaseProfilesTreeCommandIds> = {},
     private readonly iconFactory: TreeIconFactory = icon,
     private readonly overlayStore?: SemanticOverlayReader,
     private readonly localizer: Localizer = defaultLocalizer,
   ) {
-    if (isMetadataStore(metadataStoreOrCommandIds)) {
-      this.metadataStore = metadataStoreOrCommandIds;
+    if (isProfileMetadataStores(metadataStoreOrCommandIds) || isMetadataStore(metadataStoreOrCommandIds)) {
+      this.metadataStores = toProfileMetadataStores(metadataStoreOrCommandIds);
       this.commandIds = { ...DEFAULT_COMMAND_IDS, ...commandIds };
     } else {
       this.commandIds = { ...DEFAULT_COMMAND_IDS, ...metadataStoreOrCommandIds };
@@ -273,8 +273,9 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       ];
     }
 
-    const server = await this.getServerMetadataForTree();
-    return model.items.map((item) => this.toTreeItem(item, server));
+    return Promise.all(
+      model.items.map(async (item) => this.toTreeItem(item, await this.getServerMetadataForTree(item.profileId))),
+    );
   }
 
   private toTreeItem(
@@ -307,19 +308,27 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     };
   }
 
-  private shouldShowIndexedMetadata(profile: DatabaseProfilesPresentationItem): boolean {
-    return Boolean(profile.active && profile.lastIndexedAt && this.metadataStore);
+  private storeFor(profileId: string): MetadataStore {
+    if (!this.metadataStores) {
+      throw new Error("Metadata stores are not configured.");
+    }
+
+    return this.metadataStores.forProfile(profileId);
   }
 
-  private async getServerMetadataForTree(): Promise<DatabaseServerMetadata | undefined> {
-    if (!this.metadataStore) {
+  private shouldShowIndexedMetadata(profile: DatabaseProfilesPresentationItem): boolean {
+    return Boolean(profile.active && profile.lastIndexedAt && this.metadataStores);
+  }
+
+  private async getServerMetadataForTree(profileId: string): Promise<DatabaseServerMetadata | undefined> {
+    if (!this.metadataStores) {
       return undefined;
     }
 
     try {
-      return await this.metadataStore.getServerMetadata();
+      return await this.metadataStores.forProfile(profileId).getServerMetadata();
     } catch (error) {
-      if (isMissingMetadataError(error)) {
+      if (isMissingMetadataError(error) || isProfileMismatchError(error)) {
         return undefined;
       }
 
@@ -328,12 +337,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getCatalogChildren(profile: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !profile.profileId) {
+    if (!this.metadataStores || !profile.profileId) {
       return [];
     }
 
     try {
-      const tables = await this.metadataStore.listTables();
+      const tables = await this.storeFor(profile.profileId as string).listTables();
       if (tables.length === 0) {
         return [createEmptyMetadataTreeItem(this.iconFactory, this.localizer)];
       }
@@ -361,11 +370,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getSchemaChildren(catalog: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !catalog.profileId) {
+    if (!this.metadataStores || !catalog.profileId) {
       return [];
     }
 
-    const [schemas, tables] = await Promise.all([this.metadataStore.listSchemas(), this.metadataStore.listTables()]);
+    const [schemas, tables] = await Promise.all([this.storeFor(catalog.profileId as string).listSchemas(), this.storeFor(catalog.profileId as string).listTables()]);
     const tableCountBySchemaId = countObjectsBySchemaId(tables);
     return schemas
       .filter((schema) => (tableCountBySchemaId.get(schema.id) ?? 0) > 0)
@@ -374,12 +383,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getSchemaObjectGroupChildren(schema: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !schema.profileId || !schema.schemaId) {
+    if (!this.metadataStores || !schema.profileId || !schema.schemaId) {
       return [];
     }
 
     const [allTables, overlay] = await Promise.all([
-      this.metadataStore.listTables(),
+      this.storeFor(schema.profileId as string).listTables(),
       this.overlayStore?.getOverlay(schema.profileId),
     ]);
     const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
@@ -403,11 +412,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTableChildren(group: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !group.profileId || !group.schemaId || !group.objectKind) {
+    if (!this.metadataStores || !group.profileId || !group.schemaId || !group.objectKind) {
       return [];
     }
 
-    const tables = (await this.metadataStore.listTables())
+    const tables = (await this.storeFor(group.profileId as string).listTables())
       .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
       .sort((a, b) => a.name.localeCompare(b.name));
     const overlay = await this.overlayStore?.getOverlay(group.profileId);
@@ -423,12 +432,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTagViewChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !parent.profileId || !parent.schemaId) {
+    if (!this.metadataStores || !parent.profileId || !parent.schemaId) {
       return [];
     }
 
     const [tables, overlay] = await Promise.all([
-      this.metadataStore.listTables(),
+      this.storeFor(parent.profileId as string).listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -454,12 +463,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTagCategoryChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !parent.profileId || !parent.schemaId || !parent.category) {
+    if (!this.metadataStores || !parent.profileId || !parent.schemaId || !parent.category) {
       return [];
     }
 
     const [tables, overlay] = await Promise.all([
-      this.metadataStore.listTables(),
+      this.storeFor(parent.profileId as string).listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -488,12 +497,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTaggedTableChildren(parent: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !parent.profileId || !parent.schemaId || !parent.category || !parent.tag) {
+    if (!this.metadataStores || !parent.profileId || !parent.schemaId || !parent.category || !parent.tag) {
       return [];
     }
 
     const [tables, overlay] = await Promise.all([
-      this.metadataStore.listTables(),
+      this.storeFor(parent.profileId as string).listTables(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -519,7 +528,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTableSectionChildren(table: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !table.profileId || !table.tableId) {
+    if (!this.metadataStores || !table.profileId || !table.tableId) {
       return [];
     }
 
@@ -537,8 +546,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [columnsByTableId, indexesByTableId] = await Promise.all([
-      this.metadataStore.getColumnsForTables([table.tableId]),
-      this.metadataStore.getIndexesForTables([table.tableId]),
+      this.storeFor(table.profileId as string).getColumnsForTables([table.tableId]),
+      this.storeFor(table.profileId as string).getIndexesForTables([table.tableId]),
     ]);
     const columnCount = columnsByTableId[table.tableId]?.length ?? 0;
     const indexCount = indexesByTableId[table.tableId]?.length ?? 0;
@@ -556,7 +565,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
   }
 
   private async getTableSectionItemChildren(section: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
-    if (!this.metadataStore || !section.profileId || !section.tableId || !section.sectionKind) {
+    if (!this.metadataStores || !section.profileId || !section.tableId || !section.sectionKind) {
       return [];
     }
     const tableId = section.tableId;
@@ -571,8 +580,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
     if (section.sectionKind === "indexes") {
       const [indexesByTableId, columnsByTableId] = await Promise.all([
-        this.metadataStore.getIndexesForTables([tableId]),
-        this.metadataStore.getColumnsForTables([tableId]),
+        this.storeFor(section.profileId as string).getIndexesForTables([tableId]),
+        this.storeFor(section.profileId as string).getColumnsForTables([tableId]),
       ]);
       const columnNamesById = new Map((columnsByTableId[tableId] ?? []).map((column) => [column.id, column.name]));
       return (indexesByTableId[tableId] ?? []).map((index) =>
@@ -581,8 +590,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [columnsByTableId, keysByTableId, overlay] = await Promise.all([
-      this.metadataStore.getColumnsForTables([tableId]),
-      this.metadataStore.getKeyColumnsForTables([tableId]),
+      this.storeFor(section.profileId as string).getColumnsForTables([tableId]),
+      this.storeFor(section.profileId as string).getKeyColumnsForTables([tableId]),
       this.overlayStore?.getOverlay(section.profileId),
     ]);
     const columnMetadataById = new Map((overlay?.columnMetadata ?? []).map((metadata) => [metadata.columnId, metadata]));
@@ -831,7 +840,11 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
 export { formatDatabaseProfileConnection };
 
-function isMetadataStore(value: MetadataStore | Partial<DatabaseProfilesTreeCommandIds> | undefined): value is MetadataStore {
+function isMetadataStore(value: unknown): value is MetadataStore {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
   return Boolean(
     value &&
       "listSchemas" in value &&
@@ -840,7 +853,7 @@ function isMetadataStore(value: MetadataStore | Partial<DatabaseProfilesTreeComm
       "getColumnsForTables" in value &&
       "getKeyColumnsForTables" in value &&
       "getIndexesForTables" in value &&
-      typeof value.listSchemas === "function",
+      typeof (value as MetadataStore).listSchemas === "function",
   );
 }
 
@@ -1239,6 +1252,7 @@ function usageStatusLabel(status: TableUsageStatus): string {
   return "사용";
 }
 
-function isMissingMetadataError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+function isProfileMismatchError(error: unknown): boolean {
+  return error instanceof Error && error.name === "MetadataProfileMismatchError";
 }
+

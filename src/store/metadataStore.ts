@@ -45,3 +45,39 @@ export interface MetadataStore {
   getSchemaGraph(schemaId: string): Promise<ErdGraph>;
   getImpactCandidates(tableId: string, depth: number): Promise<ImpactCandidate[]>;
 }
+
+/** Resolves the metadata snapshot store that belongs to one database profile. */
+export interface ProfileMetadataStores {
+  forProfile(profileId: string): MetadataStore;
+}
+
+export function isProfileMetadataStores(value: unknown): value is ProfileMetadataStores {
+  return typeof value === "object" && value !== null && typeof (value as ProfileMetadataStores).forProfile === "function";
+}
+
+/** Adapts a single store (e.g. tests, single-profile hosts) to the per-profile port. */
+export function toProfileMetadataStores(source: MetadataStore | ProfileMetadataStores): ProfileMetadataStores {
+  return isProfileMetadataStores(source) ? source : { forProfile: () => source };
+}
+
+/** Thrown when a profile has no stored metadata snapshot yet (the UI treats it as "not indexed"). */
+export class MetadataNotIndexedError extends Error {
+  readonly code = "ENOENT";
+
+  constructor(readonly profileId: string) {
+    super(`No metadata snapshot has been indexed for profile ${profileId}.`);
+    this.name = "MetadataNotIndexedError";
+  }
+}
+
+/**
+ * True when the error means "this profile has no usable snapshot": a missing JSON file (ENOENT),
+ * a snapshot owned by another profile, or a missing database snapshot.
+ */
+export function isMetadataNotIndexedError(error: unknown): boolean {
+  if (error instanceof Error && (error.name === "MetadataProfileMismatchError" || error.name === "MetadataNotIndexedError")) {
+    return true;
+  }
+
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}

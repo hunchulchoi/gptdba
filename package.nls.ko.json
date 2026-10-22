@@ -7,6 +7,7 @@
   "gptdba.commands.refreshDatabaseProfiles.title": "GPTDBA: 데이터베이스 프로필 새로 고침",
   "gptdba.commands.copyDatabaseProfileConnection.title": "GPTDBA: 데이터베이스 프로필 연결 복사",
   "gptdba.commands.configureIndexExclusions.title": "GPTDBA: 인덱스 제외 설정",
+  "gptdba.commands.configureMetadataDatabase.title": "GPTDBA: 메타데이터 DB 설정",
   "gptdba.commands.openTableDetails.title": "GPTDBA: 테이블 상세 열기",
   "gptdba.commands.editTableMetadata.title": "GPTDBA: 테이블 메타데이터 편집",
   "gptdba.commands.editColumnMetadata.title": "GPTDBA: 컬럼 메타데이터 편집",

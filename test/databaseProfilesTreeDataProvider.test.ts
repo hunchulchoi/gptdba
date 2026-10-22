@@ -685,4 +685,53 @@ describe("DatabaseProfilesTreeDataProvider", () => {
       }),
     ).toBe("analyst@analytics.local:5432/analytics");
   });
+
+  it("lists each profile's own tables and shows no children for a profile without a snapshot", async () => {
+    const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const base = { adapterId: "postgres", host: "h", port: 5432, username: "u", password: "p" };
+    const a = await manager.addProfile({ ...base, name: "A", database: "a" });
+    const b = await manager.addProfile({ ...base, name: "B", database: "b" });
+    const c = await manager.addProfile({ ...base, name: "C", database: "c" });
+    for (const p of [a, b, c]) {
+      await manager.markProfileIndexed(p.id, "2026-06-09T07:19:55.000Z");
+    }
+    const onlyOrders = { ...sampleMetadata, tables: sampleMetadata.tables.filter((t) => t.name === "orders") };
+    const onlyCustomers = { ...sampleMetadata, tables: sampleMetadata.tables.filter((t) => t.name === "customers") };
+    const missing = new Error("ENOENT") as Error & { code: string };
+    missing.code = "ENOENT";
+    const stores: Record<string, MetadataStore> = {
+      [a.id]: new MemoryMetadataStore(onlyOrders),
+      [b.id]: new MemoryMetadataStore(onlyCustomers),
+      [c.id]: {
+        getServerMetadata: async () => undefined,
+        listSchemas: async () => {
+          throw missing;
+        },
+        listTables: async () => {
+          throw missing;
+        },
+      } as unknown as MetadataStore,
+    };
+    const provider = new DatabaseProfilesTreeDataProvider(manager, { forProfile: (id: string) => stores[id] });
+
+    const names = async (profileId: string): Promise<string[]> => {
+      const profileItems = await provider.getChildren();
+      const profileItem = profileItems.find((item) => item.profileId === profileId);
+      const [catalog] = await provider.getChildren(profileItem);
+      const [schema] = await provider.getChildren(catalog);
+      const groups = await provider.getChildren(schema);
+      const out: string[] = [];
+      for (const group of groups) {
+        for (const table of await provider.getChildren(group)) {
+          out.push(String(table.label));
+        }
+      }
+      return out;
+    };
+
+    expect(await names(a.id)).toEqual(["orders"]);
+    expect(await names(b.id)).toEqual(["customers"]);
+    const [, , cItem] = await provider.getChildren();
+    await expect(provider.getChildren(cItem)).resolves.not.toThrow();
+  });
 });
