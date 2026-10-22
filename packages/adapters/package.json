@@ -1,0 +1,21 @@
+{
+  "name": "@gptdba/adapters",
+  "version": "0.0.1",
+  "private": true,
+  "description": "DatabaseAdapter implementations (Oracle, PostgreSQL) behind the IDE-neutral @gptdba/core port; driver dependencies live only here",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "prebuild": "npm run build -w @gptdba/core",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build -w @gptdba/core",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gptdba/core": "0.0.1",
+    "oracledb": "^6.7.2",
+    "pg": "^8.11.5"
+  }
+}

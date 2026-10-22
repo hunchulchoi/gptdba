@@ -1,0 +1,92 @@
+import {
+  ColumnMetadata,
+  DatabaseMetadata,
+  ErdGraph,
+  ForeignKeyMetadata,
+  IndexMetadata,
+  PrimaryKeyMetadata,
+  RelationalSchemaObjectKind,
+  RelationalSchemaObjectMetadata,
+  SchemaMetadata,
+  SchemaObjectKind,
+  SchemaObjectMetadata,
+} from "../domain/types";
+
+/** One completed collection run; `id` is the collection version readers pass as `collectionId`. */
+export interface CollectionRun {
+  id: string;
+  startedAt: string;
+  completedAt?: string;
+  warnings?: string[];
+}
+
+/** Every read result says which connection and which collection version it was answered from. */
+export interface Versioned<T> {
+  connectionId: string;
+  collectionId: string;
+  data: T;
+}
+
+export interface VersionedPage<T> extends Versioned<T[]> {
+  /** Opaque; pass back as `cursor`. Absent on the last page. */
+  nextCursor?: string;
+}
+
+export interface ReadOptions {
+  /** Defaults to the latest completed collection. */
+  collectionId?: string;
+}
+
+export interface SchemaObjectQuery extends ReadOptions {
+  schemaId?: string;
+  kinds?: SchemaObjectKind[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface RelationalObjectQuery extends ReadOptions {
+  schemaId?: string;
+  kinds?: RelationalSchemaObjectKind[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface KeyColumnsForTable {
+  primaryKeyColumnIds: string[];
+  foreignKeyColumnIds: string[];
+}
+
+/**
+ * Reads for ONE connection (= profile). All queries are confined to it; there is no way to mix connections.
+ * Missing collection (none yet, or unknown `collectionId`) throws NotFoundError, except `listCollections` ([]) and
+ * `getLatestCollection` (undefined). Relational-only queries return empty results for non-relational ids, and
+ * ignore foreign keys that point at non-relational objects (GPTWEB-2).
+ */
+export interface ConnectionMetadataReader {
+  readonly connectionId: string;
+  /** Newest first. */
+  listCollections(): Promise<CollectionRun[]>;
+  getLatestCollection(): Promise<CollectionRun | undefined>;
+  listSchemas(opts?: ReadOptions): Promise<Versioned<SchemaMetadata[]>>;
+  listSchemaObjects(query?: SchemaObjectQuery): Promise<VersionedPage<SchemaObjectMetadata>>;
+  getSchemaObject(id: string, opts?: ReadOptions): Promise<Versioned<SchemaObjectMetadata | undefined>>;
+  listRelationalObjects(query?: RelationalObjectQuery): Promise<VersionedPage<RelationalSchemaObjectMetadata>>;
+  getRelationalObject(id: string, opts?: ReadOptions): Promise<Versioned<RelationalSchemaObjectMetadata | undefined>>;
+  getColumns(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, ColumnMetadata[]>>>;
+  getPrimaryKeys(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, PrimaryKeyMetadata[]>>>;
+  getForeignKeys(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, ForeignKeyMetadata[]>>>;
+  getIndexes(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, IndexMetadata[]>>>;
+  getKeyColumns(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, KeyColumnsForTable>>>;
+  getNeighborhood(tableId: string, depth: number, opts?: ReadOptions): Promise<Versioned<ErdGraph>>;
+  getSchemaGraph(schemaId: string, opts?: ReadOptions): Promise<Versioned<ErdGraph>>;
+}
+
+export interface MetadataRepository {
+  forConnection(connectionId: string): ConnectionMetadataReader;
+  /**
+   * Publishes a finished collection atomically: readers see all of it or none of it, and a failed save leaves the
+   * previous latest collection in place. Legacy `tables` snapshots are normalized. A run id already stored for the
+   * connection throws VersionConflictError. Stamps `completedAt` when the run has none.
+   */
+  saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun>;
+}
