@@ -4,6 +4,8 @@ import { HttpApiError, VersionConflictApiError } from "./http/httpError";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
+import { posix } from "node:path";
+import { CSP, createStaticWeb } from "./http/staticWeb";
 import { registerAdminRoutes } from "./http/adminRoutes";
 import { AuthDeps, registerAuth } from "./http/authRoutes";
 import { CollectionApiDeps, registerCollectionRoutes } from "./http/collectionRoutes";
@@ -26,6 +28,10 @@ export interface ServerDeps {
   logger?: FastifyServerOptions["logger"];
   /** Trust X-Forwarded-For (only behind a reverse proxy you control): decides which IP the login rate limit sees. */
   trustProxy?: boolean;
+  /** Directory of the built web app (`apps/web/dist`). When set, the server also serves it (same origin as the API). */
+  webDist?: string;
+  /** Build identifier reported on /health (`GPTDBA_VERSION`). */
+  version?: string;
 }
 
 /** HTTP status for typed domain errors. Codes not listed here are server errors. */
@@ -133,7 +139,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get(HEALTH_PATH, async (_request, reply): Promise<HealthResponse> => {
     const schema = await schemaStatus();
-    const schemaPart = { ...(schema ? { schema } : {}), ...(deps.collectorStatus ? { collector: deps.collectorStatus() } : {}) };
+    const schemaPart = { ...(schema ? { schema } : {}), ...(deps.collectorStatus ? { collector: deps.collectorStatus() } : {}), ...(deps.version ? { version: deps.version } : {}) };
     try {
       const db = await deps.healthCheck.check();
       if (schema && !schema.ok) {
@@ -147,9 +153,35 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
   });
 
-  app.setNotFoundHandler((_request, reply) => {
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header("x-frame-options", "DENY");
+    if (String(reply.getHeader("content-type") ?? "").startsWith("text/html")) {
+      reply.header("content-security-policy", CSP);
+    }
+    return payload;
+  });
+
+  const web = deps.webDist ? createStaticWeb(deps.webDist) : undefined;
+  app.setNotFoundHandler(async (request, reply) => {
+    // Decode once, then normalise (dot segments, repeated slashes) before any decision, so encoded variants such as
+    // /%61pi/x or /api%2fx cannot slip past the /api exclusion. Matching is case-sensitive like the router.
+    let path: string;
+    try {
+      path = posix.normalize(decodeURIComponent(request.url.split("?")[0]));
+    } catch {
+      return reply.code(400).send({ code: "BAD_REQUEST", message: "Bad request" } satisfies ApiError);
+    }
+    const isApi = path === "/api" || path.startsWith("/api/");
+    if (web && !isApi && (request.method === "GET" || request.method === "HEAD")) {
+      const asset = await web.resolve(path, request.headers.accept);
+      if (asset) {
+        return reply.code(200).header("content-type", asset.contentType).header("cache-control", asset.cacheControl).send(asset.body);
+      }
+    }
     const body: ApiError = { code: "NOT_FOUND", message: "Route not found" };
-    reply.code(404).send(body);
+    return reply.code(404).send(body);
   });
 
   if (deps.auth) {

@@ -1,6 +1,20 @@
 # GPTDBA
 
-GPTDBA는 로컬 데이터베이스 메타데이터 검색, 테이블 중심 ERD 탐색, SQL 초안 생성, 메타데이터 기반 영향도 분석을 위한 VS Code 확장 MVP입니다.
+GPTDBA는 팀이 함께 쓰는 DB 메타데이터 웹 허브입니다. Oracle·PostgreSQL·MariaDB의 스키마 객체를 수집하고, 사용자가 쓴 설명·태그·가상 FK(overlay)를 수집 메타데이터와 분리해 보존하며, 검색·React Flow ERD·DDL 조회를 권한에 맞춰 제공합니다.
+
+## 웹 앱 현황
+
+- 구성: npm workspaces (`packages/core`, `packages/adapters`, `apps/server` Fastify, `apps/web` React + Vite). 앱 저장소는 `pgvector`·`pg_trgm`이 있는 PostgreSQL이고, 원본 DB 비밀번호는 `GPTDBA_MASTER_KEY`로 봉투 암호화합니다.
+- PostgreSQL·MariaDB 어댑터는 실서버로 검증했습니다. **Oracle은 실서버 검증이 없습니다**(가짜 드라이버 테스트와 수용 테스트 fixture만 있고, `GPTDBA_TEST_ORACLE_URL`을 설정하면 실행됩니다). `oracledb`는 thin 모드라 Instant Client가 필요 없습니다.
+- ERD는 React Flow 화면이며 연결당 여러 다이어그램을 저장할 수 있습니다.
+- 의미 검색은 **옵트인**입니다. `OPENAI_API_KEY`와 연결별 관리자 승인이 필요하고, `GPTDBA_SEMANTIC_SEARCH=off`로 서버 전체를 끌 수 있습니다. 문자열 검색은 항상 동작합니다.
+- 운영: 이미지 하나(`deploy/Dockerfile`)가 API와 웹을 같은 origin에서 서빙합니다. `compose.deploy.yaml`이 Portainer/Traefik 스택입니다. [docs/runbooks/deploy.md](docs/runbooks/deploy.md), [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md), 인수인계는 [docs/STATUS.md](docs/STATUS.md).
+
+## VS Code 확장 (동결)
+
+아래 내용은 저장소 루트 `src/`의 초기 VS Code 확장 MVP 설명입니다. **동결** 상태이며 새 기능을 넣지 않습니다. 이후 웹 API를 쓰는 얇은 IDE 클라이언트로 대체됩니다(GPTWEB-15).
+
+GPTDBA 확장은 로컬 데이터베이스 메타데이터 검색, 테이블 중심 ERD 탐색, SQL 초안 생성, 메타데이터 기반 영향도 분석을 제공하는 VS Code MVP입니다.
 
 현재 구현은 의도적으로 작고 서비스 우선 구조로 되어 있습니다. 
 확장 명령 연결, 타입이 잡힌 메타데이터 계약, 로컬 JSON 메타데이터 저장소, 결정적인 mock AI provider, 전역 DB 프로필 관리, Explorer 사이드바의 DB 프로필 뷰, 활성 프로필 기반 인덱싱 흐름, 그리고 첫 PostgreSQL 어댑터 계약 구현이 포함됩니다.

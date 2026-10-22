@@ -1,0 +1,33 @@
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+**/dist
+dist-webview
+dist-vsix
+*.vsix
+coverage
+.nyc_output
+*.log
+.DS_Store
+.claude
+.forgejo
+.idea
+.vscode
+
+# frozen VS Code extension (not part of the web image)
+/src
+/test
+/media
+/vite.*.config.ts
+/vitest.config.ts
+/tsconfig.json
+/package.nls*.json
+
+# tests and docs are not needed to build or run
+**/test
+docs
+compose*.yaml
+README*.md
