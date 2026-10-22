@@ -28,7 +28,7 @@ GPTDBA. 모든 작업은 아래 프로세스를 따른다.
 
 - `docs/` 에 변경 사항·설계 결정 문서화. 기획서는 `docs/PLAN.md`
 
-### Plane (프로젝트 `GPTDBA Web`, ID는 `.env`의 `$PLANE_PROJECT`)
+### Plane (프로젝트 `GPTDBA`, ID는 `.env`의 `$PLANE_PROJECT`)
 
 ```bash
 plane pages list -p $PLANE_PROJECT
@@ -38,9 +38,13 @@ plane issues update -p $PLANE_PROJECT ISSUE_ID --state STATE_ID
 ```
 
 - 이슈 착수 시 `In Progress`, 커밋 후 코멘트(커밋 해시·요약) + `Done`
-- 모듈: M1 기반 / M2 키오스크 / M3 관리자(제외) / M4 품질·배포·문서
+- 모듈: 01 기반 안정화 / 02 웹 백엔드·접근 제어 / 03 웹 MVP·팀 문서화 / 04 검증·배포·후속 확장 (`plane modules list -p $PLANE_PROJECT`)
 - 상태 ID: `plane states -p $PLANE_PROJECT`
-- 페이지: 기획서 `ed348cf0-0e39-4314-9811-832e5cfb3407` (docs/PLAN.md), 설계 문서 `398f3ce3-df88-456a-a69f-ccbcd70a5868` (docs/DESIGN.md)
+- 페이지 (`plane pages list -p $PLANE_PROJECT`):
+  - 01 제품 방향·웹 MVP 범위 `51ecbc70-444a-4718-a406-5528fca26f72`
+  - 02 현행 분석·개선 방향·재사용 판단 기준 `50943a21-2b62-4601-9cd5-2e27b387d694`
+  - 03 단계별 로드맵·작업 순서 `0024b28b-8160-4d62-9537-8f3b6507a576`
+  - 04 핵심 기능·MVP 사용자 흐름 `a2b6140b-f1c9-4cea-abf1-81836097ed71`
 
 ## 4. 검수
 
