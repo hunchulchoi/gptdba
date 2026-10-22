@@ -87,7 +87,7 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 - 최소 권한 대안: 런타임 role에는 스키마 변경 권한을 주지 않고 `GPTDBA_MIGRATE_ON_START=false`로 둔다. 새 스키마 버전이 든 릴리스는 배포 전(또는 첫 설치 때) 권한 있는 role로 1회 실행한다. 비밀번호가 든 `DATABASE_URL`은 명령줄이 아니라 env 파일(권한 600)로 넘긴다:
   ```bash
   docker run --rm --network postgres_default --env-file ./migrate.env -e GPTDBA_SCHEMA=gptdba \
-    --entrypoint node gptdba:deploy apps/server/dist/store/postgres/migrateCli.js     # migrate.env: DATABASE_URL=...(권한 있는 role)
+    --entrypoint node gptdba-gptdba apps/server/dist/store/postgres/migrateCli.js     # migrate.env: DATABASE_URL=...(권한 있는 role)
   ```
   이 이미지는 배포(§4) 후에 존재하므로, 첫 설치에서는 먼저 한 번 `true`로 배포하거나 호스트에서 `docker compose -f compose.deploy.yaml build` 후 위 명령을 쓴다. 이후 앱 role로 전환한다(스키마 소유가 권한 있는 role이면 런타임 role에 테이블 DML `grant`가 필요).
 - 서버는 스키마가 코드보다 뒤처지면 API를 503 `SCHEMA_OUTDATED`로 거부하고 `/health`에 `schema.ok=false`를 보인다.

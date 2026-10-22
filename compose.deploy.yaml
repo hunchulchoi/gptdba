@@ -16,7 +16,8 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
-    image: gptdba:deploy
+    # 레지스트리 없이 호스트에서 빌드한다. Portainer의 강제 pull(ForcePullImage)이 이 서비스는 건너뛰고 매번 다시 빌드하게 한다.
+    pull_policy: build
     container_name: gptdba
     init: true
     restart: unless-stopped
