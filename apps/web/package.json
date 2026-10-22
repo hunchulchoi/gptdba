@@ -1,0 +1,23 @@
+{
+  "name": "@gptdba/web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "npm run build -w @gptdba/core",
+    "dev": "vite",
+    "prebuild": "npm run build -w @gptdba/core",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "pretest": "npm run build -w @gptdba/core",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gptdba/core": "0.0.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

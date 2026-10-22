@@ -114,3 +114,9 @@ apps/web           React: 셸·트리·검색·상세·DDL·다중 ERD·overlay 
 1. GPTWEB-20: 포트 계약과 계약 테스트 확정.
 2. 모노레포 골격: `packages/core`로 domain 이동(테스트 동반), `apps/server` Fastify 헬스체크, `apps/web` Vite 셸.
 3. GPTWEB-17: 정규화 스키마·pgvector 마이그레이션(stage 서버 pgvector 설치 필요).
+
+## 10. 골격 (구현됨)
+- 구성: `packages/core`(domain 3종 + fixtures + `ApiError`/`HealthResponse` 계약, CJS로 `dist` 빌드), `apps/server`(Fastify `buildServer({ healthCheck })` + `main.ts`, `GET /api/v1/health`, `{ code, message }` 오류 모델, `HealthProbe` 포트 + Postgres 구현), `apps/web`(React + Vite 셸, 타입 API 클라이언트, `/api` → `localhost:8787` 프록시). 루트 `workspaces: ["packages/*", "apps/*"]`.
+- 모듈 형식: 복사한 domain 소스가 확장자 없는 상대 import를 쓰므로 core·server는 CJS(루트 확장과 동일)로 통일. 웹은 타입만 import한다. ESM 전환은 `packages/adapters` 도입 시 재검토.
+- 실행: `npm run dev:server`(루트 `.env`의 `DATABASE_URL`, `PORT` 기본 8787), `npm run dev:web`. 테스트 `npm run test:workspaces`, 빌드 `npm run build:workspaces`. DB 통합 테스트는 `GPTDBA_TEST_DATABASE_URL` 설정 시에만 실행. 서버·웹의 test/build는 먼저 core를 빌드한다(pre 스크립트).
+- core는 이동이 아니라 **복사**했다. 동결되어 곧 삭제될 확장의 `src/domain`을 건드리면 vsce 패키징·확장 테스트가 깨질 위험만 있고 이득이 없다. 웹 쪽 core가 단일 진실 원천이며 확장 사본은 동기화하지 않는다. `.vscodeignore`에 `packages/**`, `apps/**`를 추가해 .vsix에서 제외했다.

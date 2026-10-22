@@ -13,3 +13,5 @@ vitest.config.ts
 tsconfig.json
 .env
 .env.*
+packages/**
+apps/**
