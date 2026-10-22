@@ -275,6 +275,51 @@ describe.skipIf(!hasTestDatabase)("embedding worker on PostgreSQL", () => {
     });
   });
 
+  describe("model and dimension consistency", () => {
+    it("refuses vectors whose length differs from the declared dimension: nothing stored, failed for good, not sent again", async () => {
+      // GPTWEB-12: a misconfigured provider (e.g. GPTDBA_EMBEDDING_DIMENSION not matching the model) must not leave
+      // documents pending forever (re-sent on every sweep) nor write mixed-dimension vectors.
+      const c = await indexed(["orders", "customers"]);
+      await k.setEnabled(c.id, true);
+      const real = k.provider.embed.bind(k.provider);
+      k.provider.embed = async (texts, ctx) => (await real(texts, ctx)).map((v) => v.slice(0, 7));
+
+      await expect(k.worker.sweep()).resolves.toBeUndefined();
+
+      const rows = await k.vectorRows(c.id);
+      expect(rows.map((r) => [r.object_key, r.status, r.error_code])).toEqual([
+        ["table:customers", "failed", "DIMENSION_MISMATCH"],
+        ["table:orders", "failed", "DIMENSION_MISMATCH"],
+      ]);
+      const stored = await k.pool.query(`select count(*)::int as n from "${k.schemaName}".embeddings where connection_id = $1 and embedding is not null`, [c.id]);
+      expect(stored.rows[0].n).toBe(0);
+      const sent = k.provider.sentCount;
+      await k.worker.sweep();
+      expect(k.provider.sentCount).toBe(sent); // terminal: never re-sent until the content changes or an admin retries
+      expect((await k.store.status(c.id, "fake:m1@64")).lastError).toBe("DIMENSION_MISMATCH");
+    });
+
+    it("refuses a provider that returns fewer vectors than texts", async () => {
+      const c = await indexed(["orders", "customers"]);
+      await k.setEnabled(c.id, true);
+      const real = k.provider.embed.bind(k.provider);
+      k.provider.embed = async (texts, ctx) => (await real(texts, ctx)).slice(0, 1);
+
+      await expect(k.worker.sweep()).resolves.toBeUndefined();
+
+      expect((await k.vectorRows(c.id)).every((r) => r.status === "failed" && r.error_code === "DIMENSION_MISMATCH")).toBe(true);
+    });
+
+    it("keeps vectors of the earlier model usable only by that model: a changed dimension is a new model id, never mixed", async () => {
+      const c = await indexed(["orders"]);
+      await k.setEnabled(c.id, true);
+      await k.worker.sweep();
+      expect((await k.vectorRows(c.id)).map((r) => r.model_id)).toEqual(["fake:m1@64"]);
+      const dims = await k.pool.query(`select model_id, dimension, vector_dims(embedding) as actual from "${k.schemaName}".embeddings where connection_id = $1`, [c.id]);
+      expect(dims.rows).toEqual([{ model_id: "fake:m1@64", dimension: 64, actual: 64 }]);
+    });
+  });
+
   describe("status", () => {
     it("counts documents, ready, pending, failed and stale for the active model", async () => {
       const c = await indexed(["a1", "a2", "a3", "a4"]);

@@ -1,0 +1,69 @@
+# GPTWEB-12 브라우저 E2E (실제 DB + 실제 브라우저)
+
+로그인 → 수집(색인) → 검색 → 다중 ERD → 팀 설명 저장 흐름을 **실제 API 서버·빌드된 웹·실제 DB(PostgreSQL `pos_scm`, MariaDB fixture)** 로 Chrome에서 돌린다. 예전의 ad-hoc Playwright 점검을 커밋된 반복 가능한 스위트로 바꾼 것이다. HTTP 수준 수용 테스트(`docs/acceptance/gptweb-22-results.md`)와 겹치지 않게, 여기서는 **화면이 실제로 보여 주는 것**만 단언한다.
+
+## 1. 실행
+
+```bash
+npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행 (환경은 .env에서 자동으로 채움)
+```
+
+- `test:workspaces`에는 포함되지 않는다(`apps/e2e`의 스크립트 이름이 `e2e`라 `npm test --workspaces`가 건너뜀).
+- 빌드를 건너뛰고 스펙 하나만: `cd apps/e2e && ../../node_modules/.bin/playwright test specs/05` (단, 서버·웹을 고쳤다면 먼저 `npm run build -w @gptdba/server -w @gptdba/web`. 스위트는 `dist/`를 그대로 실행한다).
+- 소요: 테스트 약 2분(스펙 8개, 테스트 67개) + 빌드 약 20초. 설정(스키마·서버·fixture·첫 수집)은 약 10초.
+
+### 필요한 환경 변수 (`.env`에 있으면 자동 사용, 이미 설정된 값은 덮어쓰지 않음)
+
+| 변수 | 용도 |
+|---|---|
+| `DATABASE_URL` | 앱 저장소(stage PostgreSQL). 실행마다 임시 스키마 `gptdba_test_e2e_<hex>`를 만들고 끝나면 삭제 |
+| `GPTDBA_TEST_MARIADB_ADMIN_URL` | 쓰기 가능한 stage MariaDB. 임시 DB `gptdba_test_e2e_<hex>`(+`_b`)에 GPTWEB-22 fixture(`packages/adapters/test/fixtures/acceptance/mariadb.sql`) + 고립 그룹용 표 2개를 만들고 끝나면 삭제 |
+| `GPTDBA_TEST_POSTGRE_URL` | `pos_scm` (읽기 전용으로만 사용) |
+| `E2E_API_PORT` (18787), `E2E_WEB_PORT` (14173) | 포트(`.env`에 둬도 됨 — config가 가장 먼저 `.env`를 읽음). 웹 출처는 `http://localhost:<web port>`(서버 CSRF 허용 목록과 문자 그대로 비교되므로 `127.0.0.1`이 아님) |
+| `E2E_BROWSER_CHANNEL` | 기본 `chrome`(설치된 Chrome, 브라우저 다운로드 없음). `msedge`, 또는 `chromium`(Playwright가 받은 Chromium) |
+| `E2E_MASTER_KEY` | 선택. 없으면 실행마다 임의 키(연결 비밀번호 봉투 암호화) |
+
+`.env`는 `set -a; . ./.env`와 같은 방식(셸이 source)으로 읽는다(값 안의 따옴표가 셸 규칙대로 해석됨).
+`OPENAI_API_KEY`는 서버에 **전달하지 않는다** — 의미 검색은 가짜 제공자로만 돈다.
+
+### 설정·정리 (`apps/e2e/global-setup.ts`, `global-teardown.ts`)
+
+1. 임시 앱 스키마 → `migrateCli`(마이그레이션) → `userCreateCli`로 사용자 4명(`e2e_admin`=시스템 관리자, `e2e_reader`, `e2e_editor`, `e2e_stranger`=권한 없음, 임의 비밀번호).
+2. MariaDB fixture 생성 → API 서버(`node dist/main.js`, `GPTDBA_SCHEMA`, `GPTDBA_COOKIE_SECURE=false`, `GPTDBA_ALLOWED_ORIGINS`, 가짜 임베딩) → 웹(`vite preview`, `/api`는 `apps/web/vite.config.ts`의 프록시로 서버에 전달; 목적지는 `GPTDBA_API_TARGET`).
+3. 사용자별 세션(storage state)을 API 로그인으로 저장, 연결 2개 등록(`pos_scm`=PostgreSQL, `e2e_maria`=MariaDB fixture), reader=조회·editor=편집 권한 부여, MariaDB에는 fixture 스키마만 남기는 제외 규칙(수집기는 계정이 보는 모든 DB를 읽으므로 필수), 첫 수집.
+4. 정리: 기록한 PID(+시작 시각+명령줄이 `ps`와 일치할 때만; 낡은 상태 파일이 무관한 프로세스를 죽이지 않도록)로만 서버를 종료(SIGTERM → 12초 뒤 SIGKILL), 스키마·DB 삭제(57014는 1회 재시도). 상태는 `apps/e2e/.run/state.json`에 설정 도중에도 저장되어, 설정이 중간에 실패하거나 프로세스가 죽어도 다음 실행의 시작 시 같은 정리 루틴이 먼저 돈다. 삭제는 이름이 `^gptdba_test_e2e_[0-9a-f]+$`인 것만(다른 `gptdba_test_*`는 건드리지 않음).
+5. **비밀 보호**: trace·video는 끈다(요청 본문·입력값이 남음). 비밀번호는 `fillSecret()`(DOM으로 값 설정)로만 입력해 Playwright 호출 로그·HTML 보고서에 값이 찍히지 않는다. `npm run e2e` 끝에 `scripts/check-secrets.mjs`가 `.env`의 DB 비밀번호와 실행별 사용자 비밀번호를 `test-results/`·`playwright-report/`·`.run/`에서 찾아 있으면 실패시킨다(`npm run check:secrets -w @gptdba/e2e`로 단독 실행). 실패 시 스크린샷은 `apps/e2e/test-results/`, HTML 보고서는 `apps/e2e/playwright-report/`(둘 다 git 제외). 서버·웹 로그는 `apps/e2e/.run/{api,web}.log`.
+
+### 가짜 임베딩 제공자 (테스트 전용 훅)
+
+`GPTDBA_EMBEDDING_PROVIDER=fake` — 단어 주머니 방식의 결정적 제공자(`apps/server/src/embedding/fakeEmbeddingProvider.ts`, 네트워크 없음). `NODE_ENV=production`이면 서버 시작을 거부한다. 관련 변수: `GPTDBA_EMBEDDING_DIMENSION`(기본 256, E2E는 1024), `GPTDBA_FAKE_EMBEDDING_CONCEPTS`(JSON `{"구매자":"customers"}` — 같은 축으로 묶을 동의어). 이 값이 있으면 `OPENAI_API_KEY` 없이도 의미 검색이 "사용 가능"으로 보이며, 연결별 admin 승인(옵트인) 규칙은 그대로다.
+
+## 2. 스펙과 단언
+
+| 파일 | 단언하는 것 |
+|---|---|
+| `01-auth-permissions` | 미로그인 딥링크 → `/login?next=` → 로그인 후 복귀 · 틀린 비밀번호 고정 문구 · `next=//evil` 은 `/` 로 · 로그아웃 후 보호 URL은 다시 로그인 · reader: 수집/편집/설정/관리 UI 없음, `/admin/*`·설정은 "권한이 부족합니다", API 쓰기는 403이고 아무것도 쓰이지 않음 · editor: 설정 탭은 "제외 규칙"만 · stranger: 연결 0개, 남의 연결·객체·존재하지 않는 id 모두 같은 "찾을 수 없거나 접근 권한이 없습니다"(응답 본문까지 동일) |
+| `02-indexing` | UI로 연결 생성(비밀번호 비노출) · 연결 테스트 · 수집 전 상태 · UI 수집: 완료 건수가 API와 일치, 헤더 배지, 트리(수집 단계 순서는 실제 DB 수집이 1~3초라 관측이 운 문제여서 E2E에서 단언하지 않고 서버 `collectionRunner` 테스트가 담당) · **실패 복구**: 설정에서 비밀번호를 망가뜨리면 수집이 `AUTHENTICATION_FAILED` 고정 문구로 실패(비밀번호·드라이버 문구 비노출)하고 이전 게시본(객체 id 목록 동일, 트리·상세)이 그대로 열림 → 비밀번호 복구 후 수집 성공 |
+| `03-search` | 정확 일치가 맨 앞+"정확 일치" · 대소문자만 다른 객체 구분 · 부분 일치·종류 칩·URL(`kind=`) 새로고침·뒤로가기 · 헤더 검색창과 `/` 단축키 · 2자 미만/결과 없음 문구 · **연결 격리**(양방향, UI·API) · 권한 없는 연결 검색은 404(`semantic` 값과 무관) · **의미 검색(가짜 제공자)**: 기본 꺼짐(스위치 숨김, admin에게 켜기 링크) → admin이 전송 내용·모델 확인 후 켜기 → 벡터 100% → 의미만 맞는 질의("구매자")가 `customers`를 "관련 항목"으로 찾음, 식별자 검색은 정확 일치 우선 유지, 스위치 on/off와 `semantic=0/1` URL·새로고침, 다른 연결·권한 격리, 끄면 벡터 삭제·문자열 검색 유지 |
+| `04-detail-ddl` | 종류별 탭(표 6, 뷰 4, 루틴·트리거·시퀀스 3)과 실제 DDL · 열·PK·FK(나가는/들어오는)·인덱스 · MariaDB 트리거에 대상 테이블 없음(capability 차이) · `?tab=` 새로고침·뒤로/앞으로·알 수 없는/없는 종류의 탭은 개요로 · 열린 화면 탭이 새로고침 후 유지되고 마지막 `?tab=` 기억, 탭 닫기 · 없는 객체 문구 · PostgreSQL `pos_scm` 표·뷰 DDL |
+| `05-multi-erd` | 객체 페이지에서 around-ERD, 노드 선택·드래그 · "다이어그램으로 저장" → 두 번째 탭(상태 독립) · 스키마 화면 다중 선택(FK 없는 표 포함) → 세 번째 탭, **선택한 표 4개가 모두 그려짐**(비연결 표시를 꺼도) · **세 탭을 번갈아 전환**해도 각자 노드·위치·선택 유지, 겹침 없음, 서로 누출 없음 · 새로고침 유지 · 서버에 저장된 드래그 위치를 새 브라우저 세션이 봄 · 비소유자에겐 비공개 다이어그램 안 보임 · 깊이 0→1→2: 이웃 추가, 기존 위치 유지, 겹침 없음, URL·뒤로가기 · 방향 제한 · **동시 편집**: 오래된 탭은 충돌 문구, 아무것도 덮어쓰지 않음, 다시 불러오면 추가 가능 · 목록: 복제·취소 가능한 삭제 확인 |
+| `06-connection-isolation` | 연결 전환 시 트리·객체·ERD·다이어그램이 상대 연결 것을 보이지 않음(다른 연결 URL에서 객체·다이어그램 id 불명, API 404), 연결별 다이어그램 목록, 뒤로/앞으로, 탭 링크가 각자 연결로 |
+| `07-overlay` | 팀 설명·메모·사용 상태·태그 저장(수집 주석과 분리 표시) · 검색 가능(설명 단어·태그), 태그 페이지/개수 · 열 overlay·이력 탭 · 가상 FK 생성 → ERD 점선 간선 + 범례 토글 · **원본 변경 후 재수집**(새 열 반영)에서도 overlay·열 overlay·가상 FK·검색 유지 · **동시 편집 충돌**: 충돌 패널(내 입력/현재 값), "현재 값 불러오기"와 "내 값으로 다시 저장" · 가상 FK 수정·삭제와 간선 제거 · overlay 삭제 → 검색에서 즉시 사라지고 수집 데이터는 그대로 |
+| `08-admin` | 사용자 생성(짧은 비밀번호·중복 아이디 거절) → 권한 부여 → 그 사용자는 부여된 연결만 보고 나머지는 "찾을 수 없음", 단계별 UI(조회 → 편집 → 회수) · 두 관리자의 권한 목록 동시 편집(낡은 목록 경고, 아무것도 쓰이지 않음) · 자기 보호 · 비밀번호 재설정은 기존 세션을 끊음 · 본인 비밀번호 변경 · 비활성화는 세션·다음 로그인 차단 |
+
+서버 쪽(vitest, `apps/server/test`)에서 이번에 보강한 것: 가짜 제공자 훅(`fakeEmbeddingHook`), 임베딩 워커의 **모델·차원 일관성**(제공자가 선언한 차원과 다른 길이/개수의 벡터를 돌려주면 저장하지 않고 `DIMENSION_MISMATCH`로 종결 — 아래 §3), 마이그레이션 **실패 후 복구**(`migrate.test.ts`). 이미 있던 것: 마이그레이션 중간 실패 롤백(`migrate.test.ts`), 변경된 문서의 낡은 벡터 제외·삭제된 문서 제외(`vectorSearchBackendContract`), overlay 편집 시 해당 객체만 재임베딩(`embeddingWorker`, `semanticHttp`), DB 수준 차원 CHECK(`postgresStore`), 임베딩 장애 시 문자열 검색 대체(`semanticHttp`), 권한 필터 누출(`crossDb.acceptance`, `semanticHttp`).
+
+## 3. E2E가 찾아낸 제품 문제 (수정 완료)
+
+1. **ERD 탭 전환 때 건드리지 않은 노드가 다른 곳으로 이동** (`apps/web/src/pages/erd/ErdWorkspace.tsx`): 드래그한 노드의 위치만 세션에 저장되어, 탭을 떠났다 돌아오면 나머지 노드가 자동 배치로 다시 계산되어 위치가 바뀌었다(수백 px). 자동 배치 위치도 세션에 저장하도록 수정(드래그 위치가 우선). 회귀 테스트: `apps/web/test/erd.test.tsx` "keeps auto-placed positions…".
+2. **임베딩 차원/개수 불일치 시 문서가 영구 대기** (`apps/server/src/embedding/embeddingWorker.ts`): 제공자가 선언 차원과 다른 벡터를 돌려주면 테이블 CHECK가 저장을 거부하는데 워커가 이를 실패로 기록하지 않아, 문서가 `pending`으로 남고 매 스윕마다 제공자로 다시 전송됐다(비용·반복). 이제 `DIMENSION_MISMATCH`로 종결 실패 처리(내용 변경·admin 재시도 전까지 재전송 없음). 테스트: `embeddingWorker.test.ts` "model and dimension consistency".
+
+## 4. 범위 밖 · 한계 · 플레이키 메모
+
+- **Oracle**: 실서버가 없어 E2E에 포함하지 않았다(수용 테스트와 같은 이유, `docs/acceptance/gptweb-22-results.md`).
+- **AI 분류(GPTWEB-32~34)**: 아직 구현되지 않아 범위 밖.
+- 실제 OpenAI 키를 쓰는 의미 검색 평가는 이 스위트에서 돌리지 않는다. 관련도·재현율·지연 평가는 `npm run eval:semantic -w @gptdba/server`(키 필요, 임시 스키마 생성·삭제), 질의 세트 `docs/eval/semantic-queries.json`, 결과는 `docs/decisions/gptweb-18-19-semantic-search.md` §6. E2E는 가짜 제공자로 흐름(옵트인 → 임베딩 → 하이브리드 검색 → 끄기)과 격리만 검증한다. 가짜 제공자는 실패를 만들 수 없어, 임베딩 장애 시 문자열 검색 대체는 서버 테스트(`semanticHttp`)가 담당한다.
+- 모바일/좁은 화면·접근성 도구·다국어·다크 모드는 다루지 않는다. Chrome(데스크톱 1440×900)만.
+- 스키마는 같은 stage 서버를 쓰는 다른 `gptdba_test_*` 작업(어댑터 통합·수용 테스트)과 **동시에 돌리지 않는다**. MariaDB 계정은 `gptdba_test_%` 모든 DB를 보므로 제외 규칙으로 fixture만 남기지만, 다른 스위트의 DB가 생기고 사라지는 동안 수집이 흔들릴 수 있다(어댑터 통합 테스트와 같은 제약).
+- 컨트롤드 체크박스/스위치(비연결 표시, 의미 검색 포함 등)는 Playwright의 `check()`/`uncheck()`가 "상태 안 바뀜"으로 실패한다(상태가 URL·서버 왕복 후에 바뀜). 스펙은 `click()` + 결과 단언을 쓴다. 비어 있지 않은 `<textarea>`가 든 `<label>`은 접근 가능한 이름에 값이 붙으므로(`메모 A의 메모`) 정확 일치 라벨 선택자를 쓰지 않는다.
+- 동시 편집·ERD 스펙은 두 브라우저 컨텍스트를 한 테스트 안에서 직렬로 조작한다(경쟁 조건을 만들지 않고 "다른 쪽이 먼저 저장"을 결정적으로 재현).

@@ -3,7 +3,7 @@
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 3개 DB 공통 수용 테스트(GPTWEB-22, PostgreSQL·MariaDB 통과, Oracle 미검증)도 완료. 다음은 **E2E 자동화·배포(GPTWEB-12/13)**.
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 3개 DB 공통 수용 테스트(GPTWEB-22, PostgreSQL·MariaDB 통과, Oracle 미검증)와 **브라우저 E2E 스위트(GPTWEB-12, `docs/e2e.md`)** 도 완료. 다음은 **배포(GPTWEB-13)**.
 
 ## 2. 저장소·브랜치
 - **운영**: https://gptdba.devfor.link (내부망·Tailscale 전용, DNS A → 100.121.223.60). Portainer 스택 `gptdba`(id 58, git `main`, `compose.deploy.yaml`), Traefik(Let's Encrypt DNS-01)·crowdsec·ratelimit·Sablier(1시간 유휴 시 정지, 접속 시 깨어남). 앱 저장소 = stage PG `gptdba` 스키마. **배포 = main 최신 커밋에 태그 푸시**(Forgejo create 웹훅 → Portainer 스택 웹훅이 재빌드). 첫 관리자 `admin` 비밀번호는 로컬 `.env`의 `GPTDBA_PROD_ADMIN_PASSWORD`. 절차: `docs/runbooks/deploy.md`
@@ -60,6 +60,7 @@ npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
 npm run import:legacy -w @gptdba/server -- --map map.json [--root .gptdba] [--dry-run]
+npm run test:e2e                                                             # 브라우저 E2E (Chrome, 실제 서버·DB, 임시 스키마/DB 자동 정리). docs/e2e.md
 npm run dev:server   # PORT 기본 8787 (로컬 8787은 다른 python 프로세스가 점유 중이었음)
 npm run dev:web
 npm run eval:semantic -w @gptdba/server                                      # 의미 검색 평가(OPENAI_API_KEY 필요, 임시 스키마 생성·삭제)
@@ -88,7 +89,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - 검색: 문자열(exact/partial)만. 의미 검색은 GPTWEB-18/19. 열 overlay 설명은 색인 안 됨, overlay 편집은 다음 수집·스윕 때 반영(GPTWEB-11에서 훅). 색인 중엔 결과가 limit보다 적을 수 있음(`indexedCollectionId`로 표시)
 - PostgreSQL DDL은 카탈로그로 재구성(테이블스페이스·소유자·권한·테이블 트리거 제외). Oracle DDL은 실서버 미검증
 - 어댑터 통합 테스트는 DB 전체 스키마를 수집하므로, 동시에 다른 `gptdba_test_*` 스키마가 있으면 흔들릴 수 있음(테스트 병렬 실행 금지)
-- 웹: 운영은 서버가 apps/web/dist를 같은 origin으로 서빙(SPA fallback 포함, GPTWEB-13). 개발은 Vite 프록시. 웹 검증은 jsdom 단위 테스트 + 스테이지 임시 스키마 Playwright 수동 점검(자동 E2E는 GPTWEB-12)
+- 웹: 운영은 서버가 apps/web/dist를 같은 origin으로 서빙(SPA fallback 포함, GPTWEB-13). 개발은 Vite 프록시(`vite preview`+프록시는 E2E용). 웹 검증은 jsdom 단위 테스트 + Playwright E2E(`npm run test:e2e`, Chrome 필요, 단독 실행, Oracle·AI 분류는 범위 밖, `docs/e2e.md`)
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 쿠키+Origin 인증이라 IDE 클라이언트용 토큰 경로 없음
 - 감사 로그(GPTWEB-31), OIDC 미구현. 사용자 변경은 서버 로그(필드 이름만)에만 남음

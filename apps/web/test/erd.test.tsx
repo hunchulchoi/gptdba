@@ -303,6 +303,27 @@ describe("state isolation between ERD tabs", () => {
     await waitFor(() => expect(canvas().getAttribute("data-viewport")).toBe("11,22,1"));
   });
 
+  it("keeps auto-placed positions when a tab is left and reopened (untouched nodes must not jump)", async () => {
+    // GPTWEB-12 (browser E2E finding): only dragged nodes were stored, so every other node was laid out again, somewhere
+    // else, each time the tab came back. A layout that gives a different answer on every call makes that visible.
+    let calls = 0;
+    const layout = vi.fn(async ({ nodes }: { nodes: { id: string }[] }) => {
+      calls += 1;
+      return Object.fromEntries(nodes.map((n, i) => [n.id, { x: calls * 1000 + i * 300, y: calls * 10 }]));
+    });
+    const f = erdFake([diagram("dA", { objectIds: [O.orders, O.lonely], expandDepth: 0 }), diagram("dB", { objectIds: [O.customers], expandDepth: 0 })]);
+    renderApp(dUrl("dA"), f.fake, { erdLayout: layout });
+    await waitNames(["lonely", "orders"]);
+    const first = { orders: node(O.orders)?.style.transform, lonely: node(O.lonely)?.style.transform };
+    expect(first.orders).toBeTruthy();
+
+    goTo(dUrl("dB"));
+    await waitNames(["customers"]);
+    goTo(dUrl("dA"));
+    await waitNames(["lonely", "orders"]);
+    expect({ orders: node(O.orders)?.style.transform, lonely: node(O.lonely)?.style.transform }).toEqual(first);
+  });
+
   it("opens two saved diagrams side by side as tabs, each with its own content", async () => {
     const f = erdFake([diagram("dA", { name: "주문", objectIds: [O.orders], expandDepth: 0 }), diagram("dB", { name: "고객", objectIds: [O.customers], expandDepth: 0 })]);
     renderApp(dUrl("dA"), f.fake);
