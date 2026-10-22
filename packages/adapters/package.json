@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@gptdba/core": "0.0.1",
+    "mariadb": "^3.5.4",
     "oracledb": "^6.7.2",
     "pg": "^8.11.5"
   }

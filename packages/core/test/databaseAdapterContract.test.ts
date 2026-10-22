@@ -41,3 +41,39 @@ describe("assertCollectedMetadata ownership checks", () => {
     expect(() => assertCollectedMetadata(adapter, wrongTarget)).toThrow();
   });
 });
+
+describe("assertCollectedMetadata id uniqueness (GPTWEB-17 section 7: ids become object_key primary keys)", () => {
+  const duplicate = <T>(items: T[]): T[] => [...items, structuredClone(items[0])];
+
+  it("rejects duplicate object ids", () => {
+    const broken = structuredClone(sampleMetadata);
+    broken.objects = duplicate(broken.objects);
+    expect(() => assertCollectedMetadata(adapter, broken)).toThrow();
+  });
+
+  it("rejects duplicate column ids", () => {
+    const broken = structuredClone(sampleMetadata);
+    broken.columns = duplicate(broken.columns);
+    expect(() => assertCollectedMetadata(adapter, broken)).toThrow();
+  });
+
+  it("rejects duplicate primary key, foreign key and index ids", () => {
+    const pk = structuredClone(sampleMetadata);
+    pk.primaryKeys = duplicate(pk.primaryKeys);
+    expect(() => assertCollectedMetadata(adapter, pk)).toThrow();
+
+    const fk = structuredClone(sampleMetadata);
+    fk.foreignKeys = duplicate(fk.foreignKeys);
+    expect(() => assertCollectedMetadata(adapter, fk)).toThrow();
+
+    const idx = withIndex(sampleMetadata);
+    idx.indexes = duplicate(idx.indexes);
+    expect(() => assertCollectedMetadata(adapter, idx)).toThrow();
+  });
+
+  it("rejects duplicate schema ids", () => {
+    const broken = structuredClone(sampleMetadata);
+    broken.schemas = duplicate(broken.schemas);
+    expect(() => assertCollectedMetadata(adapter, broken)).toThrow();
+  });
+});

@@ -197,6 +197,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true,
     indexes: true,
+    supportedVersions: "11+ (information_schema.routines reports PROCEDURE from 11; developed against 15)",
   };
 
   private readonly createClient: (config: PostgresClientConfig) => PostgresClientLike;

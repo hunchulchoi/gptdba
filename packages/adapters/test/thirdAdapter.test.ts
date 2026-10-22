@@ -74,11 +74,11 @@ class FakeThirdAdapter implements DatabaseAdapter {
 }
 
 describe("a third database adapter", () => {
-  it("registers next to Oracle and PostgreSQL without touching core", () => {
+  it("registers next to Oracle, PostgreSQL and MariaDB without touching core", () => {
     const registry = createDefaultAdapterRegistry();
     registry.register(new FakeThirdAdapter("ok"));
 
-    expect(registry.list().map((adapter) => adapter.id)).toEqual(["oracle", "postgres", "fakedb"]);
+    expect(registry.list().map((adapter) => adapter.id)).toEqual(["oracle", "postgres", "mariadb", "fakedb"]);
     expect(registry.require("fakedb").displayName).toBe("FakeDB");
     expect(() => registry.register(new FakeThirdAdapter("ok"))).toThrowError(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
   });

@@ -265,8 +265,13 @@ export function assertCollectedMetadata(adapter: DatabaseAdapter, metadata: Data
   const tableOfColumn = new Map(metadata.columns.map((column) => [column.id, column.tableId]));
   const belongsTo = (columnId: string, tableId: string) => tableOfColumn.get(columnId) === tableId;
 
-  expect(objectIds.size).toBe(metadata.objects.length);
-  expect(columnIds.size).toBe(metadata.columns.length);
+  // Ids become `*_key` primary keys in the app store (GPTWEB-17 section 7): a collision would fail the whole collection.
+  expect(schemaIds.size, "schema ids are unique").toBe(metadata.schemas.length);
+  expect(objectIds.size, "object ids are unique").toBe(metadata.objects.length);
+  expect(columnIds.size, "column ids are unique").toBe(metadata.columns.length);
+  expect(new Set(metadata.primaryKeys.map((key) => key.id)).size, "primary key ids are unique").toBe(metadata.primaryKeys.length);
+  expect(new Set(metadata.foreignKeys.map((fk) => fk.id)).size, "foreign key ids are unique").toBe(metadata.foreignKeys.length);
+  expect(new Set(metadata.indexes.map((index) => index.id)).size, "index ids are unique").toBe(metadata.indexes.length);
   for (const schema of metadata.schemas) {
     expect(schema.catalogId).toBe(metadata.catalog.id);
   }

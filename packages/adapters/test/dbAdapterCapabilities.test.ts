@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OracleAdapter } from "../src/oracleAdapter";
+import { MariadbAdapter } from "../src/mariadbAdapter";
 import { PostgresAdapter } from "../src/postgresAdapter";
 
 describe("adapter capabilities", () => {
@@ -10,6 +11,7 @@ describe("adapter capabilities", () => {
       dataPreview: true,
       foreignKeys: true,
       indexes: true,
+      supportedVersions: "18c+ (v$version.banner_full is read; 12c and 11g lack it)",
     });
   });
 
@@ -20,11 +22,23 @@ describe("adapter capabilities", () => {
       dataPreview: true,
       foreignKeys: true,
       indexes: true,
+      supportedVersions: "11+ (information_schema.routines reports PROCEDURE from 11; developed against 15)",
+    });
+  });
+
+  it("declares what MariaDB introspects and can show (sequences from 10.3, trigger source via SHOW CREATE)", () => {
+    expect(new MariadbAdapter().capabilities).toEqual({
+      objectKinds: ["table", "view", "procedure", "function", "trigger", "sequence"],
+      sourceKinds: ["table", "view", "procedure", "function", "trigger", "sequence"],
+      dataPreview: true,
+      foreignKeys: true,
+      indexes: true,
+      supportedVersions: "10.3+ (SEQUENCE objects and SHOW CREATE SEQUENCE need 10.3; older servers collect everything else)",
     });
   });
 
   it("only declares source kinds that are also object kinds", () => {
-    for (const adapter of [new OracleAdapter(), new PostgresAdapter()]) {
+    for (const adapter of [new OracleAdapter(), new PostgresAdapter(), new MariadbAdapter()]) {
       for (const kind of adapter.capabilities.sourceKinds) {
         expect(adapter.capabilities.objectKinds).toContain(kind);
       }
