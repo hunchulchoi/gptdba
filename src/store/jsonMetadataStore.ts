@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { normalizeDatabaseMetadata } from "../domain/schemaObjects";
 import { DatabaseMetadata } from "../domain/types";
 import { IngestionRun } from "./metadataStore";
 import { SnapshotMetadataStore, StoredMetadata } from "./snapshotMetadataStore";
@@ -64,6 +65,7 @@ export class JsonMetadataStore extends SnapshotMetadataStore {
   protected async loadSnapshot(): Promise<StoredMetadata> {
     await this.prepare();
     const stored = JSON.parse(await readFile(this.filePath, "utf8")) as StoredMetadata;
+    stored.metadata = normalizeDatabaseMetadata(stored.metadata);
     if (this.profileId && stored.profileId !== this.profileId) {
       throw new MetadataProfileMismatchError(this.profileId, stored.profileId);
     }

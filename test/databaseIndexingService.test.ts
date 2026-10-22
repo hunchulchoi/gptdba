@@ -1,3 +1,5 @@
+import { PostgresAdapter } from "../src/adapters/postgresAdapter";
+import { isRelationalObject } from "../src/domain/schemaObjects";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +43,7 @@ class MemorySecretStore implements SecretStore {
 class FakeAdapter implements DbAdapter {
   readonly id = "postgres";
   readonly displayName = "PostgreSQL";
+  readonly capabilities = new PostgresAdapter().capabilities;
 
   constructor(private readonly metadata: DatabaseMetadata) {}
 
@@ -74,11 +77,19 @@ class RecordingMetadataStore implements MetadataStore {
     throw new Error("not used");
   }
 
-  async listTables(): Promise<never[]> {
+  async listSchemaObjects(): Promise<never[]> {
     throw new Error("not used");
   }
 
-  async getTable(): Promise<undefined> {
+  async getSchemaObject(): Promise<undefined> {
+    throw new Error("not used");
+  }
+
+  async listRelationalObjects(): Promise<never[]> {
+    throw new Error("not used");
+  }
+
+  async getRelationalObject(): Promise<undefined> {
     throw new Error("not used");
   }
 
@@ -156,7 +167,7 @@ describe("DatabaseIndexingService", () => {
         "Indexed 1 table, 1 view, 1 procedure, 1 function, 1 package, 1 trigger, 1 sequence and 1 column from Primary in 10s.",
       );
       expect(result.durationMs).toBe(10000);
-      expect(await metadataStore.getTable("table:orders")).toMatchObject({ name: "orders" });
+      expect(await metadataStore.getSchemaObject("table:orders")).toMatchObject({ name: "orders" });
       expect((await profiles.getActiveProfile())?.lastIndexedAt).toBeDefined();
       expect(active.active).toBe(true);
     } finally {
@@ -267,7 +278,7 @@ describe("DatabaseIndexingService", () => {
 
       expect(result.ok).toBe(true);
       expect(result.message).toContain("excluded 1 table");
-      expect(await metadataStore.getTable("table:orders")).toBeUndefined();
+      expect(await metadataStore.getSchemaObject("table:orders")).toBeUndefined();
     } finally {
       await rm(storeDir, { recursive: true, force: true });
     }
@@ -293,8 +304,8 @@ describe("DatabaseIndexingService", () => {
           adapterId === "postgres"
             ? new FakeAdapter({
                 ...sampleMetadata,
-                tables: [
-                  { ...sampleMetadata.tables[0], rowCount: 0 },
+                objects: [
+                  { ...sampleMetadata.objects.filter(isRelationalObject)[0], rowCount: 0 },
                   {
                     id: "table:customers",
                     schemaId: "schema:public",
@@ -378,7 +389,7 @@ describe("DatabaseIndexingService", () => {
           adapterId === "postgres"
             ? new FakeAdapter({
                 ...sampleMetadata,
-                tables: [{ ...sampleMetadata.tables[0], rowCount: 0 }],
+                objects: [{ ...sampleMetadata.objects.filter(isRelationalObject)[0], rowCount: 0 }],
               })
             : undefined,
       },
@@ -436,7 +447,7 @@ describe("DatabaseIndexingService", () => {
           adapterId === "postgres"
             ? new FakeAdapter({
                 ...sampleMetadata,
-                tables: [
+                objects: [
                   {
                     id: "table:customers",
                     schemaId: "schema:public",
@@ -472,7 +483,7 @@ describe("DatabaseIndexingService", () => {
 const sampleMetadata: DatabaseMetadata = {
   catalog: { id: "catalog:app", name: "app" },
   schemas: [{ id: "schema:public", catalogId: "catalog:app", name: "public" }],
-  tables: [
+  objects: [
     {
       id: "table:orders",
       schemaId: "schema:public",
@@ -636,7 +647,7 @@ describe("DatabaseIndexingService password pairing", () => {
       indexExclusions: { tableIds: [], patterns: [] },
     };
     const passwordsSeen: string[] = [];
-    const adapter = new FakeAdapter({ server: undefined, catalogs: [], schemas: [], tables: [], columns: [], primaryKeys: [], foreignKeys: [], indexes: [] } as unknown as DatabaseMetadata);
+    const adapter = new FakeAdapter({ server: undefined, catalogs: [], schemas: [], objects: [], columns: [], primaryKeys: [], foreignKeys: [], indexes: [] } as unknown as DatabaseMetadata);
     adapter.testConnection = async (_profile: unknown, password?: string) => {
       passwordsSeen.push(String(password));
       return { ok: true, message: "ok" };

@@ -16,7 +16,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const metadataA = { ...sampleMetadata, tables: sampleMetadata.tables.slice(0, 1) };
+const metadataA = { ...sampleMetadata, objects: sampleMetadata.objects.slice(0, 1) };
 
 describe("JsonProfileMetadataStores", () => {
   it("isolates snapshots per profile", async () => {
@@ -25,12 +25,12 @@ describe("JsonProfileMetadataStores", () => {
 
     expect(await stores.forProfile("B").getLatestRun()).toBeUndefined();
     expect(await stores.forProfile("B").getServerMetadata()).toBeUndefined();
-    await expect(stores.forProfile("B").listTables()).rejects.toMatchObject({ code: "ENOENT" });
-    expect(await stores.forProfile("A").listTables()).toHaveLength(1);
+    await expect(stores.forProfile("B").listSchemaObjects()).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await stores.forProfile("A").listSchemaObjects()).toHaveLength(1);
 
     await stores.forProfile("B").saveMetadata({ id: "index:B:1", startedAt: "2026-01-01T00:00:00.000Z" }, sampleMetadata);
-    expect(await stores.forProfile("B").listTables()).toHaveLength(4);
-    expect(await stores.forProfile("A").listTables()).toHaveLength(1);
+    expect(await stores.forProfile("B").listSchemaObjects()).toHaveLength(4);
+    expect(await stores.forProfile("A").listSchemaObjects()).toHaveLength(1);
     expect(stores.forProfile("A")).toBe(stores.forProfile("A"));
   });
 
@@ -44,7 +44,9 @@ describe("JsonProfileMetadataStores", () => {
     for (const id of ["../x", "..", "a/b\\c"]) {
       const file = stores.metadataFilePath(id);
       expect(resolve(file).startsWith(root)).toBe(true);
-      expect(await readFile(file, "utf8")).toContain("tables");
+      const written = await readFile(file, "utf8");
+      expect(written).toContain("\"objects\"");
+      expect(written).not.toContain("\"tables\"");
     }
     await expect(readFile(join(dir, "x", "metadata.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -58,11 +60,11 @@ describe("JsonProfileMetadataStores", () => {
     const stores = new JsonProfileMetadataStores(dir);
 
     expect(await stores.forProfile("B").getLatestRun()).toBeUndefined();
-    await expect(stores.forProfile("B").listTables()).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stores.forProfile("B").listSchemaObjects()).rejects.toMatchObject({ code: "ENOENT" });
     expect(await stores.forProfile("AB").getLatestRun()).toBeUndefined();
 
     expect((await stores.forProfile("A").getLatestRun())?.id).toBe("index:A:1700000000000");
-    expect(await stores.forProfile("A").listTables()).toHaveLength(4);
+    expect(await stores.forProfile("A").listSchemaObjects()).toHaveLength(4);
     const migrated = JSON.parse(await readFile(stores.metadataFilePath("A"), "utf8"));
     expect(migrated.profileId).toBe("A");
     expect(await readFile(join(dir, "metadata.json"), "utf8")).toBe(JSON.stringify(legacy));
@@ -88,7 +90,7 @@ describe("JsonMetadataStore ownership", () => {
     expect(JSON.parse(await readFile(join(dir, "metadata.json"), "utf8")).profileId).toBe("A");
 
     const intruder = new JsonMetadataStore(dir, { profileId: "B" });
-    await expect(intruder.listTables()).rejects.toBeInstanceOf(MetadataProfileMismatchError);
+    await expect(intruder.listSchemaObjects()).rejects.toBeInstanceOf(MetadataProfileMismatchError);
     await expect(intruder.getLatestRun()).rejects.toBeInstanceOf(MetadataProfileMismatchError);
     await expect(intruder.getServerMetadata()).rejects.toBeInstanceOf(MetadataProfileMismatchError);
   });
@@ -96,7 +98,7 @@ describe("JsonMetadataStore ownership", () => {
   it("stays permissive for stores without an owner", async () => {
     await mkdir(dir, { recursive: true });
     await new JsonMetadataStore(dir, { profileId: "A" }).saveMetadata({ id: "r", startedAt: "t" }, metadataA);
-    expect(await new JsonMetadataStore(dir).listTables()).toHaveLength(1);
+    expect(await new JsonMetadataStore(dir).listSchemaObjects()).toHaveLength(1);
   });
 
   it("retries the first-load hook after a transient failure", async () => {
@@ -112,9 +114,9 @@ describe("JsonMetadataStore ownership", () => {
     });
     await store.saveMetadata({ id: "index:A:1", startedAt: "t" }, metadataA);
 
-    await expect(store.listTables()).rejects.toThrow("transient");
-    expect(await store.listTables()).toHaveLength(1);
-    expect(await store.listTables()).toHaveLength(1);
+    await expect(store.listSchemaObjects()).rejects.toThrow("transient");
+    expect(await store.listSchemaObjects()).toHaveLength(1);
+    expect(await store.listSchemaObjects()).toHaveLength(1);
     expect(calls).toBe(2);
   });
 });
@@ -147,6 +149,6 @@ describe("atomic snapshot writes", () => {
     expect(corrupt).toBe(false);
     const fresh = new JsonProfileMetadataStores(dir);
     expect((await fresh.forProfile("A").getLatestRun())?.id).toBe("index:A:2");
-    expect(await fresh.forProfile("A").listTables()).toHaveLength(1);
+    expect(await fresh.forProfile("A").listSchemaObjects()).toHaveLength(1);
   });
 });

@@ -19,9 +19,22 @@ export interface DbObjectSourceRequest {
   objectKind: SchemaObjectKind;
 }
 
+/** What a database adapter can introspect and do; DB differences live here, not in ad-hoc checks. */
+export interface DbAdapterCapabilities {
+  /** Object kinds `introspect` returns. */
+  objectKinds: SchemaObjectKind[];
+  /** Object kinds `getObjectSource` can produce DDL/source for. */
+  sourceKinds: SchemaObjectKind[];
+  /** `previewTableData` is available (relational objects only). */
+  dataPreview: boolean;
+  foreignKeys: boolean;
+  indexes: boolean;
+}
+
 export interface DbAdapter {
   id: string;
   displayName: string;
+  capabilities: DbAdapterCapabilities;
   testConnection(profile: ConnectionProfile, password: string): Promise<ConnectionTestResult>;
   introspect(profile: ConnectionProfile, password: string): Promise<DatabaseMetadata>;
   previewTableData?(

@@ -3,7 +3,7 @@ import { DatabaseMetadata } from "../domain/types";
 export const sampleMetadata: DatabaseMetadata = {
   catalog: { id: "catalog:shop", name: "shop" },
   schemas: [{ id: "schema:public", catalogId: "catalog:shop", name: "public" }],
-  tables: [
+  objects: [
     { id: "table:customers", schemaId: "schema:public", name: "customers", kind: "table", searchText: "customers users members email status" },
     { id: "table:orders", schemaId: "schema:public", name: "orders", kind: "table", searchText: "orders purchases customer status total amount" },
     { id: "table:order_items", schemaId: "schema:public", name: "order_items", kind: "table", searchText: "order items products quantity unit price" },

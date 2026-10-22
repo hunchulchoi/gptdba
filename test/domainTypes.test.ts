@@ -4,7 +4,7 @@ import { sampleMetadata } from "../src/fixtures/sampleMetadata";
 describe("sampleMetadata", () => {
   it("contains tables, columns, and foreign keys for search and graph tests", () => {
     expect(sampleMetadata.schemas).toHaveLength(1);
-    expect(sampleMetadata.tables.map((table) => table.name)).toEqual([
+    expect(sampleMetadata.objects.map((table) => table.name)).toEqual([
       "customers",
       "orders",
       "order_items",

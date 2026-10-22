@@ -1,5 +1,6 @@
+import { isRelationalObject } from "../src/domain/schemaObjects";
 import { describe, expect, it } from "vitest";
-import { ColumnMetadata, DatabaseMetadata, ErdGraph, ImpactCandidate, IndexMetadata, SchemaMetadata, SearchQuery, SearchResult, TableMetadata } from "../src/domain/types";
+import { ColumnMetadata, DatabaseMetadata, ErdGraph, ImpactCandidate, IndexMetadata, SchemaMetadata, SearchQuery, SearchResult, SchemaObjectMetadata, RelationalSchemaObjectMetadata } from "../src/domain/types";
 import { SemanticOverlay } from "../src/domain/semanticOverlay";
 import { DatabaseProfileManager, KeyValueStore, SecretStore } from "../src/profiles/databaseProfiles";
 import { IngestionRun, MetadataStore } from "../src/store/metadataStore";
@@ -60,12 +61,20 @@ class MemoryMetadataStore implements MetadataStore {
     return this.metadata.schemas;
   }
 
-  async listTables(): Promise<TableMetadata[]> {
-    return this.metadata.tables;
+  async listSchemaObjects(): Promise<SchemaObjectMetadata[]> {
+    return this.metadata.objects;
   }
 
-  async getTable(tableId: string): Promise<TableMetadata | undefined> {
-    return this.metadata.tables.find((table) => table.id === tableId);
+  async listRelationalObjects(): Promise<RelationalSchemaObjectMetadata[]> {
+    return this.metadata.objects.filter(isRelationalObject);
+  }
+
+  async getRelationalObject(tableId: string): Promise<RelationalSchemaObjectMetadata | undefined> {
+    return this.metadata.objects.filter(isRelationalObject).find((table) => table.id === tableId);
+  }
+
+  async getSchemaObject(tableId: string): Promise<SchemaObjectMetadata | undefined> {
+    return this.metadata.objects.find((table) => table.id === tableId);
   }
 
   async getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>> {
@@ -117,6 +126,20 @@ class MemoryMetadataStore implements MetadataStore {
       indexesByTableId[index.tableId].push(index);
       return indexesByTableId;
     }, {});
+  }
+
+  async getPrimaryKeysForTables(tableIds: string[]) {
+    return Object.fromEntries(tableIds.map((id) => [id, this.metadata.primaryKeys.filter((key) => key.tableId === id)]));
+  }
+
+  async getForeignKeysForTables(tableIds: string[]) {
+    return Object.fromEntries(
+      tableIds.map((id) => [id, this.metadata.foreignKeys.filter((key) => key.sourceTableId === id || key.targetTableId === id)]),
+    );
+  }
+
+  async getSchemaGraph(schemaId: string): Promise<ErdGraph> {
+    return { centerTableId: `schema:${schemaId}`, nodes: [], edges: [] };
   }
 
   async getTableNeighborhood(tableId: string, _depth: number): Promise<ErdGraph> {
@@ -249,7 +272,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         displayName: "PostgreSQL",
         version: "15.17 (Debian 15.17-1.pgdg12+1)",
       },
-      tables: sampleMetadata.tables.map((table) => {
+      objects: sampleMetadata.objects.map((table) => {
         if (table.id === "table:orders") {
           return { ...table, rowCount: 1280 };
         }
@@ -695,8 +718,8 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     for (const p of [a, b, c]) {
       await manager.markProfileIndexed(p.id, "2026-06-09T07:19:55.000Z");
     }
-    const onlyOrders = { ...sampleMetadata, tables: sampleMetadata.tables.filter((t) => t.name === "orders") };
-    const onlyCustomers = { ...sampleMetadata, tables: sampleMetadata.tables.filter((t) => t.name === "customers") };
+    const onlyOrders = { ...sampleMetadata, objects: sampleMetadata.objects.filter((t) => t.name === "orders") };
+    const onlyCustomers = { ...sampleMetadata, objects: sampleMetadata.objects.filter((t) => t.name === "customers") };
     const missing = new Error("ENOENT") as Error & { code: string };
     missing.code = "ENOENT";
     const stores: Record<string, MetadataStore> = {
@@ -707,7 +730,7 @@ describe("DatabaseProfilesTreeDataProvider", () => {
         listSchemas: async () => {
           throw missing;
         },
-        listTables: async () => {
+        listSchemaObjects: async () => {
           throw missing;
         },
       } as unknown as MetadataStore,
@@ -733,5 +756,57 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(await names(b.id)).toEqual(["customers"]);
     const [, , cItem] = await provider.getChildren();
     await expect(provider.getChildren(cItem)).resolves.not.toThrow();
+  });
+});
+
+describe("DatabaseProfilesTreeDataProvider adapter capabilities", () => {
+  async function schemaGroupLabels(lookup?: (adapterId: string) => import("../src/adapters/dbAdapter").DbAdapterCapabilities | undefined) {
+    const manager = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+    const profile = await manager.addProfile({
+      name: "Caps",
+      adapterId: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "shop",
+      username: "app",
+      password: "secret",
+    });
+    await manager.markProfileIndexed(profile.id, "2026-06-09T07:19:55.000Z");
+    const metadata: DatabaseMetadata = {
+      ...sampleMetadata,
+      objects: [
+        ...sampleMetadata.objects,
+        { id: "package:public.pkg", schemaId: "schema:public", name: "pkg", kind: "package", searchText: "pkg" },
+        { id: "procedure:public.proc", schemaId: "schema:public", name: "proc", kind: "procedure", searchText: "proc" },
+      ],
+    };
+    const provider = new DatabaseProfilesTreeDataProvider(
+      manager,
+      new MemoryMetadataStore(metadata),
+      {},
+      (id, color) => (color ? { id, color } : { id }),
+      undefined,
+      undefined,
+      lookup,
+    );
+    const [profileItem] = await provider.getChildren();
+    const [catalog] = await provider.getChildren(profileItem);
+    const [schema] = await provider.getChildren(catalog);
+    return (await provider.getChildren(schema)).map((item) => item.label);
+  }
+
+  it("hides object groups the profile's adapter does not support", async () => {
+    const labels = await schemaGroupLabels(() => ({
+      objectKinds: ["table", "view", "procedure"],
+      sourceKinds: [],
+      dataPreview: true,
+      foreignKeys: true,
+      indexes: true,
+    }));
+    expect(labels).toEqual(["Tables", "Procedures"]);
+  });
+
+  it("shows every present group when no capability lookup is given", async () => {
+    expect(await schemaGroupLabels()).toEqual(["Tables", "Procedures", "Packages"]);
   });
 });

@@ -5,8 +5,9 @@ import {
   IndexMetadata,
   PrimaryKeyMetadata,
   SchemaMetadata,
-  TableMetadata,
+  SchemaObjectMetadata,
 } from "../domain/types";
+import { isRelationalObject } from "../domain/schemaObjects";
 import { SemanticOverlay, TableUsageStatus, VirtualForeignKey } from "../domain/semanticOverlay";
 import { ErdKeyColumnsForTable } from "./erdPresentationModel";
 import {
@@ -18,14 +19,14 @@ import {
 } from "./semanticTagPresentation";
 
 export interface TableDetailsPresentationInput {
-  table: TableMetadata;
+  table: SchemaObjectMetadata;
   schema?: SchemaMetadata;
   columns: ColumnMetadata[];
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
   erd?: TableDetailsErdModel;
-  tablesById: Map<string, TableMetadata>;
+  tablesById: Map<string, SchemaObjectMetadata>;
   columnsById: Map<string, ColumnMetadata>;
   overlay: SemanticOverlay;
 }
@@ -182,7 +183,7 @@ function formatVirtualForeignKeyName(foreignKey: VirtualForeignKey): string {
 
 function formatForeignKeySummary(
   foreignKey: ForeignKeyMetadata,
-  tablesById: Map<string, TableMetadata>,
+  tablesById: Map<string, SchemaObjectMetadata>,
   columnsById: Map<string, ColumnMetadata>,
 ): string {
   const sourceTable = formatTableReference(foreignKey.sourceTableId, tablesById);
@@ -192,7 +193,7 @@ function formatForeignKeySummary(
 
 function formatVirtualForeignKeySummary(
   foreignKey: VirtualForeignKey,
-  tablesById: Map<string, TableMetadata>,
+  tablesById: Map<string, SchemaObjectMetadata>,
   columnsById: Map<string, ColumnMetadata>,
 ): string {
   const sourceTable = formatTableReference(foreignKey.sourceTableId, tablesById);
@@ -209,7 +210,7 @@ function formatColumnList(columnIds: string[], columnsById: Map<string, ColumnMe
   }).join(", ");
 }
 
-function formatTableReference(tableId: string, tablesById: Map<string, TableMetadata>): string {
+function formatTableReference(tableId: string, tablesById: Map<string, SchemaObjectMetadata>): string {
   const table = tablesById.get(tableId);
   return formatCommentedName(table?.name ?? tableId, table?.comment);
 }
@@ -222,6 +223,6 @@ function formatRowCount(rowCount: number | undefined): string {
   return (rowCount ?? 0).toLocaleString("en-US");
 }
 
-function schemaObjectRowCount(table: TableMetadata): number | undefined {
-  return table.kind === "table" || table.kind === "view" ? table.rowCount : undefined;
+function schemaObjectRowCount(table: SchemaObjectMetadata): number | undefined {
+  return isRelationalObject(table) ? table.rowCount : undefined;
 }

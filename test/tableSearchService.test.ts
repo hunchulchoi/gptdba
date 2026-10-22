@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { searchTableMetadata } from "../src/services/tableSearchService";
 import { DatabaseMetadata } from "../src/domain/types";
+import { isRelationalObject } from "../src/domain/schemaObjects";
 import { SemanticOverlay } from "../src/domain/semanticOverlay";
 
 const metadata: DatabaseMetadata = {
   catalog: { id: "catalog:app", name: "app" },
   schemas: [{ id: "schema:public", catalogId: "catalog:app", name: "public" }],
-  tables: [
+  objects: [
     { id: "table:orders", schemaId: "schema:public", name: "orders", kind: "table", searchText: "orders", comment: "Order header" },
     { id: "table:customers", schemaId: "schema:public", name: "customers", kind: "table", searchText: "customers" },
     { id: "table:billing_view", schemaId: "schema:public", name: "billing_view", kind: "view", searchText: "billing" },
@@ -55,8 +56,8 @@ describe("searchTableMetadata", () => {
   it("searches table names, comments, and notes without matching columns or views", async () => {
     const results = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
       },
       {
@@ -79,8 +80,8 @@ describe("searchTableMetadata", () => {
   it("keeps name matches ahead of comment and note matches", async () => {
     const results = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
       },
       {
@@ -98,8 +99,8 @@ describe("searchTableMetadata", () => {
   it("searches view names alongside tables", async () => {
     const results = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
       },
       {
@@ -124,8 +125,8 @@ describe("searchTableMetadata", () => {
   it("can exclude inactive tables", async () => {
     const excludedResults = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
       },
       {
@@ -139,8 +140,8 @@ describe("searchTableMetadata", () => {
     );
     const includedResults = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
       },
       {
@@ -160,9 +161,9 @@ describe("searchTableMetadata", () => {
   it("can limit results to one schema subtree", async () => {
     const results = await searchTableMetadata(
       {
-        async listTables() {
+        async listRelationalObjects() {
           return [
-            ...metadata.tables,
+            ...metadata.objects.filter(isRelationalObject),
             { id: "table:audit_orders", schemaId: "schema:audit", name: "audit_orders", kind: "table", searchText: "audit_orders", comment: "Order audit" },
           ];
         },
@@ -194,8 +195,8 @@ describe("searchTableMetadata", () => {
     };
     const results = await searchTableMetadata(
       {
-        async listTables() {
-          return metadata.tables;
+        async listRelationalObjects() {
+          return metadata.objects.filter(isRelationalObject);
         },
         async getColumnsForTables() {
           return { "table:customers": metadata.columns };

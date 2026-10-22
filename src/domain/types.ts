@@ -17,7 +17,8 @@ export interface DatabaseMetadata {
   catalog: DatabaseCatalog;
   server?: DatabaseServerMetadata;
   schemas: SchemaMetadata[];
-  tables: TableMetadata[];
+  /** Every schema object (tables, views, routines, sequences, triggers). Relational ones carry columns/keys. */
+  objects: SchemaObjectMetadata[];
   columns: ColumnMetadata[];
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
@@ -76,7 +77,10 @@ export type SchemaObjectMetadata =
   | SequenceSchemaObjectMetadata
   | TriggerSchemaObjectMetadata;
 
-export type TableMetadata = SchemaObjectMetadata;
+export type RelationalSchemaObjectKind = RelationalSchemaObjectMetadata["kind"];
+
+/** A table or view: the only objects that have columns, keys, indexes, an ERD node and previewable data. */
+export type TableMetadata = RelationalSchemaObjectMetadata;
 
 export interface ColumnMetadata {
   id: string;
@@ -129,7 +133,7 @@ export interface SearchResult {
 
 export interface ErdGraph {
   centerTableId: string;
-  nodes: TableMetadata[];
+  nodes: RelationalSchemaObjectMetadata[];
   edges: ForeignKeyMetadata[];
 }
 

@@ -1,4 +1,4 @@
-import { TableMetadata } from "../domain/types";
+import { SchemaObjectMetadata } from "../domain/types";
 import { IndexExclusionRules } from "../profiles/databaseProfiles";
 
 export interface DatabaseIndexExclusionTableOption {
@@ -16,7 +16,7 @@ export interface DatabaseIndexExclusionsPresentationModel {
 }
 
 export function createDatabaseIndexExclusionsPresentationModel(
-  tables: TableMetadata[],
+  tables: SchemaObjectMetadata[],
   current: IndexExclusionRules,
 ): DatabaseIndexExclusionsPresentationModel {
   return {

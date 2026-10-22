@@ -1,3 +1,5 @@
+import { OracleAdapter } from "../src/adapters/oracleAdapter";
+import { PostgresAdapter } from "../src/adapters/postgresAdapter";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,6 +133,7 @@ describe("createCommandHandlers", () => {
               ? {
                   id: "postgres",
                   displayName: "PostgreSQL",
+                  capabilities: new PostgresAdapter().capabilities,
                   async testConnection() {
                     return { ok: true, message: "ok" };
                   },
@@ -165,6 +168,67 @@ describe("createCommandHandlers", () => {
     }
   });
 
+  it("refuses data preview for non-relational objects and DDL for kinds the adapter cannot show", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gptdba-capability-gate-"));
+    try {
+      const store = new JsonMetadataStore(dir);
+      await store.saveMetadata(
+        { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
+        {
+          ...sampleMetadata,
+          objects: [
+            ...sampleMetadata.objects,
+            { id: "procedure:public.refresh", schemaId: "schema:public", name: "refresh", kind: "procedure", searchText: "refresh" },
+            { id: "trigger:public.audit", schemaId: "schema:public", name: "audit", kind: "trigger", searchText: "audit" },
+          ],
+        },
+      );
+      const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+      const profile = await profiles.addProfile({
+        name: "Primary",
+        adapterId: "postgres",
+        host: "localhost",
+        port: 5432,
+        database: "shop",
+        username: "app",
+        password: "secret",
+      });
+      const calls: string[] = [];
+      const adapters = {
+        get: () => ({
+          id: "postgres",
+          displayName: "PostgreSQL",
+          capabilities: new PostgresAdapter().capabilities,
+          async testConnection() {
+            return { ok: true, message: "ok" };
+          },
+          async introspect() {
+            throw new Error("not used");
+          },
+          async previewTableData() {
+            calls.push("preview");
+            return { columns: [], rows: [], limit: 100, truncated: false };
+          },
+          async getObjectSource() {
+            calls.push("source");
+            return "src";
+          },
+        }),
+      };
+
+      await expect(loadTableDataPreview(profiles, store, adapters, profile.id, "procedure:public.refresh")).rejects.toThrow(
+        "only available for tables and views",
+      );
+      await expect(loadTableDdlSource(profiles, store, adapters, profile.id, "trigger:public.audit")).rejects.toThrow(
+        "not available for trigger",
+      );
+      expect(await loadTableDdlSource(profiles, store, adapters, profile.id, "procedure:public.refresh")).toBe("src");
+      expect(calls).toEqual(["source"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("loads table DDL source through the active adapter", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gptdba-table-ddl-"));
     try {
@@ -191,6 +255,7 @@ describe("createCommandHandlers", () => {
               ? {
                   id: "oracle",
                   displayName: "Oracle",
+                  capabilities: new OracleAdapter().capabilities,
                   async testConnection() {
                     return { ok: true, message: "ok" };
                   },
@@ -243,6 +308,7 @@ describe("createCommandHandlers", () => {
             ? {
                 id: "oracle",
                 displayName: "Oracle",
+                capabilities: new OracleAdapter().capabilities,
                 async testConnection(profile: unknown, password: string) {
                   calls.push({ profile, password });
                   return { ok: true, message: "Connection successful" };

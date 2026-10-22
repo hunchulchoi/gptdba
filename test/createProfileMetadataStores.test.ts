@@ -95,7 +95,7 @@ describe("DeferredProfileMetadataStores", () => {
   it("delegates to the store resolved later, preserving per-profile identity", async () => {
     let resolve!: (stores: ProfileMetadataStores) => void;
     const deferred = new DeferredProfileMetadataStores(new Promise<ProfileMetadataStores>((r) => (resolve = r)));
-    const pending = deferred.forProfile("A").listTables();
+    const pending = deferred.forProfile("A").listSchemaObjects();
     expect(deferred.forProfile("A")).toBe(deferred.forProfile("A"));
 
     const json = new JsonProfileMetadataStores(dir);
@@ -104,6 +104,6 @@ describe("DeferredProfileMetadataStores", () => {
 
     expect(await pending).toHaveLength(4);
     expect((await deferred.forProfile("A").getLatestRun())?.id).toBe("index:A:1");
-    await expect(deferred.forProfile("B").listTables()).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(deferred.forProfile("B").listSchemaObjects()).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

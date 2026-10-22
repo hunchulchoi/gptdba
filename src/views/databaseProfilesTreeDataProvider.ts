@@ -1,5 +1,8 @@
 import type * as vscode from "vscode";
-import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, TableMetadata } from "../domain/types";
+import type { DbAdapterCapabilities } from "../adapters/dbAdapter";
+import { supportsObjectKind } from "../core/objectCapabilities";
+import { isRelationalKind, isRelationalObject, isRoutineKind } from "../domain/schemaObjects";
+import { ColumnMetadata, DatabaseServerMetadata, IndexMetadata, SchemaMetadata, SchemaObjectKind, SchemaObjectMetadata } from "../domain/types";
 import {
   ColumnMetadataOverlay,
   SchemaObjectColumnReference,
@@ -29,7 +32,8 @@ interface TreeCommand {
 
 type TreeIcon = vscode.TreeItem["iconPath"];
 type TreeIconFactory = (id: string, color?: string) => TreeIcon;
-type SchemaObjectKind = TableMetadata["kind"];
+/** Looks up what a profile's adapter supports; undefined means unknown (nothing is hidden). */
+export type AdapterCapabilitiesLookup = (adapterId: string) => DbAdapterCapabilities | undefined;
 
 interface SemanticOverlayReader {
   getOverlay(profileId: string): Promise<SemanticOverlay>;
@@ -165,6 +169,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     private readonly iconFactory: TreeIconFactory = icon,
     private readonly overlayStore?: SemanticOverlayReader,
     private readonly localizer: Localizer = defaultLocalizer,
+    private readonly capabilitiesLookup?: AdapterCapabilitiesLookup,
   ) {
     if (isProfileMetadataStores(metadataStoreOrCommandIds) || isMetadataStore(metadataStoreOrCommandIds)) {
       this.metadataStores = toProfileMetadataStores(metadataStoreOrCommandIds);
@@ -342,7 +347,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     try {
-      const tables = await this.storeFor(profile.profileId as string).listTables();
+      const tables = await this.storeFor(profile.profileId as string).listSchemaObjects();
       if (tables.length === 0) {
         return [createEmptyMetadataTreeItem(this.iconFactory, this.localizer)];
       }
@@ -374,12 +379,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       return [];
     }
 
-    const [schemas, tables] = await Promise.all([this.storeFor(catalog.profileId as string).listSchemas(), this.storeFor(catalog.profileId as string).listTables()]);
-    const tableCountBySchemaId = countObjectsBySchemaId(tables);
+    const [schemas, tables] = await Promise.all([this.storeFor(catalog.profileId as string).listSchemas(), this.storeFor(catalog.profileId as string).listSchemaObjects()]);
+    const tableCountBySchemaId = countObjectsBySchemaId(this.supportedObjects(catalog.adapterId, tables));
     return schemas
       .filter((schema) => (tableCountBySchemaId.get(schema.id) ?? 0) > 0)
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((schema) => this.toSchemaTreeItem(catalog.profileId ?? "", schema));
+      .map((schema) => this.toSchemaTreeItem(catalog.profileId ?? "", schema, catalog.adapterId));
   }
 
   private async getSchemaObjectGroupChildren(schema: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
@@ -388,10 +393,10 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [allTables, overlay] = await Promise.all([
-      this.storeFor(schema.profileId as string).listTables(),
+      this.storeFor(schema.profileId as string).listSchemaObjects(),
       this.overlayStore?.getOverlay(schema.profileId),
     ]);
-    const tables = allTables.filter((table) => table.schemaId === schema.schemaId);
+    const tables = this.supportedObjects(schema.adapterId, allTables.filter((table) => table.schemaId === schema.schemaId));
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
     const visibleObjects = tables.filter((table) => !this.shouldHideTable(table, metadataByTableId.get(table.id)));
     const tableCounts = countTablesByUsage(visibleObjects.filter((table) => table.kind === "table"), metadataByTableId);
@@ -411,12 +416,18 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     return groups;
   }
 
+  /** Drops objects of kinds the profile's adapter does not support (e.g. stale or foreign snapshots). */
+  private supportedObjects(adapterId: string | undefined, objects: SchemaObjectMetadata[]): SchemaObjectMetadata[] {
+    const capabilities = adapterId ? this.capabilitiesLookup?.(adapterId) : undefined;
+    return capabilities ? objects.filter((object) => supportsObjectKind(capabilities, object.kind)) : objects;
+  }
+
   private async getTableChildren(group: DatabaseProfilesTreeItem): Promise<DatabaseProfilesTreeItem[]> {
     if (!this.metadataStores || !group.profileId || !group.schemaId || !group.objectKind) {
       return [];
     }
 
-    const tables = (await this.storeFor(group.profileId as string).listTables())
+    const tables = (await this.storeFor(group.profileId as string).listSchemaObjects())
       .filter((table) => table.schemaId === group.schemaId && table.kind === group.objectKind)
       .sort((a, b) => a.name.localeCompare(b.name));
     const overlay = await this.overlayStore?.getOverlay(group.profileId);
@@ -437,7 +448,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [tables, overlay] = await Promise.all([
-      this.storeFor(parent.profileId as string).listTables(),
+      this.storeFor(parent.profileId as string).listSchemaObjects(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -468,7 +479,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [tables, overlay] = await Promise.all([
-      this.storeFor(parent.profileId as string).listTables(),
+      this.storeFor(parent.profileId as string).listSchemaObjects(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -502,7 +513,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     }
 
     const [tables, overlay] = await Promise.all([
-      this.storeFor(parent.profileId as string).listTables(),
+      this.storeFor(parent.profileId as string).listSchemaObjects(),
       this.overlayStore?.getOverlay(parent.profileId),
     ]);
     const metadataByTableId = metadataByObjectId(overlay?.tableMetadata ?? []);
@@ -541,7 +552,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
         : [];
     }
 
-    if (!isColumnBearingObjectKind(table.objectKind)) {
+    if (!isRelationalKind(table.objectKind)) {
       return [];
     }
 
@@ -608,11 +619,12 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       );
   }
 
-  private toSchemaTreeItem(profileId: string, schema: SchemaMetadata): DatabaseProfilesTreeItem {
+  private toSchemaTreeItem(profileId: string, schema: SchemaMetadata, adapterId?: string): DatabaseProfilesTreeItem {
     return {
       id: `schema:${profileId}:${schema.id}`,
       nodeType: "schema",
       profileId,
+      adapterId,
       schemaId: schema.id,
       label: schema.name,
       tooltip: `Schema ${schema.name}`,
@@ -646,7 +658,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
 
   private toTableTreeItem(
     profileId: string,
-    table: TableMetadata,
+    table: SchemaObjectMetadata,
     metadata?: TableMetadataOverlay,
     idPrefix = "table",
   ): DatabaseProfilesTreeItem {
@@ -662,7 +674,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       tooltip: formatTableTooltip(table, metadata),
       iconPath: this.icon(tableIconId(table, metadata), tableIconColor(table, metadata)),
       collapsibleState: isExpandableSchemaObject(table.kind, metadata) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
-      command: isColumnBearingObjectKind(table.kind) ? {
+      command: isRelationalKind(table.kind) ? {
         command: this.commandIds.openTableDetails,
         title: "Open Table Details",
         arguments: [
@@ -830,7 +842,7 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
     return this.iconFactory(id, color);
   }
 
-  private shouldHideTable(table: TableMetadata, metadata?: TableMetadataOverlay): boolean {
+  private shouldHideTable(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): boolean {
     return (
       (this.hideUnusedTables && isUnusedTable(metadata)) ||
       (this.showFavoriteTablesOnly && metadata?.favorite !== true)
@@ -848,7 +860,7 @@ function isMetadataStore(value: unknown): value is MetadataStore {
   return Boolean(
     value &&
       "listSchemas" in value &&
-      "listTables" in value &&
+      "listSchemaObjects" in value &&
       "getServerMetadata" in value &&
       "getColumnsForTables" in value &&
       "getKeyColumnsForTables" in value &&
@@ -857,7 +869,7 @@ function isMetadataStore(value: unknown): value is MetadataStore {
   );
 }
 
-function countObjectsBySchemaId(tables: TableMetadata[]): Map<string, number> {
+function countObjectsBySchemaId(tables: SchemaObjectMetadata[]): Map<string, number> {
   const countBySchemaId = new Map<string, number>();
   for (const table of tables) {
     countBySchemaId.set(table.schemaId, (countBySchemaId.get(table.schemaId) ?? 0) + 1);
@@ -866,7 +878,7 @@ function countObjectsBySchemaId(tables: TableMetadata[]): Map<string, number> {
 }
 
 function countTablesByUsage(
-  tables: TableMetadata[],
+  tables: SchemaObjectMetadata[],
   metadataByTableId: Map<string, TableMetadataOverlay>,
 ): { used: number; total: number } {
   return {
@@ -985,16 +997,12 @@ function schemaObjectGroupContextValue(kind: SchemaObjectKind): string {
   }
 }
 
-function isColumnBearingObjectKind(kind?: SchemaObjectKind): boolean {
-  return kind === "table" || kind === "view";
-}
-
 function isTaggableObjectKind(kind?: SchemaObjectKind): boolean {
-  return kind === "table" || kind === "view" || kind === "procedure" || kind === "function" || kind === "package";
+  return isRelationalKind(kind) || isRoutineKind(kind);
 }
 
 function isExpandableSchemaObject(kind: SchemaObjectKind, metadata?: TableMetadataOverlay): boolean {
-  return isColumnBearingObjectKind(kind) || (kind === "sequence" && (metadata?.columns?.length ?? 0) > 0);
+  return isRelationalKind(kind) || (kind === "sequence" && (metadata?.columns?.length ?? 0) > 0);
 }
 
 function formatProfileServerDescription(
@@ -1033,7 +1041,7 @@ function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
 }
 
-function formatTableDescription(table: TableMetadata, metadata?: TableMetadataOverlay): string {
+function formatTableDescription(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string {
   const tagSummary = isTaggableObjectKind(table.kind) ? formatTreeTagSummary(metadata?.tags) : undefined;
   const parts = [
     table.objectStatus === "invalid" ? "INVALID" : undefined,
@@ -1048,7 +1056,7 @@ function isUnusedTable(metadata?: TableMetadataOverlay): boolean {
   return metadata?.usageStatus === "inactive";
 }
 
-function formatTableTooltip(table: TableMetadata, metadata?: TableMetadataOverlay): string {
+function formatTableTooltip(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string {
   const details = [
     `${table.kind} ${table.name}`,
     table.objectStatus === "invalid" ? "Status: INVALID" : undefined,
@@ -1078,8 +1086,8 @@ function formatTreeTagTooltipLine(tags?: string[]): string | undefined {
   return visibleTags.length > 0 ? `Tags: ${visibleTags.join(", ")}` : undefined;
 }
 
-function schemaObjectRowCount(table: TableMetadata): number | undefined {
-  return table.kind === "table" || table.kind === "view" ? table.rowCount : undefined;
+function schemaObjectRowCount(table: SchemaObjectMetadata): number | undefined {
+  return isRelationalObject(table) ? table.rowCount : undefined;
 }
 
 function formatRowCount(rowCount: number | undefined): string {
@@ -1205,7 +1213,7 @@ function formatIndexColumnNames(index: IndexMetadata, columnNamesById: Map<strin
   return columnNames.length > 0 ? columnNames.join(", ") : undefined;
 }
 
-function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): string {
+function tableIconId(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string {
   if (table.objectStatus === "invalid") {
     return TREE_ICONS.invalidObject;
   }
@@ -1232,7 +1240,7 @@ function tableIconId(table: TableMetadata, metadata?: TableMetadataOverlay): str
   return TREE_ICONS.table;
 }
 
-function tableIconColor(table: TableMetadata, metadata?: TableMetadataOverlay): string | undefined {
+function tableIconColor(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string | undefined {
   if (table.objectStatus === "invalid") {
     return "charts.red";
   }

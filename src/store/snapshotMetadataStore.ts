@@ -12,9 +12,16 @@ import {
   SchemaObjectKind,
   SchemaObjectMetadata,
   SchemaMetadata,
-  TableMetadata,
+  RelationalSchemaObjectMetadata,
 } from "../domain/types";
-import { IngestionRun, KeyColumnsForTable, MetadataStore } from "./metadataStore";
+import { isRelationalObject } from "../domain/schemaObjects";
+import {
+  IngestionRun,
+  KeyColumnsForTable,
+  MetadataStore,
+  RelationalObjectFilter,
+  SchemaObjectFilter,
+} from "./metadataStore";
 
 export interface StoredMetadata {
   profileId?: string;
@@ -57,7 +64,7 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
   async searchEntities(query: SearchQuery): Promise<SearchResult[]> {
     const { metadata } = await this.loadSnapshot();
     const text = query.text.toLowerCase();
-    const tableResults = metadata.tables
+    const tableResults = metadata.objects
       .map((table) => scoreEntity(table.id, table.kind, table.name, table.searchText, text))
       .filter((result) => result.score > 0);
     const columnResults = metadata.columns
@@ -71,25 +78,32 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     return (await this.loadSnapshot()).metadata.schemas;
   }
 
-  async listSchemaObjects(): Promise<SchemaObjectMetadata[]> {
-    return (await this.loadSnapshot()).metadata.tables;
+  async listSchemaObjects(filter: SchemaObjectFilter = {}): Promise<SchemaObjectMetadata[]> {
+    const { objects } = (await this.loadSnapshot()).metadata;
+    return objects.filter(
+      (object) =>
+        (filter.schemaId === undefined || object.schemaId === filter.schemaId) &&
+        (filter.kinds === undefined || filter.kinds.includes(object.kind)),
+    );
   }
 
   async getSchemaObject(objectId: string): Promise<SchemaObjectMetadata | undefined> {
     const { metadata } = await this.loadSnapshot();
-    return metadata.tables.find((table) => table.id === objectId);
+    return metadata.objects.find((object) => object.id === objectId);
   }
 
-  async listTables(): Promise<TableMetadata[]> {
-    return this.listSchemaObjects();
+  async listRelationalObjects(filter: RelationalObjectFilter = {}): Promise<RelationalSchemaObjectMetadata[]> {
+    return (await this.listSchemaObjects(filter)).filter(isRelationalObject);
   }
 
-  async getTable(tableId: string): Promise<TableMetadata | undefined> {
-    return this.getSchemaObject(tableId);
+  async getRelationalObject(objectId: string): Promise<RelationalSchemaObjectMetadata | undefined> {
+    const object = await this.getSchemaObject(objectId);
+    return object && isRelationalObject(object) ? object : undefined;
   }
 
-  async getColumnsForTables(tableIds: string[]): Promise<Record<string, ColumnMetadata[]>> {
+  async getColumnsForTables(requestedIds: string[]): Promise<Record<string, ColumnMetadata[]>> {
     const { metadata } = await this.loadSnapshot();
+    const tableIds = relationalIdsOnly(metadata, requestedIds);
     const requested = new Set(tableIds);
     const columnsByTableId: Record<string, ColumnMetadata[]> = {};
 
@@ -109,8 +123,9 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     return columnsByTableId;
   }
 
-  async getKeyColumnsForTables(tableIds: string[]): Promise<Record<string, KeyColumnsForTable>> {
+  async getKeyColumnsForTables(requestedIds: string[]): Promise<Record<string, KeyColumnsForTable>> {
     const { metadata } = await this.loadSnapshot();
+    const tableIds = relationalIdsOnly(metadata, requestedIds);
     const requested = new Set(tableIds);
     const keysByTableId: Record<string, KeyColumnsForTable> = {};
 
@@ -130,8 +145,10 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
       keysByTableId[primaryKey.tableId].primaryKeyColumnIds.push(...primaryKey.columnIds);
     }
 
+    const nonRelational = nonRelationalIds(metadata);
     for (const foreignKey of metadata.foreignKeys) {
-      if (!requested.has(foreignKey.sourceTableId)) {
+      // Same rule as FK lists and graphs: edges to non-relational objects are ignored.
+      if (!requested.has(foreignKey.sourceTableId) || nonRelational.has(foreignKey.targetTableId)) {
         continue;
       }
 
@@ -145,8 +162,9 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     return keysByTableId;
   }
 
-  async getPrimaryKeysForTables(tableIds: string[]): Promise<Record<string, PrimaryKeyMetadata[]>> {
+  async getPrimaryKeysForTables(requestedIds: string[]): Promise<Record<string, PrimaryKeyMetadata[]>> {
     const { metadata } = await this.loadSnapshot();
+    const tableIds = relationalIdsOnly(metadata, requestedIds);
     const requested = new Set(tableIds);
     const primaryKeysByTableId = initializeTableRecord<PrimaryKeyMetadata>(tableIds);
 
@@ -161,12 +179,18 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     return primaryKeysByTableId;
   }
 
-  async getForeignKeysForTables(tableIds: string[]): Promise<Record<string, ForeignKeyMetadata[]>> {
+  async getForeignKeysForTables(requestedIds: string[]): Promise<Record<string, ForeignKeyMetadata[]>> {
     const { metadata } = await this.loadSnapshot();
+    const tableIds = relationalIdsOnly(metadata, requestedIds);
+    const nonRelational = nonRelationalIds(metadata);
     const requested = new Set(tableIds);
     const foreignKeysByTableId = initializeTableRecord<ForeignKeyMetadata>(tableIds);
 
     for (const foreignKey of metadata.foreignKeys) {
+      if (nonRelational.has(foreignKey.sourceTableId) || nonRelational.has(foreignKey.targetTableId)) {
+        continue;
+      }
+
       const matchingTableIds = tableIds.filter(
         (tableId) => foreignKey.sourceTableId === tableId || foreignKey.targetTableId === tableId,
       );
@@ -184,8 +208,9 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     return foreignKeysByTableId;
   }
 
-  async getIndexesForTables(tableIds: string[]): Promise<Record<string, IndexMetadata[]>> {
+  async getIndexesForTables(requestedIds: string[]): Promise<Record<string, IndexMetadata[]>> {
     const { metadata } = await this.loadSnapshot();
+    const tableIds = relationalIdsOnly(metadata, requestedIds);
     const requested = new Set(tableIds);
     const indexesByTableId: Record<string, IndexMetadata[]> = {};
 
@@ -207,6 +232,11 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
 
   async getTableNeighborhood(tableId: string, depth: number): Promise<ErdGraph> {
     const { metadata } = await this.loadSnapshot();
+    const relational = new Map(metadata.objects.filter(isRelationalObject).map((object) => [object.id, object]));
+    if (!relational.has(tableId)) {
+      return { centerTableId: tableId, nodes: [], edges: [] };
+    }
+
     const visited = new Set<string>([tableId]);
     let frontier = new Set<string>([tableId]);
     const edges = new Map<string, ForeignKeyMetadata>();
@@ -214,6 +244,9 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
     for (let level = 0; level < depth; level += 1) {
       const next = new Set<string>();
       for (const edge of metadata.foreignKeys) {
+        if (!relational.has(edge.sourceTableId) || !relational.has(edge.targetTableId)) {
+          continue;
+        }
         if (frontier.has(edge.sourceTableId) || frontier.has(edge.targetTableId)) {
           edges.set(edge.id, edge);
           if (!visited.has(edge.sourceTableId)) {
@@ -232,17 +265,17 @@ export abstract class SnapshotMetadataStore implements MetadataStore {
 
     return {
       centerTableId: tableId,
-      nodes: metadata.tables.filter((table) => visited.has(table.id)),
+      nodes: [...relational.values()].filter((object) => visited.has(object.id)),
       edges: [...edges.values()],
     };
   }
 
   async getSchemaGraph(schemaId: string): Promise<ErdGraph> {
     const { metadata } = await this.loadSnapshot();
-    const schemaTableIds = new Set(
-      metadata.tables.filter((table) => table.schemaId === schemaId && isRelationalErdObject(table)).map((table) => table.id),
+    const nodes = metadata.objects.filter(
+      (object): object is RelationalSchemaObjectMetadata => object.schemaId === schemaId && isRelationalObject(object),
     );
-    const nodes = metadata.tables.filter((table) => schemaTableIds.has(table.id));
+    const schemaTableIds = new Set(nodes.map((node) => node.id));
     const explicitEdges = metadata.foreignKeys.filter(
       (edge) => schemaTableIds.has(edge.sourceTableId) && schemaTableIds.has(edge.targetTableId),
     );
@@ -273,8 +306,14 @@ function isMissingSnapshotError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
-function isRelationalErdObject(table: TableMetadata): boolean {
-  return table.kind === "table" || table.kind === "view";
+/** Drops ids of known non-relational objects (routines, sequences, triggers); unknown ids pass through. */
+function relationalIdsOnly(metadata: DatabaseMetadata, ids: string[]): string[] {
+  const nonRelational = nonRelationalIds(metadata);
+  return ids.filter((id) => !nonRelational.has(id));
+}
+
+function nonRelationalIds(metadata: DatabaseMetadata): Set<string> {
+  return new Set(metadata.objects.filter((object) => !isRelationalObject(object)).map((object) => object.id));
 }
 
 function initializeTableRecord<T>(tableIds: string[]): Record<string, T[]> {
@@ -300,8 +339,8 @@ function scoreEntity(
   };
 }
 
-function inferSchemaForeignKeys(tables: TableMetadata[], columns: ColumnMetadata[]): ForeignKeyMetadata[] {
-  const tablesByNormalizedName = new Map<string, TableMetadata>();
+function inferSchemaForeignKeys(tables: RelationalSchemaObjectMetadata[], columns: ColumnMetadata[]): ForeignKeyMetadata[] {
+  const tablesByNormalizedName = new Map<string, RelationalSchemaObjectMetadata>();
   const columnsByTableId = new Map<string, ColumnMetadata[]>();
 
   for (const table of tables) {

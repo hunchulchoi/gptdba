@@ -20,7 +20,9 @@ import { TextToSqlService } from "./services/textToSqlService";
 import { DbAdapter, TableDataPreview } from "./adapters/dbAdapter";
 import { OracleAdapter } from "./adapters/oracleAdapter";
 import { PostgresAdapter } from "./adapters/postgresAdapter";
-import { ConnectionProfile, ConnectionTestResult, ErdGraph, TableMetadata } from "./domain/types";
+import { ConnectionProfile, ConnectionTestResult, ErdGraph, SchemaObjectKind } from "./domain/types";
+import { isRelationalObject } from "./domain/schemaObjects";
+import { canPreviewData, canShowSource } from "./core/objectCapabilities";
 import { resolveCommandProfileId } from "./core/profileScope";
 import { createProfileMetadataStores, ProfileMetadataStoresHandle } from "./store/createProfileMetadataStores";
 import { DeferredProfileMetadataStores } from "./store/deferredProfileMetadataStores";
@@ -151,6 +153,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     overlayStore,
     localizer,
+    (adapterId) => adapterRegistry.get(adapterId)?.capabilities,
   );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);
   statusBar.command = "gptdba.indexDatabaseMetadata";
@@ -581,7 +584,7 @@ async function setTableFavorite(
   profilesTreeProvider: DatabaseProfilesTreeDataProvider,
   profileId: string,
   tableId: string,
-  objectKind: TableMetadata["kind"],
+  objectKind: SchemaObjectKind,
   favorite: boolean,
 ): Promise<void> {
   await overlayStore.saveSchemaObjectMetadata(profileId, tableId, objectKind, { favorite });
@@ -700,7 +703,7 @@ const FIRST_RUN_MESSAGE = "No database metadata found. Run GPTDBA: Index Databas
 
 export async function showTableSearchQuickPick(
   vscodeApi: Pick<typeof vscode, "window" | "ThemeIcon">,
-  store: Pick<MetadataStore, "listTables">,
+  store: Pick<MetadataStore, "listRelationalObjects">,
   overlayStore: Parameters<typeof searchTableMetadata>[1],
   profileId: string,
   options: TableSearchQuickPickOptions = {},
@@ -1107,7 +1110,7 @@ async function openTableDetailsWebview(
   profileId: string,
   tableId: string,
 ): Promise<void> {
-  const table = await store.getTable(tableId);
+  const table = await store.getSchemaObject(tableId);
   if (!table) {
     await vscodeApi.window.showWarningMessage(`Table metadata not found for ${tableId}.`);
     return;
@@ -1198,7 +1201,7 @@ async function openTableDetailsWebview(
       if (!metadata) {
         return;
       }
-      const targetTable = await store.getTable(message.tableId);
+      const targetTable = await store.getSchemaObject(message.tableId);
       await overlayStore.saveSchemaObjectMetadata(profileId, message.tableId, targetTable?.kind ?? "table", metadata);
       profilesTreeProvider.refresh();
       await render();
@@ -1259,7 +1262,7 @@ export async function loadTableDataPreview(
 ): Promise<TableDataPreview> {
   const [profile, table, schemas] = await Promise.all([
     profiles.listProfiles().then((profileList) => profileList.find((candidate) => candidate.id === profileId)),
-    store.getTable(tableId),
+    store.getSchemaObject(tableId),
     store.listSchemas(),
   ]);
   if (!profile) {
@@ -1268,7 +1271,7 @@ export async function loadTableDataPreview(
   if (!table) {
     throw new Error(`Table metadata not found for ${tableId}.`);
   }
-  if (table.kind !== "table" && table.kind !== "view") {
+  if (!isRelationalObject(table)) {
     throw new Error("Data preview is only available for tables and views.");
   }
 
@@ -1278,7 +1281,7 @@ export async function loadTableDataPreview(
   }
 
   const adapter = adapters.get(profile.adapterId);
-  if (!adapter?.previewTableData) {
+  if (!adapter?.previewTableData || !canPreviewData(adapter.capabilities, table.kind)) {
     throw new Error(`Data preview is not supported for ${profile.adapterId}.`);
   }
 
@@ -1303,7 +1306,7 @@ export async function loadTableDdlSource(
 ): Promise<string> {
   const [profile, table, schemas] = await Promise.all([
     profiles.listProfiles().then((profileList) => profileList.find((candidate) => candidate.id === profileId)),
-    store.getTable(tableId),
+    store.getSchemaObject(tableId),
     store.listSchemas(),
   ]);
   if (!profile) {
@@ -1319,6 +1322,9 @@ export async function loadTableDdlSource(
   const adapter = adapters.get(profile.adapterId);
   if (!adapter?.getObjectSource) {
     throw new Error(`DDL source is not supported for ${profile.adapterId}.`);
+  }
+  if (!canShowSource(adapter.capabilities, table.kind)) {
+    throw new Error(`DDL source is not available for ${table.kind} objects on ${profile.adapterId}.`);
   }
   const schema = schemas.find((candidate) => candidate.id === table.schemaId);
   if (!schema) {
@@ -1344,7 +1350,7 @@ async function saveTableDetailsMetadata(
   overlayStore: JsonSemanticOverlayStore,
   profileId: string,
   tableId: string,
-  objectKind: TableMetadata["kind"],
+  objectKind: SchemaObjectKind,
   payload: TableDetailsSavePayload,
 ): Promise<void> {
   const tableMetadata = isRecord(payload.table) ? payload.table : {};
@@ -1381,7 +1387,7 @@ async function createTableDetailsModel(
   tableId: string,
   erdDepth: 1 | 2 = 1,
 ) {
-  const table = await store.getTable(tableId);
+  const table = await store.getSchemaObject(tableId);
   if (!table) {
     throw new Error(`Table metadata not found for ${tableId}.`);
   }
@@ -1396,7 +1402,7 @@ async function createTableDetailsModel(
     overlay,
   ] = await Promise.all([
     store.listSchemas(),
-    store.listTables(),
+    store.listSchemaObjects(),
     store.getColumnsForTables([tableId]),
     store.getPrimaryKeysForTables([tableId]),
     store.getForeignKeysForTables([tableId]),
@@ -1777,7 +1783,7 @@ async function promptForIndexExclusions(
 ): Promise<IndexExclusionRules | undefined> {
   let tableIds = current.tableIds;
   try {
-    const tables = await store.listTables();
+    const tables = await store.listSchemaObjects();
     const model = createDatabaseIndexExclusionsPresentationModel(tables, current);
     const selection = await vscodeApi.window.showQuickPick(
       model.tableOptions.map((option) => ({

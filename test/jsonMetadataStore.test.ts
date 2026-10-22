@@ -20,8 +20,8 @@ describe("JsonMetadataStore", () => {
     const store = new JsonMetadataStore(dir);
     await store.saveMetadata({ id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" }, sampleMetadata);
 
-    await expect(store.getTable("table:orders")).resolves.toMatchObject({ name: "orders" });
-    await expect(store.listTables()).resolves.toHaveLength(4);
+    await expect(store.getSchemaObject("table:orders")).resolves.toMatchObject({ name: "orders" });
+    await expect(store.listSchemaObjects()).resolves.toHaveLength(4);
   });
 
   it("exposes schema objects through type-neutral accessors", async () => {
@@ -30,8 +30,8 @@ describe("JsonMetadataStore", () => {
       { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
       {
         ...sampleMetadata,
-        tables: [
-          ...sampleMetadata.tables,
+        objects: [
+          ...sampleMetadata.objects,
           {
             id: "procedure:APP_USER.CLOSE_DAY",
             schemaId: "schema:APP_USER",
@@ -63,8 +63,8 @@ describe("JsonMetadataStore", () => {
       { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
       {
         ...sampleMetadata,
-        tables: [
-          ...sampleMetadata.tables,
+        objects: [
+          ...sampleMetadata.objects,
           {
             id: "view:APP_USER.ACTIVE_CUSTOMERS",
             schemaId: "schema:APP_USER",
@@ -171,7 +171,7 @@ describe("JsonMetadataStore", () => {
       { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
       {
         ...sampleMetadata,
-        tables: [
+        objects: [
           {
             id: "procedure:public.refresh_orders",
             schemaId: "schema:public",
@@ -186,7 +186,7 @@ describe("JsonMetadataStore", () => {
             kind: "sequence",
             searchText: "public order seq",
           },
-          ...sampleMetadata.tables,
+          ...sampleMetadata.objects,
         ],
       },
     );
@@ -205,7 +205,7 @@ describe("JsonMetadataStore", () => {
       { id: "run:1", startedAt: "2026-05-30T00:00:00.000Z" },
       {
         ...sampleMetadata,
-        tables: [
+        objects: [
           { id: "table:User", schemaId: "schema:public", name: "User", kind: "table", searchText: "User" },
           { id: "table:Account", schemaId: "schema:public", name: "Account", kind: "table", searchText: "Account" },
         ],
