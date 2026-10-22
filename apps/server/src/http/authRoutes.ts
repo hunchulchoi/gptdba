@@ -52,6 +52,8 @@ export interface AuthDeps {
   maxConcurrentHashes?: number;
   /** scrypt parameters for passwords hashed by the admin API (tests lower them). Default: core defaults. */
   passwordParams?: ScryptParams;
+  /** Called after a connection was archived (best effort), e.g. to delete its embedding vectors. */
+  onConnectionArchived?: (connectionId: string) => Promise<void>;
 }
 
 const API = "/api/v1";
@@ -300,7 +302,9 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
         await service.hardDelete(actor(request), cid);
         return (reply as FastifyReply).code(204).send();
       }
-      return service.archive(actor(request), cid);
+      const archived = await service.archive(actor(request), cid);
+      await deps.onConnectionArchived?.(cid).catch((error: unknown) => request.log.warn({ errorName: (error as Error)?.name }, "cleanup after archive failed"));
+      return archived;
     },
   );
 

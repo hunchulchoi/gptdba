@@ -6,6 +6,7 @@ import {
   ObjectSummaryDto,
   PermissionService,
   SchemaObjectKind,
+  SearchMode,
   SearchResponseDto,
   SearchService,
 } from "@gptdba/core";
@@ -20,6 +21,8 @@ export interface SearchParams {
   schema?: string;
   limit?: number;
   cursor?: string;
+  /** `0` = lexical only: the query is not embedded (nothing leaves the server), `1` = default. */
+  semantic?: string;
 }
 
 export interface SearchQueryDeps {
@@ -28,6 +31,8 @@ export interface SearchQueryDeps {
   permissions: PermissionService;
   /** The collection the index reflects for a connection (null = nothing indexed). */
   indexedCollectionId(connectionId: string): Promise<string | null>;
+  /** Semantic state of a connection (GPTWEB-19). Absent = semantic search is not available. */
+  semantic?: { state(connectionId: string): Promise<"off" | "partial" | "ready"> };
 }
 
 /**
@@ -45,6 +50,9 @@ export class SearchQueryService {
       throw new InvalidArgumentError(`Search text must be 1 to ${MAX_SEARCH_TEXT} characters`);
     }
     const kinds = parseKinds(params.kind);
+    if (params.semantic !== undefined && params.semantic !== "0" && params.semantic !== "1") {
+      throw new InvalidArgumentError("semantic must be 0 or 1");
+    }
 
     const reader = this.deps.metadata.forConnection(connectionId);
     const latest = await reader.getLatestCollection();
@@ -54,8 +62,11 @@ export class SearchQueryService {
     // Read BEFORE searching: if indexing commits in between, the hits may be newer than this id, never older, so a
     // lagging index is reported as lagging (the client keeps polling) and never as current by mistake.
     const indexedCollectionId = await this.deps.indexedCollectionId(connectionId);
+    // The semantic leg runs only when the caller did not switch it off and an admin opted this connection in.
+    const semanticState = params.semantic === "0" || !this.deps.semantic ? "off" : await this.deps.semantic.state(connectionId);
     const response = await this.deps.search.search({
       text,
+      ...(semanticState === "off" ? { modes: ["exact", "partial"] as SearchMode[] } : {}),
       scope: { connectionIds: [connectionId], ...(params.schema === undefined ? {} : { schemaIds: [params.schema] }), ...(kinds === undefined ? {} : { kinds }) },
       ...(params.limit === undefined ? {} : { limit: params.limit }),
       ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
@@ -80,6 +91,7 @@ export class SearchQueryService {
       ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }),
       degraded: response.degraded.map((entry) => ({ mode: entry.mode, code: entry.code })),
       indexedCollectionId,
+      semantic: semanticState === "off" ? "off" : response.degraded.some((entry) => entry.mode === "semantic") ? "failed" : semanticState,
     };
   }
 }

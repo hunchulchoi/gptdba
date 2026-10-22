@@ -1,13 +1,31 @@
 import { Link, useSearchParams } from "react-router";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
-import { kindLabels, messages, reasonLabels } from "../i18n/messages";
-import { KIND_ORDER } from "../lib/levels";
+import { kindLabels, messages, reasonLabels, semanticMessages as sm } from "../i18n/messages";
+import { KIND_ORDER, levelAtLeast } from "../lib/levels";
 import { urls } from "../lib/urls";
 import { ApiRequestError } from "../api/http";
-import { useCollectionParam, useRegisterTab, useSearch } from "../queries";
+import { useCollectionParam, useLevel, useRegisterTab, useSearch, useSemanticAvailability } from "../queries";
 import { useRouteIds } from "../routeIds";
 
 export const MIN_QUERY = 2;
+
+const PREF_KEY = "gptdba.semantic.pref";
+
+function readStore(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // remembering is a convenience only
+  }
+}
 
 export function SearchPage() {
   const { cid = "" } = useRouteIds();
@@ -19,7 +37,12 @@ export function SearchPage() {
   const kind = selected.length > 0 ? selected.join(",") : undefined;
   const pastCollection = useCollectionParam() !== undefined;
   const ready = q.length >= MIN_QUERY;
-  const search = useSearch(cid, q, kind, ready);
+  // Semantic part is on unless the URL says semantic=0 (or, without a URL value, the remembered preference is off).
+  const urlSemantic = params.get("semantic");
+  const semanticOff = urlSemantic === "0" || (urlSemantic !== "1" && readStore(PREF_KEY) === "0");
+  const search = useSearch(cid, q, kind, ready, semanticOff);
+  const semanticStatus = useSemanticAvailability(cid);
+  const isAdmin = levelAtLeast(useLevel(cid), "admin");
   useRegisterTab(q ? messages.searchTitle(q) : undefined);
 
   const toggle = (k: string) => {
@@ -35,6 +58,22 @@ export function SearchPage() {
 
   const hits = search.data?.pages.flatMap((p) => p.hits) ?? [];
   const first = search.data?.pages[0];
+  const serverSemantic = first?.semantic;
+  // Visibility comes from the connection's own status, independent of the mode of this search request.
+  const showSwitch = semanticStatus.data?.available === true && semanticStatus.data.enabled;
+  const setSemantic = (on: boolean) => {
+    writeStore(PREF_KEY, on ? "1" : "0");
+    // Pin the current state into the entry being left, so back restores it even though the remembered default changed.
+    if (urlSemantic === null) {
+      const here = new URLSearchParams(params);
+      here.set("semantic", semanticOff ? "0" : "1");
+      setParams(here, { replace: true });
+    }
+    const next = new URLSearchParams(params);
+    next.set("semantic", on ? "1" : "0");
+    setParams(next);
+  };
+  const semantic = semanticOff ? undefined : serverSemantic;
   const indexing = first !== undefined && first.indexedCollectionId !== first.collectionId;
 
   return (
@@ -52,6 +91,11 @@ export function SearchPage() {
           </button>
         ))}
       </div>
+      {showSwitch ? (
+        <label className="semantic-switch">
+          <input type="checkbox" role="switch" aria-checked={!semanticOff} checked={!semanticOff} onChange={(e) => setSemantic(e.target.checked)} /> {sm.searchSwitch}
+        </label>
+      ) : null}
       {q === "" ? <p className="state muted">{messages.searchPrompt}</p> : null}
       {q !== "" && !ready ? <p className="state muted">{messages.searchTooShort}</p> : null}
       {ready && search.isPending ? <Loading /> : null}
@@ -68,6 +112,21 @@ export function SearchPage() {
       {indexing ? (
         <p className="state muted" role="status">
           {messages.searchIndexing}
+        </p>
+      ) : null}
+      {semantic === "partial" ? (
+        <p className="state muted" role="status">
+          {sm.searchPartial}
+        </p>
+      ) : null}
+      {semantic === "failed" ? (
+        <p className="state muted" role="status">
+          {sm.searchFailed}
+        </p>
+      ) : null}
+      {semantic === "off" && isAdmin ? (
+        <p className="state muted">
+          <Link to={urls.settings(cid, "semantic")}>{sm.searchEnableLink}</Link>
         </p>
       ) : null}
       {search.isSuccess && hits.length === 0 && !indexing ? <p className="state muted">{messages.searchEmpty}</p> : null}

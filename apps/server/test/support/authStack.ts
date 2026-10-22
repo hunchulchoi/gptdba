@@ -37,6 +37,11 @@ import { PostgresPermissionService } from "../../src/store/postgres/postgresPerm
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "../../src/store/postgres/postgresUserRepository";
 import { migratedSchema } from "./pgTestDb";
+import { EmbeddingProvider } from "@gptdba/core";
+import { EmbeddingWorker } from "../../src/embedding/embeddingWorker";
+import { PostgresEmbeddingStore } from "../../src/store/postgres/postgresEmbeddingStore";
+import { PostgresVectorSearchBackend } from "../../src/store/postgres/postgresVectorSearchBackend";
+import { SemanticService } from "../../src/services/semanticService";
 
 export const ORIGIN = "http://localhost:5173";
 export const FAST_SCRYPT = { ln: 10, r: 8, p: 1 };
@@ -67,6 +72,8 @@ export interface Stack {
   searchStore: SearchIndexStore;
   searchBackend: SearchBackend;
   indexer: SearchIndexer;
+  /** Semantic search (GPTWEB-18/19): always present; the worker/store exist for PostgreSQL stacks built with `embedding`. */
+  semantic?: { service: SemanticService; worker: EmbeddingWorker; store: PostgresEmbeddingStore };
   /** How many password verifications reached the AuthProvider (i.e. would have run scrypt). */
   authCalls: { count: number; inFlight: number; peak: number };
   clock: { now: number };
@@ -90,6 +97,8 @@ export interface StackOptions {
   poolMax?: number;
   /** How long an overlay write waits for its search refresh (default: the server default). */
   searchRefreshWaitMs?: number;
+  /** PostgreSQL stacks: turns semantic search on with this (fake) provider; the worker is active but does not sweep by timer. */
+  embedding?: { provider: EmbeddingProvider; minSimilarity?: number };
 }
 
 export async function makeStack(kind: "memory" | "postgres", options: StackOptions = {}): Promise<Stack> {
@@ -137,6 +146,20 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   }
   const searchStore: SearchIndexStore & { backend?: SearchBackend } = pg ? new PostgresLexicalSearchBackend(pg.pool, { schema: pg.schema }) : new MemorySearchIndex();
   const searchBackend = pg ? (searchStore as PostgresLexicalSearchBackend) : (searchStore as MemorySearchIndex).backend;
+  const embedding = pg && options.embedding ? options.embedding : undefined;
+  const embeddingStore = pg && embedding ? new PostgresEmbeddingStore(pg.pool, { schema: pg.schema }) : undefined;
+  const embeddingWorker = embedding && embeddingStore ? new EmbeddingWorker({ provider: embedding.provider, store: embeddingStore, options: { sweepIntervalMs: 0, batchSize: 3, retry: { baseMs: 1000, maxMs: 60_000 } } }) : undefined;
+  if (embeddingWorker) {
+    await embeddingWorker.activate();
+  }
+  const semanticService = new SemanticService({
+    connections: parts.connections,
+    permissions: parts.permissions,
+    users: parts.users,
+    ...(embedding && embeddingStore ? { provider: embedding.provider, store: embeddingStore } : {}),
+    ...(embeddingWorker ? { worker: embeddingWorker } : {}),
+    stateTtlMs: 0,
+  });
   const indexer = new SearchIndexer({ metadata: store.metadata, overlays: store.overlays, store: searchStore, batchSize: 3 });
   const fake = new FakeAdapter();
   const registry = options.adapters ?? new AdapterRegistry().register(fake);
@@ -146,7 +169,11 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     adapters: registry,
     connections: parts.connections,
     retention: store.retention,
-    indexSearch: (id, signal) => indexer.reindex(id, { signal }),
+    indexSearch: (id, signal) =>
+      indexer.reindex(id, { signal }).then((result) => {
+        embeddingWorker?.trigger(id);
+        return result;
+      }),
     // Tests use adapters that never settle; the real default (60s) would hold their slots for the whole run.
     options: { releaseGraceMs: 50, ...options.runner },
   });
@@ -164,10 +191,14 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       overlays: store.overlays,
       diagrams: store.diagrams,
       favorites: store.favorites,
-      refreshSearchObjects: (connectionId, objectIds) => indexer.refreshObjects(connectionId, objectIds).then(() => undefined),
+      refreshSearchObjects: (connectionId, objectIds) =>
+        indexer.refreshObjects(connectionId, objectIds).then(() => {
+          embeddingWorker?.trigger(connectionId);
+        }),
+      semantic: semanticService,
       searchRefreshWaitMs: options.searchRefreshWaitMs,
       adapters: registry,
-      search: { service: new SearchService([searchBackend]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },
+      search: { service: new SearchService([searchBackend, ...(embedding && pg ? [new PostgresVectorSearchBackend(pg.pool, embedding.provider, { schema: pg.schema, ...(embedding.minSimilarity === undefined ? {} : { minSimilarity: embedding.minSimilarity }) })] : [])]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },
       testTimeoutMs: options.testTimeoutMs,
       sourceTimeoutMs: options.sourceTimeoutMs,
     },
@@ -192,6 +223,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       allowedOrigins: [ORIGIN],
       cookieSecure: options.cookieSecure ?? true,
       rateLimit: { ...options.rateLimit, now: () => clock.now },
+      onConnectionArchived: (id) => semanticService.retire(id),
     },
   });
   if (!options.skipReady) {
@@ -215,9 +247,11 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     searchStore,
     searchBackend,
     indexer,
+    ...(embeddingWorker && embeddingStore ? { semantic: { service: semanticService, worker: embeddingWorker, store: embeddingStore } } : {}),
     authCalls,
     clock,
     async cleanup() {
+      await embeddingWorker?.deactivate();
       await app.close();
       await cleanup();
     },

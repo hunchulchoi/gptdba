@@ -2,6 +2,7 @@ import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core
 import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { ColumnOverlayDto, ColumnOverlayWriteDto, FavoritesResponse, HistoryResponse, ObjectOverlayDto, ObjectOverlayWriteDto, RelationDto, RelationsResponse, RelationWriteDto, TaggedObjectsResponse, TagsResponse } from "@gptdba/core";
+import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
@@ -33,8 +34,8 @@ export const paths = {
   indexes: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/indexes${query({ collection })}`,
   ddl: (cid: string, oid: string, collection?: string) => `${base(cid)}/objects/${enc(oid)}/ddl${query({ collection })}`,
   /** Search always covers the latest collection; there is no `collection` parameter. */
-  search: (cid: string, opts: { q: string; kind?: string; schema?: string; limit?: number; cursor?: string }) =>
-    `${base(cid)}/search${query({ q: opts.q, kind: opts.kind, schema: opts.schema, limit: opts.limit, cursor: opts.cursor })}`,
+  search: (cid: string, opts: { q: string; kind?: string; schema?: string; limit?: number; cursor?: string; semantic?: "0" }) =>
+    `${base(cid)}/search${query({ q: opts.q, kind: opts.kind, semantic: opts.semantic, schema: opts.schema, limit: opts.limit, cursor: opts.cursor })}`,
   graph: (cid: string, collection?: string) => `${base(cid)}/graph${query({ collection })}`,
   diagrams: (cid: string, scope?: string) => `${base(cid)}/diagrams${query({ scope })}`,
   diagram: (cid: string, did: string) => `${base(cid)}/diagrams/${enc(did)}`,
@@ -61,6 +62,8 @@ export const paths = {
   test: (cid: string) => `${base(cid)}/test`,
   exclusions: (cid: string) => `${base(cid)}/exclusions`,
   permissions: (cid: string) => `${base(cid)}/permissions`,
+  semantic: (cid: string) => `${base(cid)}/semantic`,
+  semanticRetry: (cid: string) => `${base(cid)}/semantic/retry`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -163,6 +166,9 @@ export function createApi(http: Http) {
     putExclusions: (cid: string, body: { tableIds: string[]; patterns: string[] }) => http.put<ExclusionRulesResponse>(paths.exclusions(cid), body),
     permissions: (cid: string) => http.get<{ grants: GrantRow[] }>(paths.permissions(cid)),
     putPermissions: (cid: string, grants: GrantWrite[]) => http.put<{ grants: GrantRow[] }>(paths.permissions(cid), { grants }),
+    semantic: (cid: string) => http.get<SemanticStatusDto>(paths.semantic(cid)),
+    putSemantic: (cid: string, body: SemanticToggleDto) => http.put<SemanticStatusDto>(paths.semantic(cid), body),
+    retrySemantic: (cid: string) => http.post<SemanticStatusDto>(paths.semanticRetry(cid)),
     users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
     createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
     updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),

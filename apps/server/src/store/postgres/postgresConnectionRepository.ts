@@ -10,6 +10,7 @@ import {
   SecretEnvelope,
   SecretVault,
   SecretVaultError,
+  SemanticSearchSettings,
   canonicalUuid,
   normalizeConnectionFields,
 } from "@gptdba/core";
@@ -137,6 +138,11 @@ export class PostgresConnectionRepository implements ConnectionRepository {
         if (fields.options && !("indexExclusions" in fields.options) && stored !== undefined) {
           fields.options = { ...fields.options, indexExclusions: stored };
         }
+        // The semantic-search opt-in is owned by setSemanticSearch: an options patch can neither set nor drop it.
+        const storedSemantic = locked.rows[0].options?.semanticSearch;
+        if (fields.options && storedSemantic !== undefined) {
+          fields.options = { ...fields.options, semanticSearch: storedSemantic };
+        }
         const sets: string[] = [];
         const values: unknown[] = [id];
         for (const [key, value] of Object.entries(fields)) {
@@ -153,6 +159,22 @@ export class PostgresConnectionRepository implements ConnectionRepository {
       });
     } catch (error) {
       throw this.translate(error);
+    }
+    return (await this.get(id)) as ConnectionRecord;
+  }
+
+  async setSemanticSearch(rawId: string, settings: SemanticSearchSettings): Promise<ConnectionRecord> {
+    const id = canonicalUuid(rawId);
+    if (!id) {
+      throw new NotFoundError("Connection");
+    }
+    const result = await runQuery(
+      this.pool,
+      `update ${this.t("connections")} set options = jsonb_set(coalesce(options, '{}'::jsonb), '{semanticSearch}', $2::jsonb), updated_at = now() where id = $1`,
+      [id, JSON.stringify({ enabled: settings.enabled, approvedBy: settings.approvedBy, approvedAt: settings.approvedAt })],
+    );
+    if (result.rowCount === 0) {
+      throw new NotFoundError("Connection");
     }
     return (await this.get(id)) as ConnectionRecord;
   }

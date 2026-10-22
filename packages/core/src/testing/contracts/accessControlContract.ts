@@ -292,6 +292,25 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         expect((await h.connections.update(bare.id, { options: { ssl: true } })).options).toEqual({ ssl: true });
       });
 
+      it("owns options.semanticSearch through setSemanticSearch: create, update and patches can neither set nor drop it", async () => {
+        const forged = { enabled: true, approvedBy: "someone", approvedAt: "2026-01-01T00:00:00.000Z" };
+        const created = await mkConn({ options: { ssl: false, semanticSearch: forged } });
+        expect(created.options).toEqual({ ssl: false });
+
+        const settings = { enabled: true, approvedBy: "11111111-1111-4111-8111-111111111111", approvedAt: "2026-10-22T00:00:00.000Z" };
+        const set = await h.connections.setSemanticSearch(created.id, settings);
+        expect(set.options).toEqual({ ssl: false, semanticSearch: settings });
+        expect((await h.connections.get(created.id))?.options.semanticSearch).toEqual(settings);
+
+        // options replaced without it, or with a forged value: the stored settings stay
+        expect((await h.connections.update(created.id, { options: { ssl: true } })).options).toEqual({ ssl: true, semanticSearch: settings });
+        expect((await h.connections.update(created.id, { options: { semanticSearch: forged } })).options).toEqual({ semanticSearch: settings });
+
+        const off = await h.connections.setSemanticSearch(created.id, { enabled: false, approvedBy: null, approvedAt: null });
+        expect(off.options.semanticSearch).toEqual({ enabled: false, approvedBy: null, approvedAt: null });
+        await expect(h.connections.setSemanticSearch("00000000-0000-4000-8000-000000000000", settings)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      });
+
       it("updates fields, replaces and clears the password", async () => {
         const conn = await mkConn({}, "first-pass");
         const updated = await h.connections.update(conn.id, { host: "new.example", port: 6543, options: { ssl: true } });

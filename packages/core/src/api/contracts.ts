@@ -244,6 +244,11 @@ export interface SearchResponseDto extends CollectionScoped {
   degraded: { mode: "exact" | "partial" | "semantic"; code: string }[];
   /** Collection the search index reflects; differs from `collectionId` while re-indexing. Null = not indexed yet. */
   indexedCollectionId: string | null;
+  /**
+   * Semantic part of this search (GPTWEB-19): `off` = not available/enabled for the connection, `partial` = some documents
+   * still pending (results may miss them), `ready`, `failed` = provider error (lexical results only, see `degraded`).
+   */
+  semantic?: "off" | "partial" | "ready" | "failed";
 }
 
 // ── GPTWEB-10: saved diagrams and ERD graphs ───────────────────────────────────────────────────────────────────
@@ -480,4 +485,34 @@ export interface AdapterInfoDto {
 /** `GET /adapters`: registered DB adapters for the connection form. */
 export interface AdaptersResponse {
   adapters: AdapterInfoDto[];
+}
+
+// ── GPTWEB-18/19: embeddings and semantic search ───────────────────────────────────────────────────────────────
+
+/** `GET /connections/:cid/semantic` (read) — whether semantic search is on for this connection and how far along. */
+export interface SemanticStatusDto {
+  /** Server has an embedding provider configured (e.g. an API key); false = feature unavailable everywhere. */
+  available: boolean;
+  /** An admin opted this connection in; nothing is sent to the provider before that. */
+  enabled: boolean;
+  /** Who/when opted in (null when disabled). */
+  approvedBy: string | null;
+  approvedAt: string | null;
+  /** Active model, e.g. "openai:text-embedding-3-small@1536". */
+  model: string | null;
+  /** Provider host the metadata is sent to, shown in the opt-in notice (e.g. "api.openai.com"). */
+  destination: string | null;
+  /**
+   * `failed` documents are retried with backoff up to 8 attempts; non-retryable failures (invalid request, dimension
+   * mismatch) and the 8th failure are terminal until the content changes or an admin calls `POST /connections/:cid/semantic/retry`
+   * (admin, returns this DTO; 409 when the feature is not enabled).
+   */
+  counts: { documents: number; ready: number; pending: number; failed: number; stale: number };
+  /** Last failure code of the pipeline (e.g. AUTHENTICATION_FAILED, RATE_LIMITED), null when healthy. */
+  lastError: string | null;
+}
+
+/** `PUT /connections/:cid/semantic` (admin): `{ enabled }`. Enabling records the approver; disabling deletes the connection's vectors. */
+export interface SemanticToggleDto {
+  enabled: boolean;
 }

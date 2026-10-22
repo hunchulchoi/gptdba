@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { canonicalUuid, normalizeConnectionFields, normalizeLogin } from "../domain/connection";
+import { SemanticSearchSettings, canonicalUuid, normalizeConnectionFields, normalizeLogin } from "../domain/connection";
 import { ConflictError, ForbiddenError, InvalidArgumentError, NotFoundError, UnauthenticatedError } from "../errors";
 import {
   CONNECTION_LEVELS,
@@ -291,6 +291,9 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
     if (fields.options && !("indexExclusions" in fields.options) && row.options.indexExclusions !== undefined) {
       fields.options = { ...fields.options, indexExclusions: row.options.indexExclusions };
     }
+    if (fields.options && row.options.semanticSearch !== undefined) {
+      fields.options = { ...fields.options, semanticSearch: row.options.semanticSearch };
+    }
     if (fields.name !== undefined && fields.name.toLowerCase() !== row.name.toLowerCase() && !row.archivedAt) {
       this.assertNameFree(fields.name);
     }
@@ -302,6 +305,16 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
       this.secrets.delete(id);
       row.hasPassword = false;
     }
+    return { ...row };
+  }
+
+  async setSemanticSearch(rawId: string, settings: SemanticSearchSettings): Promise<ConnectionRecord> {
+    const row = this.rows.get(canonicalUuid(rawId) ?? "");
+    if (!row) {
+      throw new NotFoundError("Connection");
+    }
+    row.options = { ...row.options, semanticSearch: { ...settings } };
+    row.updatedAt = nowIso();
     return { ...row };
   }
 

@@ -17,6 +17,8 @@ export * from "./ports/overlayRepository";
 export * from "./ports/diagramRepository";
 export * from "./ports/favoriteRepository";
 export * from "./ports/searchBackend";
+export * from "./ports/embeddingProvider";
+export * from "./domain/embeddingInput";
 export * from "./ports/accessControl";
 export * from "./ports/secretVault";
 export * from "./ports/collectionJobs";
