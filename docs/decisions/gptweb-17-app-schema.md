@@ -454,10 +454,11 @@ order by distance limit $5;   -- 권한 scope는 후보 생성 단계에서 적�
   - `version=1`, history `source='import'`, `actor_id`=실행 관리자
   - 이미 있는 행은 덮어쓰지 않고 충돌 보고서에 기록한다
 - 키 호환성: 레거시 id는 같은 어댑터 id 함수가 만든 값이므로 그대로 `object_key`가 된다. 가져온 뒤 "최신 수집에 없는 overlay key 수"를 보고서로 출력한다.
+- **PostgreSQL id 형식 변경(GPTWEB-35)**: 레거시 JSON의 `fk:s.c`, `trigger:s.n`, `function|procedure:s.n` 키는 새 형식(`fk:s.t.c`, `trigger:s.t.n`, `function:s.n(types)`)과 다르다. 가져오기 도구는 모든 `object_key`를 `migrateLegacyPostgresObjectKey`(`packages/adapters`)로 변환해야 한다. 결과가 `ambiguous`/`missing`이면 충돌 보고서에 기록한다. 자세한 내용은 `gptweb-35-postgres-object-ids.md`.
 - export: 같은 JSON 형식으로 연결 단위 덤프를 만든다(백업·이전용, 앱이 읽는 경로는 아님).
 
 ## 7. 위험과 후속
-- **object_key 유일성**: PostgreSQL 함수 오버로드는 `function:schema.name`으로 같은 key가 나온다. 트리거 이름은 테이블 단위로만 유일하다. 둘 다 PK 위반으로 **수집 실패**를 일으킬 수 있다. 어댑터 id에 시그니처나 대상 테이블을 넣도록 GPTWEB-20/21에서 확인하고, id 형식은 계약 테스트로 고정해야 한다. 형식을 바꾸면 overlay·diagram·search의 key를 바꾸는 데이터 마이그레이션이 필요하다. PostgreSQL `public` 스키마에서 schema를 생략하는 기존 규칙도 그대로 유지해야 한다.
+- **object_key 유일성(GPTWEB-35에서 해결)**: 아래는 해결 전 상태 기록이다. PostgreSQL 함수 오버로드는 `function:schema.name`으로 같은 key가 나온다. 트리거 이름은 테이블 단위로만 유일하다. 둘 다 PK 위반으로 **수집 실패**를 일으킬 수 있다. 어댑터 id에 시그니처나 대상 테이블을 넣도록 GPTWEB-20/21에서 확인하고, id 형식은 계약 테스트로 고정해야 한다. 형식을 바꾸면 overlay·diagram·search의 key를 바꾸는 데이터 마이그레이션이 필요하다. PostgreSQL `public` 스키마에서 schema를 생략하는 기존 규칙도 그대로 유지해야 한다.
 - 용량: 연결 10개 × 컬럼 30만 × 보존 10개면 columns가 3천만 행이다. 1천만 행을 넘으면 `connection_id` 해시 파티셔닝이나 수집 간 중복 제거(content-addressed)를 v2에서 검토한다.
 - `object_dependencies`(GPTWEB-25)는 v2에서 `(connection_id, collection_id, from_object_key, to_object_key, dependency_type)` + source FK로 추가한다(foreign_keys와 같은 패턴).
 - 포트 차이: core `saveCollection`은 호출자가 run id를 넘기지만, 이 설계는 서버가 uuid를 만든다. 포트 문서를 "id는 서버 생성, 레거시 id는 sourceRunId"로 고쳐야 한다.

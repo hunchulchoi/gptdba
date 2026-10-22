@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeDatabaseAdapterContract } from "@gptdba/core/testing";
-import { PostgresAdapter } from "../src/postgresAdapter";
+import { PostgresAdapter, postgresIdentityArgumentTypesSql } from "../src/postgresAdapter";
 
 /** Runs only when GPTDBA_TEST_DATABASE_URL points at a database where creating a throwaway schema is acceptable. */
 const url = process.env.GPTDBA_TEST_DATABASE_URL;
@@ -33,11 +33,26 @@ describe.skipIf(!url)("PostgreSQL adapter against a real database", () => {
       await client.query(`create schema ${schema}`);
       await client.query(`create table ${schema}.parent (id integer primary key, name text)`);
       await client.query(`comment on table ${schema}.parent is 'Parent rows'`);
-      await client.query(`create table ${schema}.child (id integer primary key, parent_id integer not null references ${schema}.parent (id))`);
+      await client.query(`create table ${schema}.child (id integer primary key, parent_id integer not null, constraint fk_parent foreign key (parent_id) references ${schema}.parent (id))`);
       await client.query(`create index child_parent_idx on ${schema}.child (parent_id)`);
       await client.query(`create view ${schema}.parent_names as select name from ${schema}.parent`);
       await client.query(`create sequence ${schema}.parent_seq`);
       await client.query(`create function ${schema}.touch() returns integer language sql as 'select 1'`);
+      // GPTWEB-35: same-named FKs / triggers on two tables, overloaded function
+      await client.query(`create table ${schema}.child2 (id integer primary key, pid integer not null, constraint fk_parent foreign key (pid) references ${schema}.parent (id))`);
+      await client.query(`create function ${schema}.ov(a integer) returns text language sql as $$ select 'int-version' $$`);
+      await client.query(`create function ${schema}.ov(a text, b integer) returns text language sql as $$ select 'text-version' $$`);
+      await client.query(`create function ${schema}.trg_fn() returns trigger language plpgsql as $$ begin return new; end $$`);
+      await client.query(`create trigger audit before insert on ${schema}.child for each row execute function ${schema}.trg_fn()`);
+      await client.query(`create trigger audit before insert on ${schema}.child2 for each row execute function ${schema}.trg_fn()`);
+      // GPTWEB-35 review: user types, quoted type names, OUT params
+      await client.query(`create type ${schema}.mytype as (x integer)`);
+      await client.query(`create function ${schema}.usetype(a ${schema}.mytype, b ${schema}.mytype[]) returns integer language sql as 'select 1'`);
+      await client.query(`create domain ${schema}."a, b" as integer`);
+      await client.query(`create domain ${schema}."a,b" as integer`);
+      await client.query(`create function ${schema}.q(v ${schema}."a, b") returns text language sql as $$ select 'comma-space' $$`);
+      await client.query(`create function ${schema}.q(v ${schema}."a,b") returns text language sql as $$ select 'comma' $$`);
+      await client.query(`create procedure ${schema}.pout(a integer, out b integer) language plpgsql as $$ begin b := a; end $$`);
       await client.query(`insert into ${schema}.parent values (1, 'a'), (2, 'b'), (3, 'c')`);
     } finally {
       await client.end();
@@ -62,7 +77,7 @@ describe.skipIf(!url)("PostgreSQL adapter against a real database", () => {
       `table:${schema}.parent`,
       `table:${schema}.child`,
       `table:${schema}.parent_names`,
-      `function:${schema}.touch`,
+      `function:${schema}.touch()`,
       `sequence:${schema}.parent_seq`,
     ]) {
       expect(ids.has(id), id).toBe(true);
@@ -75,6 +90,118 @@ describe.skipIf(!url)("PostgreSQL adapter against a real database", () => {
     expect(metadata.primaryKeys.filter((key) => key.tableId === `table:${schema}.parent`)).toHaveLength(1);
     expect(metadata.indexes.some((index) => index.name === "child_parent_idx")).toBe(true);
     expect(metadata.server?.version).toBeTruthy();
+  });
+
+  it("keeps same-named FKs, overloads and triggers apart and resolves each overload's source (GPTWEB-35)", async () => {
+    const metadata = await adapter().collect(spec, credentials);
+
+    const fks = metadata.foreignKeys.filter((fk) => fk.name === "fk_parent");
+    expect(fks.map((fk) => fk.id).sort()).toEqual([`fk:${schema}.child.fk_parent`, `fk:${schema}.child2.fk_parent`]);
+    expect(fks.find((fk) => fk.id.endsWith(".child.fk_parent"))?.sourceColumnIds).toEqual([`column:${schema}.child.parent_id`]);
+    expect(fks.find((fk) => fk.id.endsWith(".child2.fk_parent"))?.sourceColumnIds).toEqual([`column:${schema}.child2.pid`]);
+    expect(metadata.foreignKeys.every((fk) => fk.sourceColumnIds.length === fk.targetColumnIds.length)).toBe(true);
+
+    const overloads = metadata.objects.filter((object) => object.name === "ov");
+    expect(overloads.map((object) => object.id).sort()).toEqual([`function:${schema}.ov(integer)`, `function:${schema}.ov(text,integer)`]);
+    const triggers = metadata.objects.filter((object) => object.kind === "trigger" && object.name === "audit");
+    expect(triggers.map((object) => object.id).sort()).toEqual([`trigger:${schema}.child.audit`, `trigger:${schema}.child2.audit`]);
+    expect(triggers.map((object) => (object as { tableId?: string }).tableId).sort()).toEqual([`table:${schema}.child`, `table:${schema}.child2`]);
+    // every id unique
+    const all = [...metadata.objects, ...metadata.foreignKeys].map((item) => item.id);
+    expect(new Set(all).size).toBe(all.length);
+
+    for (const [signature, marker] of [[["integer"], "int-version"], [["text", "integer"], "text-version"]] as const) {
+      const overload = overloads.find((object) => JSON.stringify((object as { signature?: string[] }).signature) === JSON.stringify(signature));
+      expect(overload, signature.join()).toBeDefined();
+      const source = await adapter().getObjectSource(spec, credentials, {
+        schemaName: schema,
+        objectName: "ov",
+        objectKind: "function",
+        signature: (overload as { signature: string[] }).signature,
+      });
+      expect(source).toContain(marker);
+    }
+    await expect(
+      adapter().getObjectSource(spec, credentials, { schemaName: schema, objectName: "ov", objectKind: "function" }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    // a non-overloaded routine still resolves without a signature
+    await expect(
+      adapter().getObjectSource(spec, credentials, { schemaName: schema, objectName: "touch", objectKind: "function" }),
+    ).resolves.toContain("touch");
+  });
+
+  it("builds canonical, search_path-independent, OUT-free signatures (GPTWEB-35 review)", async () => {
+    const metadata = await adapter().collect(spec, credentials);
+    const byName = (name: string) => metadata.objects.filter((object) => object.name === name);
+
+    const usetype = byName("usetype")[0] as { id: string; signature: string[] };
+    expect(usetype.signature).toEqual([`${schema}.mytype`, `${schema}.mytype[]`]);
+    expect(usetype.id).toBe(`function:${schema}.usetype(~${schema}~2Emytype,~${schema}~2Emytype~5B~5D)`);
+
+    const quoted = byName("q") as { id: string; signature: string[] }[];
+    expect(new Set(quoted.map((object) => object.id)).size).toBe(2);
+    for (const [typeName, marker] of [[`"a, b"`, "comma-space"], [`"a,b"`, "comma"]] as const) {
+      const overload = quoted.find((object) => object.signature[0] === `${schema}.${typeName}`);
+      expect(overload, typeName).toBeDefined();
+      const source = await adapter().getObjectSource(spec, credentials, { schemaName: schema, objectName: "q", objectKind: "function", signature: overload?.signature ?? [] });
+      expect(source).toContain(marker);
+    }
+
+    const pout = byName("pout")[0] as { id: string; signature: string[]; kind: string };
+    expect(pout.kind).toBe("procedure");
+    expect(pout.signature).toEqual(["integer"]);
+    expect(pout.id).toBe(`procedure:${schema}.pout(integer)`);
+    await expect(
+      adapter().getObjectSource(spec, credentials, { schemaName: schema, objectName: "pout", objectKind: "procedure", signature: ["integer"] }),
+    ).resolves.toContain("pout");
+  });
+
+  it("yields identical ids under different session search_path values", async () => {
+    const withPath = (path: string) =>
+      new PostgresAdapter({
+        createClient: (config) => {
+          const client = new Client(config);
+          const connect = client.connect.bind(client);
+          (client as unknown as { connect: () => Promise<unknown> }).connect = async () => {
+            await connect();
+            await client.query(`set search_path = ${path}`);
+          };
+          return client as never;
+        },
+      });
+    const ids = async (path: string) => {
+      const metadata = await withPath(path).collect(spec, credentials);
+      return metadata.objects.filter((object) => object.id.includes(schema)).map((object) => object.id).sort();
+    };
+    const first = await ids("public");
+    const second = await ids(`${schema}, public`);
+    expect(second).toEqual(first);
+    expect(first).toContain(`function:${schema}.usetype(~${schema}~2Emytype,~${schema}~2Emytype~5B~5D)`);
+    const source = await withPath(`${schema}, public`).getObjectSource(spec, credentials, {
+      schemaName: schema, objectName: "usetype", objectKind: "function", signature: [`${schema}.mytype`, `${schema}.mytype[]`],
+    });
+    expect(source).toContain("usetype");
+  });
+
+  it("derives the same identity arguments from PG13-shaped and PG14-shaped procedure catalogs", async () => {
+    const client = admin();
+    await client.connect();
+    try {
+      const fragment = postgresIdentityArgumentTypesSql("$1::oid[]", "$2::oid[]", '$3::"char"[]');
+      const run = async (all: number[] | null, args: number[], modes: string[] | null) =>
+        (await client.query(`select ${fragment} as types`, [all, args, modes])).rows[0].types;
+      // procedure p(IN a integer, OUT b text): INT4=23, TEXT=25
+      const pg13 = await run([23, 25], [23], ["i", "o"]); // proargtypes excludes OUT before PG14
+      const pg14 = await run([23, 25], [23, 25], ["i", "o"]); // proargtypes includes OUT from PG14
+      expect(pg13).toEqual(["integer"]);
+      expect(pg14).toEqual(pg13);
+      // no OUT/INOUT: proallargtypes and proargmodes are null, every proargtypes entry is IN
+      expect(await run(null, [23, 25], null)).toEqual(["integer", "text"]);
+      // INOUT and VARIADIC stay, TABLE ('t') and OUT drop
+      expect(await run([23, 25, 1009, 25], [23, 25, 1009], ["b", "o", "v", "t"])).toEqual(["integer", "text[]"]);
+    } finally {
+      await client.end();
+    }
   });
 
   it("returns source and a limited preview for the throwaway objects", async () => {

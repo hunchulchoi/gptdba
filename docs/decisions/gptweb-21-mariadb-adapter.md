@@ -30,3 +30,5 @@
 ## 실서버 검증 범위
 `.env`의 `GPTDBA_TEST_MARIADB_URL`(MariaDB 11.4.13 dev 서버, 테이블 17개뿐)에 읽기 전용으로만 확인했다: `getServerInfo`, `collect`(스키마·테이블·컬럼·PK·인덱스·행 수 추정), `SHOW CREATE TABLE`, 미리보기(READ ONLY 트랜잭션), 계약 테스트 중 실서버에서 도는 항목(7개 통과). 해당 계정은 `CREATE DATABASE` 권한이 없어 시드 기반 테스트(`mariadbAdapter.integration.test.ts`의 임시 DB `gptdba_test_<rand>`)는 건너뛴다(권한이 있으면 자동 실행, 항상 삭제).
 **미검증**: 뷰·시퀀스·프로시저·함수·트리거·FK·복합 PK 수집 결과와 각 `SHOW CREATE`(서버에 해당 객체가 없음), 시퀀스의 `TABLE_TYPE='SEQUENCE'`와 `SYSTEM VERSIONED` 표기, 10.3 미만과 MySQL 호환성, `ssl: true`, 취소 시 `destroy()`의 실제 동작. 모의 드라이버 단위 테스트로만 커버한다.
+
+> 갱신(GPTWEB-35): PostgreSQL FK/오버로드/트리거 id 충돌은 id 형식 변경으로 해결됐다. `gptweb-35-postgres-object-ids.md` 참고. 위 `it.fails`는 일반 테스트가 되었다.

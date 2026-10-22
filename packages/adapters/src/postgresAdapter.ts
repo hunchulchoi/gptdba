@@ -8,6 +8,7 @@ import {
   DatabaseMetadata,
   DbAdapterCapabilities,
   DbObjectSourceRequest,
+  InvalidArgumentError,
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
@@ -73,6 +74,13 @@ export interface PostgresSchemaObjectRow {
   schema_name: string;
   object_name: string;
   object_type: "FUNCTION" | "PROCEDURE" | "SEQUENCE" | "TRIGGER";
+  /**
+   * Routines: one canonical type name per IN/INOUT/VARIADIC argument (`format_type` under `search_path = pg_catalog`, so
+   * user types are schema-qualified and arrays end in `[]`). An empty array means no arguments.
+   */
+  signature_types?: string[] | null;
+  /** Triggers: the table the trigger is defined on. */
+  table_name?: string | null;
 }
 
 interface PostgresVersionRow {
@@ -128,20 +136,65 @@ export const POSTGRES_METADATA_SQL = `
         order by c.table_schema, c.table_name, c.ordinal_position
       `;
 
+/**
+ * Identity argument types as a text[] (one element per argument), independent of server version: only IN/INOUT/VARIADIC
+ * arguments count, which matches PostgreSQL's own identity-argument semantics. `proargtypes` is NOT used on its own
+ * because it includes OUT parameters of procedures from PG14 but not in PG11-13. When `proallargtypes` is null every
+ * argument in `proargtypes` is an IN argument. Must run with `search_path = pg_catalog` (see withCatalogSearchPath) so
+ * `format_type` output does not depend on the session.
+ */
+export function postgresIdentityArgumentTypesSql(allArgTypes: string, argTypes: string, argModes: string): string {
+  return `array(
+    select format_type(a.t, null)
+    from unnest(coalesce(${allArgTypes}, ${argTypes}::oid[]), ${argModes}) with ordinality as a(t, m, ord)
+    where coalesce(a.m::text, 'i') in ('i', 'b', 'v')
+    order by a.ord
+  )`;
+}
+
+/** Routine part of the collect union (run inside withCatalogSearchPath). */
+export const POSTGRES_ROUTINE_SQL = `
+        select
+          n.nspname as schema_name,
+          p.proname as object_name,
+          case p.prokind when 'p' then 'PROCEDURE' else 'FUNCTION' end as object_type,
+          ${postgresIdentityArgumentTypesSql("p.proallargtypes", "p.proargtypes", "p.proargmodes")} as signature_types
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where p.prokind in ('f', 'p')
+          and n.nspname not in ('pg_catalog', 'information_schema')
+          and (pg_has_role(p.proowner, 'USAGE') or has_function_privilege(p.oid, 'EXECUTE'))
+        order by n.nspname, object_type, p.proname, signature_types
+      `;
+
+/**
+ * Parameters: $1 schema, $2 name, $3 object kind, $4 routine identity argument types (text[], nullable).
+ * Routine lookups run inside withCatalogSearchPath so type names are canonical.
+ * Relations and routines live in different namespaces, so each kind only looks at its own catalog; a routine is resolved
+ * by name AND identity signature, or by name alone only when that name is not overloaded (see candidate_count).
+ */
 export const POSTGRES_OBJECT_SOURCE_SQL = `
 with relation_object as (
   select c.oid, c.relkind
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = $1 and c.relname = $2
+  where n.nspname = $1 and c.relname = $2 and $3 not in ('function', 'procedure')
 ),
-routine_object as (
-  select p.oid
+routine_candidates as (
+  select p.oid,
+         ${postgresIdentityArgumentTypesSql("p.proallargtypes", "p.proargtypes", "p.proargmodes")} as signature_types,
+         count(*) over () as candidate_count
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = $1 and p.proname = $2
-  order by p.oid
-  limit 1
+    and p.prokind = case $3 when 'procedure' then 'p' else 'f' end
+    and $3 in ('function', 'procedure')
+),
+routine_object as (
+  select oid
+  from routine_candidates
+  where ($4::text[] is not null and signature_types = $4::text[])
+     or ($4::text[] is null and candidate_count = 1)
 ),
 table_columns as (
   select string_agg(
@@ -153,15 +206,17 @@ table_columns as (
 )
 select coalesce(
   case
-    when $3 in ('function', 'procedure') and routine_object.oid is not null then pg_get_functiondef(routine_object.oid)
+    when routine_object.oid is not null then pg_get_functiondef(routine_object.oid)
     when relation_object.relkind in ('v', 'm') then format('CREATE VIEW %I.%I AS\n%s;', $1, $2, pg_get_viewdef(relation_object.oid, true))
     when relation_object.relkind in ('r', 'p', 'f') then format('CREATE TABLE %I.%I (\n%s\n);', $1, $2, coalesce(table_columns.columns_sql, ''))
     when relation_object.relkind = 'S' then format('CREATE SEQUENCE %I.%I;', $1, $2)
   end,
   case when to_regclass(format('%I.%I', $1, $2)) is null then null end
-) as source
-from relation_object
-full join routine_object on false
+) as source,
+(select max(candidate_count) from routine_candidates)::int as candidate_count
+from (select 1) as anchor
+left join relation_object on true
+left join routine_object on true
 cross join table_columns
 `;
 
@@ -315,20 +370,18 @@ export class PostgresAdapter implements DatabaseAdapter {
         where table_ns.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
         order by index_ns.nspname, index_record.relname, key_columns.ordinality
       `);
-      const schemaObjectResult = await client.query<PostgresSchemaObjectRow>(`
-        select routine_schema as schema_name, routine_name as object_name, routine_type as object_type
-        from information_schema.routines
-        where routine_schema not in ('pg_catalog', 'information_schema')
-        union all
-        select sequence_schema as schema_name, sequence_name as object_name, 'SEQUENCE' as object_type
+      const routineResult = await withCatalogSearchPath(client, () => client.query<PostgresSchemaObjectRow>(POSTGRES_ROUTINE_SQL));
+      const otherObjectResult = await client.query<PostgresSchemaObjectRow>(`
+        select sequence_schema as schema_name, sequence_name as object_name, 'SEQUENCE' as object_type, null::text as table_name
         from information_schema.sequences
         where sequence_schema not in ('pg_catalog', 'information_schema')
         union all
-        select distinct trigger_schema as schema_name, trigger_name as object_name, 'TRIGGER' as object_type
+        select distinct trigger_schema, trigger_name, 'TRIGGER', event_object_table::text
         from information_schema.triggers
         where trigger_schema not in ('pg_catalog', 'information_schema')
-        order by schema_name, object_type, object_name
+        order by schema_name, object_type, object_name, table_name
       `);
+      const schemaObjectResult = { rows: [...routineResult.rows, ...otherObjectResult.rows] };
 
       return normalizePostgresMetadataRows(
         spec.database,
@@ -373,12 +426,22 @@ export class PostgresAdapter implements DatabaseAdapter {
   ): Promise<string> {
     assertSourceSupported(this, request.objectKind);
     return this.withClient(spec, credentials, ctx, "getObjectSource", async (client) => {
-      const result = await client.query<{ source?: string | null }>(POSTGRES_OBJECT_SOURCE_SQL, [
-        request.schemaName,
-        request.objectName,
-        request.objectKind,
-      ]);
-      return result.rows[0]?.source ?? "";
+      const isRoutine = request.objectKind === "function" || request.objectKind === "procedure";
+      const run = () =>
+        client.query<{ source?: string | null; candidate_count?: number | null }>(POSTGRES_OBJECT_SOURCE_SQL, [
+          request.schemaName,
+          request.objectName,
+          request.objectKind,
+          request.signature ?? null,
+        ]);
+      // Relations keep the session search_path (view definitions are rendered relative to it); routines need canonical types.
+      const result = isRoutine ? await withCatalogSearchPath(client, run) : await run();
+      if (isRoutine && request.signature === undefined && (result.rows[0]?.candidate_count ?? 0) > 1) {
+        throw new InvalidArgumentError(
+          `${request.schemaName}.${request.objectName} is overloaded; pass the routine signature to pick one`,
+        );
+      }
+      return result.rows.find((row) => row.source)?.source ?? "";
     });
   }
 
@@ -418,6 +481,25 @@ export class PostgresAdapter implements DatabaseAdapter {
       },
       `postgres ${operation}`,
     );
+  }
+}
+
+/**
+ * Runs `fn` in a read-only transaction with `search_path = pg_catalog`, so `format_type` qualifies every non-catalog type
+ * (`public.mytype`, `integer[]`) regardless of the session's search_path. Chosen over hand-built `nspname || typname`
+ * because format_type already handles arrays, quoting and typmod-free names consistently. `pg_temp` is listed last so
+ * it is not searched implicitly before pg_catalog.
+ */
+async function withCatalogSearchPath<T>(client: PostgresClientLike, fn: () => Promise<T>): Promise<T> {
+  await client.query("begin read only");
+  try {
+    await client.query("set local search_path = pg_catalog, pg_temp");
+    const result = await fn();
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
   }
 }
 
@@ -481,7 +563,7 @@ export function normalizePostgresMetadataRows(
     }
 
     const kind = postgresSchemaObjectKind(row.object_type);
-    const id = schemaObjectMetadataId(kind, row.schema_name, row.object_name);
+    const id = schemaObjectMetadataId(kind, row);
     if (!tableMap.has(id)) {
       tableMap.set(id, {
         id,
@@ -489,7 +571,9 @@ export function normalizePostgresMetadataRows(
         name: row.object_name,
         kind,
         searchText: `${row.schema_name} ${row.object_name}`.trim(),
-      });
+        ...(kind === "function" || kind === "procedure" ? { signature: row.signature_types ?? [] } : {}),
+        ...(kind === "trigger" && row.table_name ? { tableId: tableMetadataId(row.schema_name, row.table_name) } : {}),
+      } as DatabaseMetadata["objects"][number]);
     }
   }
 
@@ -627,7 +711,7 @@ function normalizePostgresForeignKeys(
   const foreignKeyMap = new Map<string, DatabaseMetadata["foreignKeys"][number]>();
 
   for (const row of [...rows].sort((a, b) => a.ordinal_position - b.ordinal_position)) {
-    const id = foreignKeyMetadataId(row.constraint_schema, row.constraint_name);
+    const id = foreignKeyMetadataId(row.source_table_schema, row.source_table_name, row.constraint_name);
     const existing = foreignKeyMap.get(id);
     const sourceColumnId = columnMetadataId(row.source_table_schema, row.source_table_name, row.source_column_name);
     const targetColumnId = columnMetadataId(row.target_table_schema, row.target_table_name, row.target_column_name);
@@ -651,8 +735,9 @@ function normalizePostgresForeignKeys(
   return [...foreignKeyMap.values()];
 }
 
-function foreignKeyMetadataId(schemaName: string, constraintName: string): string {
-  return `fk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(constraintName)}`;
+/** FK constraint names are unique per TABLE (not per schema) in PostgreSQL, so the id carries the source table. */
+function foreignKeyMetadataId(schemaName: string, tableName: string, constraintName: string): string {
+  return `fk:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(tableName)}.${escapeMetadataIdSegment(constraintName)}`;
 }
 
 function primaryKeyMetadataId(schemaName: string, constraintName: string): string {
@@ -674,12 +759,30 @@ function tableMetadataId(schemaName: string, tableName: string): string {
     : `table:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(tableName)}`;
 }
 
+/**
+ * Routine names are only unique per identity signature (overloads) and trigger names only per table in PostgreSQL, so
+ * those ids carry the signature / table: `function:s.f(integer,text)`, `trigger:s.table.name`.
+ */
 function schemaObjectMetadataId(
   kind: "procedure" | "function" | "sequence" | "trigger",
-  schemaName: string,
-  objectName: string,
+  row: PostgresSchemaObjectRow,
 ): string {
-  return `${kind}:${escapeMetadataIdSegment(schemaName)}.${escapeMetadataIdSegment(objectName)}`;
+  const schema = escapeMetadataIdSegment(row.schema_name);
+  const name = escapeMetadataIdSegment(row.object_name);
+  if (kind === "function" || kind === "procedure") {
+    if (!row.signature_types) {
+      throw new Error(`PostgreSQL routine ${row.schema_name}.${row.object_name} is missing its identity signature`);
+    }
+    // Each complete type name is escaped on its own; the joined string is never split or rewritten afterwards.
+    return `${kind}:${schema}.${name}(${row.signature_types.map(escapeMetadataIdSegment).join(",")})`;
+  }
+  if (kind === "trigger") {
+    if (!row.table_name) {
+      throw new Error(`PostgreSQL trigger ${row.schema_name}.${row.object_name} is missing its table`);
+    }
+    return `trigger:${schema}.${escapeMetadataIdSegment(row.table_name)}.${name}`;
+  }
+  return `${kind}:${schema}.${name}`;
 }
 
 function postgresSchemaObjectKind(

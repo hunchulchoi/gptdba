@@ -14,7 +14,7 @@ describeDatabaseAdapterContract(
     credentials,
     scenarios: { unreachable: true, hang: true, queryFails: true, hangQuery: true, lateConnect: true },
     probe: postgresProbe,
-    expectedObjectIds: ["table:orders", "table:customers", "table:order_summary", "function:public.refresh_orders", "sequence:public.order_seq"],
+    expectedObjectIds: ["table:orders", "table:customers", "table:order_summary", "function:public.refresh_orders()", "sequence:public.order_seq"],
     sourceRequest: { schemaName: "public", objectName: "orders", objectKind: "table" },
     previewRequest: { schemaName: "public", tableName: "customers", limit: 3 },
   },
@@ -38,7 +38,7 @@ describe("PostgresAdapter specifics", () => {
     expect(metadata.catalog).toEqual({ id: "catalog:shop", name: "shop" });
     expect(metadata.server).toEqual({ adapterId: "postgres", displayName: "PostgreSQL", version: "15.4 (Debian)" });
     expect(metadata.objects.map((object) => `${object.kind}:${object.id}`).sort()).toEqual([
-      "function:function:public.refresh_orders",
+      "function:function:public.refresh_orders()",
       "sequence:sequence:public.order_seq",
       "table:table:customers",
       "table:table:orders",
