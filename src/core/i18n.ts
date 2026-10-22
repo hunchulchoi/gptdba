@@ -43,9 +43,23 @@ export const EN_MESSAGES = {
   "tree.emptyMetadata.description": "Run GPTDBA: Index Database Metadata",
   "tree.emptyMetadata.tooltip": "Index active database show schemas, tables, columns here.",
   "webview.profileForm.documentTitle": "Add Database Profile",
+  "rowCount.known": "{count} rows",
+  "rowCount.knownWithDate": "{count} rows (stats {date})",
+  "rowCount.knownOne": "{count} row",
+  "rowCount.knownOneWithDate": "{count} row (stats {date})",
+  "rowCount.unknown": "Row count unknown",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;
+
+/** Korean overrides for strings rendered by IDE-neutral core/view code (not VS Code l10n bundles). */
+export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
+  "rowCount.known": "{count}행",
+  "rowCount.knownWithDate": "{count}행 (통계 {date})",
+  "rowCount.knownOne": "{count}행",
+  "rowCount.knownOneWithDate": "{count}행 (통계 {date})",
+  "rowCount.unknown": "행 수 미확인",
+};
 export type MessageValues = Record<string, string | number | boolean | undefined>;
 
 export interface Localizer {
@@ -74,3 +88,7 @@ export function createLocalizerFromLookup(lookup: (key: MessageKey) => string | 
 }
 
 export const defaultLocalizer = createFallbackLocalizer();
+
+export function createLocalizerForLanguage(language: string | undefined): Localizer {
+  return createFallbackLocalizer(language?.toLowerCase().startsWith("ko") ? KO_MESSAGES : {});
+}

@@ -18,6 +18,7 @@ import {
   DatabaseProfilesPresentationItem,
 } from "../core/databaseProfilesPresentationModel";
 import { defaultLocalizer, Localizer } from "../core/i18n";
+import { formatRowCountEstimate } from "../core/rowCountPresentation";
 
 const TREE_ITEM_NONE = 0;
 const TREE_ITEM_COLLAPSED = 1;
@@ -670,8 +671,8 @@ export class DatabaseProfilesTreeDataProvider implements vscode.TreeDataProvider
       tableId: table.id,
       objectKind: table.kind,
       label: table.name,
-      description: formatTableDescription(table, metadata),
-      tooltip: formatTableTooltip(table, metadata),
+      description: formatTableDescription(table, this.localizer, metadata),
+      tooltip: formatTableTooltip(table, this.localizer, metadata),
       iconPath: this.icon(tableIconId(table, metadata), tableIconColor(table, metadata)),
       collapsibleState: isExpandableSchemaObject(table.kind, metadata) ? TREE_ITEM_COLLAPSED : TREE_ITEM_NONE,
       command: isRelationalKind(table.kind) ? {
@@ -1041,12 +1042,12 @@ function pluralize(label: string, count: number): string {
   return count === 1 ? label : `${label}s`;
 }
 
-function formatTableDescription(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string {
+function formatTableDescription(table: SchemaObjectMetadata, localizer: Localizer, metadata?: TableMetadataOverlay): string {
   const tagSummary = isTaggableObjectKind(table.kind) ? formatTreeTagSummary(metadata?.tags) : undefined;
   const parts = [
     table.objectStatus === "invalid" ? "INVALID" : undefined,
     metadata?.comment ?? table.comment,
-    formatRowCount(schemaObjectRowCount(table)),
+    formatSchemaObjectRowCount(table, localizer),
     tagSummary,
   ];
   return parts.filter(Boolean).join(" · ");
@@ -1056,14 +1057,14 @@ function isUnusedTable(metadata?: TableMetadataOverlay): boolean {
   return metadata?.usageStatus === "inactive";
 }
 
-function formatTableTooltip(table: SchemaObjectMetadata, metadata?: TableMetadataOverlay): string {
+function formatTableTooltip(table: SchemaObjectMetadata, localizer: Localizer, metadata?: TableMetadataOverlay): string {
   const details = [
     `${table.kind} ${table.name}`,
     table.objectStatus === "invalid" ? "Status: INVALID" : undefined,
     metadata?.favorite ? "Favorite" : undefined,
     metadata?.usageStatus ? `Status: ${usageStatusLabel(metadata.usageStatus)}` : undefined,
     formatCommentTooltipLine(metadata?.comment ?? table.comment),
-    formatRowCount(schemaObjectRowCount(table)),
+    formatSchemaObjectRowCount(table, localizer),
     isTaggableObjectKind(table.kind) ? formatTreeTagTooltipLine(metadata?.tags) : undefined,
   ];
   return details.filter(Boolean).join("\n");
@@ -1086,13 +1087,11 @@ function formatTreeTagTooltipLine(tags?: string[]): string | undefined {
   return visibleTags.length > 0 ? `Tags: ${visibleTags.join(", ")}` : undefined;
 }
 
-function schemaObjectRowCount(table: SchemaObjectMetadata): number | undefined {
-  return isRelationalObject(table) ? table.rowCount : undefined;
-}
-
-function formatRowCount(rowCount: number | undefined): string {
-  const count = rowCount ?? 0;
-  return count.toLocaleString("en-US");
+// Only tables carry row statistics; views and routines show no row text in the tree.
+function formatSchemaObjectRowCount(table: SchemaObjectMetadata, localizer: Localizer): string | undefined {
+  return table.kind === "table" && isRelationalObject(table)
+    ? formatRowCountEstimate(localizer, table.rowCount, table.rowCountAnalyzedAt)
+    : undefined;
 }
 
 type ColumnKeyRole = "primary" | "foreign" | "primaryForeign" | undefined;

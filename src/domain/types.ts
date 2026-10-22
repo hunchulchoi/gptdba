@@ -56,7 +56,14 @@ export interface BaseSchemaObjectMetadata {
 
 export interface RelationalSchemaObjectMetadata extends BaseSchemaObjectMetadata {
   kind: "table" | "view";
+  /**
+   * Row count from database optimizer statistics (Oracle NUM_ROWS, PostgreSQL n_live_tup).
+   * This is an ESTIMATE, not an exact COUNT(*). `undefined` means unknown (no statistics), which is
+   * different from a known `0`.
+   */
   rowCount?: number;
+  /** ISO timestamp of the statistics that produced `rowCount`, when the database reports it. */
+  rowCountAnalyzedAt?: string;
 }
 
 export interface RoutineSchemaObjectMetadata extends BaseSchemaObjectMetadata {

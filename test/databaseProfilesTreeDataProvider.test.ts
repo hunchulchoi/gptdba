@@ -557,14 +557,14 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     expect(favoriteSequenceItems.map((item) => item.label)).toEqual(["order_seq"]);
     expect(triggerItems.map((item) => item.label)).toEqual(["orders_audit_trg"]);
     expect(triggerItems[0]).toEqual(expect.objectContaining({
-      description: "INVALID · 0",
+      description: "INVALID",
       iconPath: { id: "error", color: "charts.red" },
       tooltip: expect.stringContaining("Status: INVALID"),
       collapsibleState: 0,
       contextValue: "databaseTable",
     }));
     expect(sequenceItems.find((item) => item.label === "order_seq")).toEqual(expect.objectContaining({
-      description: "0",
+      description: "",
       iconPath: { id: "star-full", color: "charts.yellow" },
       collapsibleState: 1,
       contextValue: "databaseTable databaseTableFavorite",
@@ -591,14 +591,14 @@ describe("DatabaseProfilesTreeDataProvider", () => {
     ]);
     expect(tableItems.find((item) => item.label === "customers")).toEqual(
       expect.objectContaining({
-        description: "고객 · 0",
+        description: "고객 · Row count unknown",
       }),
     );
     expect(tableItems.find((item) => item.label === "orders")).toEqual(
       expect.objectContaining({
         id: `table:${profile.id}:table:orders`,
-        description: "주문 헤더 · 1,280 · #기능:portal #상태:임시",
-        tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280\nTags: 기능:portal, 상태:임시",
+        description: "주문 헤더 · 1,280 rows · #기능:portal #상태:임시",
+        tooltip: "table orders\nFavorite\nStatus: 임시\nComment: 주문 헤더\n1,280 rows\nTags: 기능:portal, 상태:임시",
         iconPath: { id: "star-full", color: "charts.yellow" },
         command: {
           command: "gptdba.openTableDetails",

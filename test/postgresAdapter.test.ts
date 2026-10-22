@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POSTGRES_OBJECT_SOURCE_SQL, normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
+import { POSTGRES_METADATA_SQL, POSTGRES_OBJECT_SOURCE_SQL, normalizePostgresMetadataRows } from "../src/adapters/postgresAdapter";
 
 describe("normalizePostgresMetadataRows", () => {
   it("loads PostgreSQL object DDL through pg_get object definition functions", () => {
@@ -323,5 +323,36 @@ describe("normalizePostgresMetadataRows", () => {
       "column:analytics.orders.id",
     ]);
     expect(new Set(metadata.columns.map((column) => column.id)).size).toBe(2);
+  });
+
+  it("does not coalesce missing statistics to zero rows", () => {
+    expect(POSTGRES_METADATA_SQL).not.toMatch(/coalesce\s*\(\s*table_stats\.n_live_tup/i);
+    expect(POSTGRES_METADATA_SQL).toContain("n_live_tup");
+    expect(POSTGRES_METADATA_SQL).toContain("last_autoanalyze");
+    expect(POSTGRES_METADATA_SQL).toContain("stats_analyzed_at");
+  });
+
+  it("keeps unknown row counts undefined and maps the analyzed time", () => {
+    const base = {
+      table_schema: "public",
+      table_type: "BASE TABLE" as string,
+      column_name: "id",
+      ordinal_position: 1,
+      data_type: "integer",
+      is_nullable: "NO" as const,
+    };
+    const metadata = normalizePostgresMetadataRows("shop", [
+      { ...base, table_name: "unknown_stats", row_count: null, stats_analyzed_at: null },
+      { ...base, table_name: "zero_analyzed", row_count: "0", stats_analyzed_at: new Date("2026-10-01T03:04:05.000Z") },
+      { ...base, table_name: "vacuumed_only", row_count: 10, stats_analyzed_at: null },
+      { ...base, table_name: "a_view", table_type: "VIEW", row_count: null, stats_analyzed_at: null },
+    ]);
+    const byName = Object.fromEntries(metadata.objects.map((object) => [object.name, object]));
+
+    expect(byName.unknown_stats).not.toHaveProperty("rowCount");
+    expect(byName.zero_analyzed).toMatchObject({ rowCount: 0, rowCountAnalyzedAt: "2026-10-01T03:04:05.000Z" });
+    expect(byName.vacuumed_only).toMatchObject({ rowCount: 10 });
+    expect(byName.vacuumed_only).not.toHaveProperty("rowCountAnalyzedAt");
+    expect(byName.a_view).not.toHaveProperty("rowCount");
   });
 });

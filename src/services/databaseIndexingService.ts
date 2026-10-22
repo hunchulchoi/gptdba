@@ -1,7 +1,7 @@
 import { ConnectionProfile, DatabaseMetadata, RelationalSchemaObjectMetadata, SchemaObjectMetadata } from "../domain/types";
 import { DbAdapter } from "../adapters/dbAdapter";
 import { DatabaseProfileSummary } from "../profiles/databaseProfiles";
-import { SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
+import { resolveCollectedTableUsage, SemanticOverlay, TableMetadataInput } from "../domain/semanticOverlay";
 import { IngestionRun, MetadataStore, ProfileMetadataStores, toProfileMetadataStores } from "../store/metadataStore";
 import { filterMetadataByExclusionRules } from "./metadataExclusionFilter";
 
@@ -124,11 +124,9 @@ export class DatabaseIndexingService {
     const existingMetadataByTableId = new Map((overlay?.tableMetadata ?? []).map((tableMetadata) => [tableMetadata.tableId, tableMetadata]));
     for (const table of collectedTables) {
       const existing = existingMetadataByTableId.get(table.id);
-      const usageStatus = table.rowCount === 0 || existing?.usageStatus === "inactive" ? "inactive" : "active";
-      const input: TableMetadataInput = { usageStatus };
-
-      if (usageStatus === "inactive") {
-        input.note = existing?.note ?? (table.rowCount === 0 ? "row없음" : undefined);
+      const input = resolveCollectedTableUsage(existing, table.rowCount);
+      if (!input) {
+        continue;
       }
 
       await this.overlayStore.saveTableMetadata(profileId, table.id, input);

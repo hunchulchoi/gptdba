@@ -42,7 +42,7 @@ import { parseDatabaseProfileFormSubmission } from "./core/databaseProfileForm";
 import { createDatabaseIndexExclusionsPresentationModel } from "./core/databaseIndexExclusionsPresentationModel";
 import { createTableDetailsPresentationModel } from "./core/tableDetailsPresentationModel";
 import { createElkErdLayout } from "./core/erdElkLayout";
-import { createLocalizerFromLookup, Localizer } from "./core/i18n";
+import { createLocalizerForLanguage, createLocalizerFromLookup, Localizer } from "./core/i18n";
 import {
   applySavedErdNodePositions,
   createErdNodePositionsKey,
@@ -64,7 +64,7 @@ import {
 import { renderDatabaseProfileFormHtml } from "./views/databaseProfileFormWebview";
 import { ErdWebviewOptions, renderErdWebviewHtml } from "./views/erdWebview";
 import { highlightSqlForWebview, renderTableDetailsWebviewHtml } from "./views/tableDetailsWebview";
-import { ColumnMetadataInput, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
+import { ColumnMetadataInput, inferUsageStatusSource, SemanticRelationInput, TableMetadataInput } from "./domain/semanticOverlay";
 import { IdeProgressHost, resolveIdeMetadataStorageDirectory } from "./platform/ideHost";
 
 export {
@@ -152,7 +152,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return new vscodeApi.ThemeIcon(iconId, color ? new vscodeApi.ThemeColor(color) : undefined);
     },
     overlayStore,
-    localizer,
+    createLocalizerForLanguage(vscodeApi.env.language),
     (adapterId) => adapterRegistry.get(adapterId)?.capabilities,
   );
   const statusBar = vscodeApi.window.createStatusBarItem(vscodeApi.StatusBarAlignment.Left, 100);
@@ -994,6 +994,7 @@ async function promptForTableMetadata(
 
   return {
     usageStatus: usage.usageStatus,
+    usageStatusSource: "manual",
     comment,
     note,
     tags: parsedTags.tags,
@@ -1131,7 +1132,7 @@ async function openTableDetailsWebview(
 
   const render = async () => {
     panel.webview.html = renderTableDetailsWebviewHtml(
-      await createTableDetailsModel(store, overlayStore, erdService, profileId, tableId, currentErdDepth),
+      await createTableDetailsModel(store, overlayStore, erdService, profileId, tableId, currentErdDepth, createLocalizerForLanguage(vscodeApi.env.language)),
       panel.webview.cspSource,
       tableDetailsWebviewAssets(vscodeApi, panel.webview, extensionUri),
     );
@@ -1357,8 +1358,14 @@ async function saveTableDetailsMetadata(
   const parsedTags = typeof tableMetadata.tagsText === "string"
     ? parseCategoryTagText(tableMetadata.tagsText, "")
     : { tags: [] };
+  const usageStatus = normalizeUsageStatus(tableMetadata.usageStatus);
+  const existingOverlay = await overlayStore.getOverlay(profileId);
+  const existing = existingOverlay.tableMetadata.find((metadata) => metadata.tableId === tableId);
+  // Re-saving an unchanged auto status (from statistics) must not turn it into a manual decision.
+  const keepsAutoStatus = usageStatus !== undefined && usageStatus === existing?.usageStatus && inferUsageStatusSource(existing) === "auto";
   await overlayStore.saveSchemaObjectMetadata(profileId, tableId, objectKind, {
-    usageStatus: normalizeUsageStatus(tableMetadata.usageStatus),
+    usageStatus,
+    ...(usageStatus === undefined ? {} : { usageStatusSource: keepsAutoStatus ? "auto" as const : "manual" as const }),
     comment: typeof tableMetadata.memo === "string" ? tableMetadata.memo : "",
     note: "",
     tags: parsedTags.tags,
@@ -1386,6 +1393,7 @@ async function createTableDetailsModel(
   profileId: string,
   tableId: string,
   erdDepth: 1 | 2 = 1,
+  displayLocalizer: Localizer = createLocalizerForLanguage(undefined),
 ) {
   const table = await store.getSchemaObject(tableId);
   if (!table) {
@@ -1453,7 +1461,7 @@ async function createTableDetailsModel(
     tablesById: new Map(tables.map((candidate) => [candidate.id, candidate])),
     columnsById: new Map(allColumns.map((column) => [column.id, column])),
     overlay,
-  });
+  }, displayLocalizer);
 }
 
 type TableDetailsWebviewMessage = {
