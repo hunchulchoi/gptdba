@@ -5,10 +5,14 @@ GPTDBA. 모든 작업은 아래 프로세스를 따른다.
 
 ## 0. 아키텍처 원칙
 
-- VS Code 전용 API는 extension/adapter 계층에 가둔다. domain/core/services/store는 JetBrains 플러그인에서도 재사용할 수 있게 IDE 중립 인터페이스로 설계한다.
-- 새 기능은 먼저 IDE 중립 port/interface를 고려하고, VS Code 구현은 얇은 wrapper로 붙인다.
-- DB 메타데이터 모델은 table 전용 이름으로 확장하지 말고 schema object 기준으로 추상화한다. type별 구조 차이는 domain 타입/스토어 API에서 드러나게 한다.
-- 당분간 DB 기능 확장은 Oracle을 우선한다. PostgreSQL은 기존 동작 유지 수준으로 다루고, 새 Oracle 기능 때문에 core 추상화가 깨지지 않게 한다.
+- 제품 목표: 팀 공용 웹 DB 메타데이터 허브(GPTDBA Web). 기존 VS Code 확장 코드는 참고 자산이며, 유지·수정·재작성은 웹 적합성·정확성·유지 비용 기준으로 판단한다.
+- Oracle·PostgreSQL·MariaDB를 동등한 1차 지원 대상으로 한다. DB별 차이는 capability 매트릭스로 명시하고, 특정 DB 기능 때문에 core 추상화를 깨지 않는다.
+- 계층: DatabaseAdapter(연결·수집·DDL) / MetadataRepository(정규화 메타데이터·수집 버전·overlay) / SearchBackend(인덱스·검색). registry/DI로 추가하고 core/UI는 구체 구현에 의존하지 않는다.
+- 공유 core에 IDE·웹 프레임워크 API를 넣지 않는다. VS Code·웹·향후 JetBrains는 얇은 adapter로 붙인다.
+- DB 메타데이터 모델은 table이 아닌 schema object 기준으로 추상화한다. kind별 차이는 domain 타입과 repository API에서 드러낸다.
+- DB 메타데이터와 사용자 overlay(설명·태그·가상 FK)를 분리한다. 재수집해도 overlay는 보존한다.
+- 앱 저장소는 PostgreSQL + pgvector + pg_trgm. DB 접속은 서버에서 수행하고 비밀번호는 브라우저로 보내지 않는다. 권한·프로필 필터는 검색 후보 생성 단계에서 적용한다.
+- 기존 VS Code 확장은 회귀가 생기지 않는 수준으로 유지한다.
 
 ## 1. TDD 필수
 
