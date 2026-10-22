@@ -364,7 +364,7 @@ create index embeddings_todo_idx on embeddings (model_id, status) where status <
 검증하는 불변식:
 - **연결 격리**: 자식 FK가 모두 `(connection_id, collection_id[, object_key])`이므로 A 연결의 column이 B 연결의 객체를 가리키는 행은 FK 위반이 된다. 사용자 데이터 테이블은 `connection_id`를 PK에 포함한다. 리포지토리는 모든 쿼리를 `connection_id = $1`로 시작하고, 받은 `collectionId`도 `where connection_id = $1 and id = $2 and status = 'succeeded'`로 소속을 확인한다. RLS는 v1에서 쓰지 않는다. 앱 role이 테이블 소유자이고, 검색은 여러 연결을 한 번에 읽어야 하기 때문이다. 대신 계약 테스트로 보장한다.
 - **게시 원자성**: (1) job 시작 때 `insert … status='running'`(별도 트랜잭션, 진행률 조회용). (2) 데이터를 적재하고 같은 트랜잭션에서 게시한다: `update collections set status='succeeded', finished_at=now(), published_at=clock_timestamp(), …counts where connection_id=$1 and id=$2 and status='running'`. 영향 행이 0이면 충돌이다. 같은 트랜잭션에서 `resolveCollectedTableUsage` 결과로 auto overlay와 이력도 쓴다. (3) 읽는 쪽은 `select id from collections where connection_id=$1 and status='succeeded' order by published_at desc limit 1`만 사용한다. running/failed 행의 자식 데이터는 어떤 읽기 경로에도 나오지 않는다. 실패하면 rollback하고 `status='failed', error_code` 행만 남긴다. 이전 게시본은 그대로 최신으로 남는다. 대량 수집을 여러 트랜잭션으로 나눠 적재해도 status 게이트 덕분에 안전하다.
-- **보존**: 정리 잡이 pinned가 아닌 succeeded 중 최근 10개 밖의 것을 지운다. 최신 게시본은 절대 지우지 않는다. failed는 7일 뒤 삭제한다. 삭제는 cascade로 처리하고, 한 번에 수집 1개씩 한산한 시간에 실행한다.
+- **보존**: 정리 잡이 pinned가 아닌 succeeded 중 최근 30개(§8.1) 밖의 것을 지운다. 최신 게시본은 절대 지우지 않는다. failed는 7일 뒤 삭제한다. 삭제는 cascade로 처리하고, 한 번에 수집 1개씩 한산한 시간에 실행한다.
 
 ## 3. 벡터 전략
 
@@ -473,3 +473,16 @@ order by distance limit $5;   -- 권한 scope는 후보 생성 단계에서 적�
 6. 마이그레이션 실행 시점 → 기본값: 배포 단계의 별도 명령 + 부팅 시 버전 확인.
 7. 앱 스키마 이름 → 기본값 `gptdba`(설정 가능). 확장 스키마는 자동으로 찾는다.
 8. overlay 이력 보존 기간 → 기본값: 무기한(append-only).
+
+### 8.1 결정 (2026-10-22 사용자 확정)
+| 질문 | 결정 |
+|---|---|
+| 1. PG·pgvector 하한 | PG ≥ 14, vector ≥ 0.5 필수, 0.8 권장. stage 실측 PG 18.6 / vector 0.8.7 / pg_trgm 1.6 |
+| 2. 원본 DB username | 평문 저장(표시·감사용), password만 봉투 암호화 |
+| 3. favorite | 개인용 `user_favorites` |
+| 4. 연결 삭제 | `archived_at` 보관 처리, 영구 삭제는 시스템 관리자만 |
+| 5. 보존 | **succeeded 최근 30개** + pinned, failed 7일. 용량 측정 후 조정(30개면 §7 용량 추정의 3배 → 파티셔닝·중복 제거 검토 시점이 앞당겨질 수 있음) |
+| 6. 마이그레이션 시점 | 배포 단계 별도 명령 + 부팅 시 버전 확인 |
+| 7. 앱 스키마 | `gptdba` (설정 가능) |
+| 8. overlay 이력 | 무기한(append-only) |
+
