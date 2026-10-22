@@ -1,3 +1,5 @@
+import { defaultLocalizer, Localizer } from "./i18n";
+import { formatRowCountEstimate } from "./rowCountPresentation";
 import {
   ColumnMetadata,
   ErdGraph,
@@ -74,6 +76,7 @@ export interface TableDetailsErdModel {
 
 export function createTableDetailsPresentationModel(
   input: TableDetailsPresentationInput,
+  localizer: Localizer = defaultLocalizer,
 ): TableDetailsPresentationModel {
   const tableOverlay = input.overlay.tableMetadata.find((metadata) => metadata.tableId === input.table.id);
   const columnOverlayById = new Map(input.overlay.columnMetadata.map((metadata) => [metadata.columnId, metadata]));
@@ -98,7 +101,7 @@ export function createTableDetailsPresentationModel(
       { label: "Schema", value: input.schema?.name ?? input.table.schemaId },
       { label: "Table ID", value: input.table.id },
       { label: "Kind", value: input.table.kind },
-      { label: "Rows", value: formatRowCount(schemaObjectRowCount(input.table)) },
+      { label: "Rows", value: formatSchemaObjectRowCount(input.table, localizer) },
       { label: "Database comment", value: input.table.comment ?? "" },
     ],
     tableMetadata: {
@@ -219,10 +222,8 @@ function formatCommentedName(name: string, comment: string | undefined): string 
   return comment ? `${name} (${comment})` : name;
 }
 
-function formatRowCount(rowCount: number | undefined): string {
-  return (rowCount ?? 0).toLocaleString("en-US");
-}
-
-function schemaObjectRowCount(table: SchemaObjectMetadata): number | undefined {
-  return isRelationalObject(table) ? table.rowCount : undefined;
+function formatSchemaObjectRowCount(table: SchemaObjectMetadata, localizer: Localizer): string {
+  return isRelationalObject(table)
+    ? formatRowCountEstimate(localizer, table.rowCount, table.rowCountAnalyzedAt)
+    : formatRowCountEstimate(localizer, undefined);
 }

@@ -279,4 +279,34 @@ describe("normalizeOracleMetadataRows", () => {
       },
     ]);
   });
+
+  it("selects last_analyzed alongside num_rows", () => {
+    expect(ORACLE_METADATA_SQL).toContain("t.num_rows as row_count");
+    expect(ORACLE_METADATA_SQL).toContain("t.last_analyzed");
+  });
+
+  it("maps NUM_ROWS null to unknown and keeps 0 as a known estimate", () => {
+    const base = {
+      owner: "APP",
+      table_type: "TABLE" as "TABLE" | "VIEW",
+      column_name: "ID",
+      ordinal_position: 1,
+      data_type: "NUMBER",
+      nullable: "N" as const,
+    };
+    const metadata = normalizeOracleMetadataRows("XEPDB1", [
+      { ...base, table_name: "NEVER_ANALYZED", row_count: null, last_analyzed: null },
+      { ...base, table_name: "EMPTY", row_count: 0, last_analyzed: new Date("2026-10-01T03:04:05.000Z") },
+      { ...base, table_name: "FULL", row_count: "1200", last_analyzed: "2026-09-30T00:00:00.000Z" },
+      { ...base, table_name: "A_VIEW", table_type: "VIEW", row_count: 5, last_analyzed: new Date("2026-10-01T00:00:00.000Z") },
+    ]);
+    const byName = Object.fromEntries(metadata.objects.map((object) => [object.name, object]));
+
+    expect(byName.NEVER_ANALYZED).not.toHaveProperty("rowCount");
+    expect(byName.NEVER_ANALYZED).not.toHaveProperty("rowCountAnalyzedAt");
+    expect(byName.EMPTY).toMatchObject({ rowCount: 0, rowCountAnalyzedAt: "2026-10-01T03:04:05.000Z" });
+    expect(byName.FULL).toMatchObject({ rowCount: 1200, rowCountAnalyzedAt: "2026-09-30T00:00:00.000Z" });
+    expect(byName.A_VIEW).not.toHaveProperty("rowCount");
+    expect(byName.A_VIEW).not.toHaveProperty("rowCountAnalyzedAt");
+  });
 });

@@ -127,7 +127,7 @@ describe("createTableDetailsPresentationModel", () => {
       { label: "Schema", value: "public" },
       { label: "Table ID", value: "table:orders" },
       { label: "Kind", value: "table" },
-      { label: "Rows", value: "0" },
+      { label: "Rows", value: "Row count unknown" },
       { label: "Database comment", value: "" },
     ]);
     expect(model.tableMetadata).toMatchObject({

@@ -293,3 +293,31 @@ describe("JsonSemanticOverlayStore", () => {
     );
   });
 });
+
+describe("JsonSemanticOverlayStore legacy usage status source", () => {
+  async function seedLegacy(note: string) {
+    await writeFile(
+      join(dir, "table-metadata-overlays.jsonl"),
+      JSON.stringify({ kind: "object", profileId: "p", objectId: "table:t", objectKind: "table", usageStatus: "inactive", note, updatedAt: "2026-01-01T00:00:00.000Z" }) + "\n",
+      "utf8",
+    );
+  }
+
+  it("keeps a legacy auto status auto when only the note is edited", async () => {
+    await seedLegacy("row없음");
+    const store = new JsonSemanticOverlayStore(dir);
+    await store.saveTableMetadata("p", "table:t", { note: "checked by DBA" });
+
+    const metadata = (await store.getOverlay("p")).tableMetadata.find((entry) => entry.tableId === "table:t");
+    expect(metadata).toMatchObject({ usageStatus: "inactive", usageStatusSource: "auto", note: "checked by DBA" });
+  });
+
+  it("keeps a legacy manual status manual when the note becomes row없음", async () => {
+    await seedLegacy("retired system");
+    const store = new JsonSemanticOverlayStore(dir);
+    await store.saveTableMetadata("p", "table:t", { note: "row없음" });
+
+    const metadata = (await store.getOverlay("p")).tableMetadata.find((entry) => entry.tableId === "table:t");
+    expect(metadata).toMatchObject({ usageStatus: "inactive", usageStatusSource: "manual" });
+  });
+});

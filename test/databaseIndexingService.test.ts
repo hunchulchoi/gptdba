@@ -340,6 +340,7 @@ describe("DatabaseIndexingService", () => {
         input: {
           usageStatus: "inactive",
           note: "row없음",
+          usageStatusSource: "auto",
         },
       },
       {
@@ -347,12 +348,13 @@ describe("DatabaseIndexingService", () => {
         tableId: "table:customers",
         input: {
           usageStatus: "active",
+          usageStatusSource: "auto",
         },
       },
     ]);
   });
 
-  it("preserves existing notes while normalizing collected table usage", async () => {
+  it("keeps a legacy (manual) active status on a 0-row table untouched", async () => {
     const metadataStore = new RecordingMetadataStore();
     const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
     const active = await profiles.addProfile({
@@ -400,19 +402,10 @@ describe("DatabaseIndexingService", () => {
     const result = await service.indexActiveDatabase();
 
     expect(result.ok).toBe(true);
-    expect(overlayStore.tableMetadata).toEqual([
-      {
-        profileId: active.id,
-        tableId: "table:orders",
-        input: {
-          usageStatus: "inactive",
-          note: "사용자 노트",
-        },
-      },
-    ]);
+    expect(overlayStore.tableMetadata).toEqual([]);
   });
 
-  it("keeps existing inactive usage for non-empty tables", async () => {
+  it("keeps a legacy (manual) inactive status on a non-empty table untouched", async () => {
     const metadataStore = new RecordingMetadataStore();
     const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
     const active = await profiles.addProfile({
@@ -467,16 +460,82 @@ describe("DatabaseIndexingService", () => {
     const result = await service.indexActiveDatabase();
 
     expect(result.ok).toBe(true);
-    expect(overlayStore.tableMetadata).toEqual([
-      {
+    expect(overlayStore.tableMetadata).toEqual([]);
+  });
+
+  describe("usage status source", () => {
+    async function indexWith(
+      existing: { usageStatus?: "active" | "inactive" | "temporary"; note?: string; usageStatusSource?: "auto" | "manual" } | undefined,
+      rowCount: number | undefined,
+    ) {
+      const profiles = new DatabaseProfileManager(new MemoryKeyValueStore(), new MemorySecretStore());
+      const active = await profiles.addProfile({
+        name: "Primary",
+        adapterId: "postgres",
+        host: "localhost",
+        port: 5432,
+        database: "app",
+        username: "app",
+        password: "secret",
+      });
+      const overlayStore = new RecordingOverlayStore({
         profileId: active.id,
-        tableId: "table:customers",
-        input: {
-          usageStatus: "inactive",
-          note: "현재 미사용",
+        tableNotes: [],
+        columnNotes: [],
+        semanticRelations: [],
+        tableMetadata: existing ? [{ tableId: "table:orders", ...existing, updatedAt: "2026-06-19T00:00:00.000Z" }] : [],
+        columnMetadata: [],
+        virtualForeignKeys: [],
+      });
+      const service = new DatabaseIndexingService(
+        profiles,
+        {
+          get: (adapterId) =>
+            adapterId === "postgres"
+              ? new FakeAdapter({
+                  ...sampleMetadata,
+                  objects: [
+                    {
+                      id: "table:orders",
+                      schemaId: "schema:public",
+                      name: "orders",
+                      kind: "table",
+                      searchText: "public orders",
+                      ...(rowCount === undefined ? {} : { rowCount }),
+                    },
+                  ],
+                })
+              : undefined,
         },
-      },
-    ]);
+        new RecordingMetadataStore() as never,
+        overlayStore,
+      );
+      await service.indexActiveDatabase();
+      return overlayStore.tableMetadata.map((entry) => entry.input);
+    }
+
+    it("keeps an explicit manual active status on a 0-row table", async () => {
+      expect(await indexWith({ usageStatus: "active", usageStatusSource: "manual" }, 0)).toEqual([]);
+    });
+
+    it("keeps an explicit manual inactive status on a populated table", async () => {
+      expect(await indexWith({ usageStatus: "inactive", note: "직접", usageStatusSource: "manual" }, 50)).toEqual([]);
+    });
+
+    it("flips an auto inactive status to active when rows appear", async () => {
+      expect(await indexWith({ usageStatus: "inactive", note: "row없음", usageStatusSource: "auto" }, 7)).toEqual([
+        { usageStatus: "active", note: "", usageStatusSource: "auto" },
+      ]);
+    });
+
+    it("never changes status when the row count is unknown", async () => {
+      expect(await indexWith({ usageStatus: "inactive", note: "row없음", usageStatusSource: "auto" }, undefined)).toEqual([]);
+      expect(await indexWith(undefined, undefined)).toEqual([]);
+    });
+
+    it("auto-marks a 0-row table that has no status", async () => {
+      expect(await indexWith(undefined, 0)).toEqual([{ usageStatus: "inactive", note: "row없음", usageStatusSource: "auto" }]);
+    });
   });
 });
 

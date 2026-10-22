@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   ColumnMetadataInput,
   ColumnMetadataOverlay,
+  inferUsageStatusSource,
   SemanticOverlay,
   SemanticRelation,
   SemanticRelationInput,
@@ -78,6 +79,11 @@ export class JsonSemanticOverlayStore {
         objectId,
         objectKind,
         usageStatus: input.usageStatus ?? existing?.usageStatus,
+        // Legacy records have no source; pin the inferred one before other fields (e.g. note) change.
+        usageStatusSource:
+          input.usageStatusSource ??
+          existing?.usageStatusSource ??
+          (existing?.usageStatus ? inferUsageStatusSource(existing) : undefined),
         comment: input.comment ?? existing?.comment,
         note: input.note ?? existing?.note,
         tags: input.tags ?? existing?.tags,
@@ -246,6 +252,7 @@ function recordsToOverlay(profileId: string, records: JsonlOverlayRecord[]): Sem
         objectId,
         objectKind,
         usageStatus: record.usageStatus,
+        usageStatusSource: record.usageStatusSource,
         comment: record.comment,
         note: record.note,
         tags: record.tags,

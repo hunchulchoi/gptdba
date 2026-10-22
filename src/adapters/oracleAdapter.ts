@@ -1,3 +1,4 @@
+import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
 import { DbAdapter, DbAdapterCapabilities, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
 
@@ -14,6 +15,7 @@ export interface OracleMetadataRow {
   data_default?: string | null;
   nullable: "Y" | "N";
   row_count?: number | string | null;
+  last_analyzed?: Date | string | null;
   table_comment?: string | null;
   column_comment?: string | null;
   object_status?: string | null;
@@ -40,6 +42,7 @@ select
   c.data_default,
   c.nullable,
   t.num_rows as row_count,
+  t.last_analyzed as last_analyzed,
   table_comments.comments as table_comment,
   column_comments.comments as column_comment,
   objects.status as object_status
@@ -411,7 +414,9 @@ export function normalizeOracleMetadataRows(
 
     const tableId = tableMetadataId(row.owner, row.table_name);
     if (!tableMap.has(tableId)) {
-      const rowCount = normalizeRowCount(row.row_count);
+      const isView = row.table_type === "VIEW";
+      const rowCount = isView ? undefined : normalizeRowCount(row.row_count);
+      const rowCountAnalyzedAt = rowCount === undefined ? undefined : normalizeStatisticsTimestamp(row.last_analyzed);
       const tableComment = normalizeComment(row.table_comment);
       const objectStatus = normalizeOracleObjectStatus(row.object_status);
       tableMap.set(tableId, {
@@ -421,6 +426,7 @@ export function normalizeOracleMetadataRows(
         kind: row.table_type === "VIEW" ? "view" : "table",
         searchText: `${row.owner} ${row.table_name} ${tableComment ?? ""}`.trim(),
         ...(rowCount === undefined ? {} : { rowCount }),
+        ...(rowCountAnalyzedAt === undefined ? {} : { rowCountAnalyzedAt }),
         ...(tableComment === undefined ? {} : { comment: tableComment }),
         ...(objectStatus === undefined ? {} : { objectStatus }),
       });

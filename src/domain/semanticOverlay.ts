@@ -24,8 +24,14 @@ export interface ColumnNote {
 
 export type TableUsageStatus = "active" | "inactive" | "temporary";
 
+/** Who set usageStatus: indexing from statistics ("auto") or a user edit ("manual"). */
+export type UsageStatusSource = "auto" | "manual";
+
+export const AUTO_INACTIVE_NOTE = "row없음";
+
 export interface TableMetadataInput {
   usageStatus?: TableUsageStatus;
+  usageStatusSource?: UsageStatusSource;
   comment?: string;
   note?: string;
   tags?: string[];
@@ -81,3 +87,45 @@ export interface SemanticRelationInput {
 }
 
 export interface VirtualForeignKey extends SemanticRelation {}
+
+/**
+ * Resolves who owns a stored usage status. Records written before usageStatusSource existed are
+ * inferred: inactive + the exact auto note is auto, any other status is manual.
+ */
+export function inferUsageStatusSource(
+  metadata: Pick<TableMetadataInput, "usageStatus" | "usageStatusSource" | "note"> | undefined,
+): UsageStatusSource | undefined {
+  if (!metadata?.usageStatus) {
+    return undefined;
+  }
+
+  if (metadata.usageStatusSource) {
+    return metadata.usageStatusSource;
+  }
+
+  return metadata.usageStatus === "inactive" && metadata.note === AUTO_INACTIVE_NOTE ? "auto" : "manual";
+}
+
+/**
+ * Decides the usage-status write (if any) for a table seen during indexing.
+ * Manual statuses and unknown (undefined) row counts never change anything.
+ */
+export function resolveCollectedTableUsage(
+  existing: Pick<TableMetadataInput, "usageStatus" | "usageStatusSource" | "note"> | undefined,
+  rowCount: number | undefined,
+): TableMetadataInput | undefined {
+  if (inferUsageStatusSource(existing) === "manual" || rowCount === undefined) {
+    return undefined;
+  }
+
+  if (rowCount === 0) {
+    return { usageStatus: "inactive", note: existing?.note ?? AUTO_INACTIVE_NOTE, usageStatusSource: "auto" };
+  }
+
+  const input: TableMetadataInput = { usageStatus: "active", usageStatusSource: "auto" };
+  if (existing?.note === AUTO_INACTIVE_NOTE) {
+    // The store keeps the old note when the field is undefined; "" clears the stale auto note.
+    input.note = "";
+  }
+  return input;
+}

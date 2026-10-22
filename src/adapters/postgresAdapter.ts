@@ -1,3 +1,4 @@
+import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
 import { Client } from "pg";
 import { ConnectionProfile, ConnectionTestResult, DatabaseMetadata } from "../domain/types";
 import { DbAdapter, DbAdapterCapabilities, DbObjectSourceRequest, TableDataPreview, TableDataPreviewRequest } from "./dbAdapter";
@@ -13,6 +14,7 @@ export interface PostgresMetadataRow {
   column_default?: string | null;
   is_nullable: "YES" | "NO";
   row_count?: number | string | null;
+  stats_analyzed_at?: Date | string | null;
   table_comment?: string | null;
   column_comment?: string | null;
 }
@@ -57,6 +59,55 @@ export interface PostgresSchemaObjectRow {
 interface PostgresVersionRow {
   version: string;
 }
+
+export const POSTGRES_METADATA_SQL = `
+        select
+          c.table_schema,
+          c.table_name,
+          t.table_type,
+          c.column_name,
+          c.ordinal_position,
+          c.data_type,
+          c.character_maximum_length,
+          c.column_default,
+          c.is_nullable,
+          obj_description(table_class.oid) as table_comment,
+          col_description(table_class.oid, c.ordinal_position::int) as column_comment,
+          -- Statistics estimate. Unknown (null), not 0, when the table was never analyzed/vacuumed
+          -- and reports no live tuples (e.g. after a stats reset or for partitioned parents).
+          case
+            when t.table_type = 'BASE TABLE'
+             and (
+               table_stats.n_live_tup > 0
+               or greatest(
+                 table_stats.last_analyze,
+                 table_stats.last_autoanalyze,
+                 table_stats.last_vacuum,
+                 table_stats.last_autovacuum
+               ) is not null
+             )
+            then table_stats.n_live_tup
+            else null
+          end as row_count,
+          case
+            when t.table_type = 'BASE TABLE'
+            then greatest(table_stats.last_analyze, table_stats.last_autoanalyze)
+            else null
+          end as stats_analyzed_at
+        from information_schema.columns c
+        join information_schema.tables t
+          on t.table_schema = c.table_schema
+         and t.table_name = c.table_name
+        left join pg_namespace table_ns
+          on table_ns.nspname = c.table_schema
+        left join pg_class table_class
+          on table_class.relnamespace = table_ns.oid
+         and table_class.relname = c.table_name
+        left join pg_stat_all_tables table_stats
+          on table_stats.relid = table_class.oid
+        where c.table_schema not in ('pg_catalog', 'information_schema')
+        order by c.table_schema, c.table_name, c.ordinal_position
+      `;
 
 export const POSTGRES_OBJECT_SOURCE_SQL = `
 with relation_object as (
@@ -126,37 +177,7 @@ export class PostgresAdapter implements DbAdapter {
 
     try {
       await client.connect();
-      const result = await client.query<PostgresMetadataRow>(`
-        select
-          c.table_schema,
-          c.table_name,
-          t.table_type,
-          c.column_name,
-          c.ordinal_position,
-          c.data_type,
-          c.character_maximum_length,
-          c.column_default,
-          c.is_nullable,
-          obj_description(table_class.oid) as table_comment,
-          col_description(table_class.oid, c.ordinal_position::int) as column_comment,
-          case
-            when t.table_type = 'BASE TABLE' then coalesce(table_stats.n_live_tup, 0)
-            else null
-          end as row_count
-        from information_schema.columns c
-        join information_schema.tables t
-          on t.table_schema = c.table_schema
-         and t.table_name = c.table_name
-        left join pg_namespace table_ns
-          on table_ns.nspname = c.table_schema
-        left join pg_class table_class
-          on table_class.relnamespace = table_ns.oid
-         and table_class.relname = c.table_name
-        left join pg_stat_all_tables table_stats
-          on table_stats.relid = table_class.oid
-        where c.table_schema not in ('pg_catalog', 'information_schema')
-        order by c.table_schema, c.table_name, c.ordinal_position
-      `);
+      const result = await client.query<PostgresMetadataRow>(POSTGRES_METADATA_SQL);
       const versionResult = await client.query<PostgresVersionRow>("select version()");
       const foreignKeyResult = await client.query<PostgresForeignKeyRow>(`
         select
@@ -338,6 +359,7 @@ export function normalizePostgresMetadataRows(
     const tableId = tableMetadataId(row.table_schema, row.table_name);
     if (!tableMap.has(tableId)) {
       const rowCount = normalizeRowCount(row.row_count);
+      const rowCountAnalyzedAt = rowCount === undefined ? undefined : normalizeStatisticsTimestamp(row.stats_analyzed_at);
       const tableComment = normalizeComment(row.table_comment);
       tableMap.set(tableId, {
         id: tableId,
@@ -346,6 +368,7 @@ export function normalizePostgresMetadataRows(
         kind: row.table_type === "VIEW" ? "view" : "table",
         searchText: `${row.table_schema} ${row.table_name} ${tableComment ?? ""}`.trim(),
         ...(rowCount === undefined ? {} : { rowCount }),
+        ...(rowCountAnalyzedAt === undefined ? {} : { rowCountAnalyzedAt }),
         ...(tableComment === undefined ? {} : { comment: tableComment }),
       });
     }
