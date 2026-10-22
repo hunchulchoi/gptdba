@@ -1,4 +1,5 @@
 import { InvalidArgumentError } from "../errors";
+import { normalizeExclusionRules } from "./exclusionRules";
 
 export const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/;
 export const LOGIN_PATTERN = /^[a-z0-9._-]{2,64}$/;
@@ -40,6 +41,9 @@ export function normalizeConnectionFields<T extends ConnectionPatch>(patch: T): 
   }
   if ("options" in patch && (typeof patch.options !== "object" || patch.options === null || Array.isArray(patch.options))) {
     throw new InvalidArgumentError("options must be an object");
+  }
+  if (result.options && "indexExclusions" in result.options) {
+    result.options = { ...result.options, indexExclusions: normalizeExclusionRules(result.options.indexExclusions) };
   }
   return result as T;
 }

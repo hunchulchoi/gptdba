@@ -1,3 +1,6 @@
+import type { CollectionStatus } from "../ports/collectionJobs";
+import type { ErdGraph, ForeignKeyMetadata, IndexMetadata, PrimaryKeyMetadata, SchemaObjectKind } from "../domain/types";
+
 /** Uniform error body returned by every non-2xx API response. */
 export interface ApiError {
   code: string;
@@ -38,4 +41,179 @@ export interface HealthResponse {
   db: HealthDbConnected | HealthDbUnreachable;
   /** Present when the server was started with a schema version check. */
   schema?: HealthSchemaStatus;
+  /** `active` = this instance runs collections (holds the collector lease); `standby` = another instance does. */
+  collector?: "active" | "standby";
+}
+
+// ── GPTWEB-7: collections, exclusions, collected metadata, source access ───────────────────────────────────
+// DTOs of `/api/v1/connections/:cid/...`. Every metadata read says which connection and collection answered.
+
+/** Where a run is. `queued` = pending, `done` = published; the three in between only exist while it runs. */
+export type CollectionPhase = "queued" | "connecting" | "collecting" | "saving" | "done" | "failed";
+
+export interface CollectionCountsDto {
+  objects: number;
+  columns: number;
+  foreignKeys: number;
+}
+
+export interface CollectionSummaryDto {
+  id: string;
+  connectionId: string;
+  status: CollectionStatus;
+  phase: CollectionPhase;
+  requestedBy: { id: string; login: string | null } | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  publishedAt: string | null;
+  pinned: boolean;
+  adapterId: string;
+  serverVersion: string | null;
+  /** Present once published. */
+  counts: CollectionCountsDto | null;
+  /** Safe code and fixed message of a failed run (never driver text). */
+  errorCode: string | null;
+  errorMessage: string | null;
+  source: "adapter" | "import";
+}
+
+export interface CollectionDetailDto extends CollectionSummaryDto {
+  warnings: string[];
+}
+
+export interface CollectionListResponse {
+  connectionId: string;
+  collections: CollectionSummaryDto[];
+  nextCursor?: string;
+}
+
+export interface StartCollectionResponse {
+  collectionId: string;
+  status: "pending";
+}
+
+export interface ConnectionTestResponse {
+  ok: boolean;
+  /** Fixed, safe text. */
+  message: string;
+  serverVersion?: string;
+  latencyMs: number;
+}
+
+export interface ExclusionRulesResponse {
+  connectionId: string;
+  tableIds: string[];
+  patterns: string[];
+}
+
+/** Which connection and collection version a metadata read was answered from. */
+export interface CollectionScoped {
+  connectionId: string;
+  collectionId: string;
+}
+
+export interface SchemaDto {
+  id: string;
+  name: string;
+}
+
+export interface SchemasResponse extends CollectionScoped {
+  schemas: SchemaDto[];
+}
+
+export interface ObjectSummaryDto {
+  id: string;
+  schemaId: string;
+  schemaName: string;
+  name: string;
+  kind: SchemaObjectKind;
+  comment?: string;
+  objectStatus?: "valid" | "invalid";
+  /** Table/view only: optimizer-statistics ESTIMATE, absent when unknown. */
+  rowCount?: number;
+  rowCountAnalyzedAt?: string;
+  /** Routines only. */
+  signature?: string[];
+  /** Triggers only. */
+  tableId?: string;
+}
+
+export interface ObjectsResponse extends CollectionScoped {
+  objects: ObjectSummaryDto[];
+  nextCursor?: string;
+}
+
+export interface ObjectOverlayDto {
+  version: number;
+  usageStatus?: "active" | "inactive" | "temporary";
+  usageStatusSource?: "auto" | "manual";
+  comment?: string;
+  note?: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface ColumnOverlayDto {
+  version: number;
+  comment?: string;
+  note?: string;
+  personalInfo: boolean;
+  encrypted: boolean;
+  updatedAt: string;
+}
+
+export interface ObjectDetailResponse extends CollectionScoped {
+  object: ObjectSummaryDto;
+  /** The user-owned annotation, kept apart from collected data; null when none. */
+  overlay: ObjectOverlayDto | null;
+  /** The overlay comment when set, else the collected comment. */
+  effectiveComment?: string;
+}
+
+export interface ColumnDto {
+  id: string;
+  name: string;
+  ordinal: number;
+  dataType: string;
+  defaultValue?: string;
+  nullable: boolean;
+  comment?: string;
+  overlay: ColumnOverlayDto | null;
+  effectiveComment?: string;
+}
+
+export interface ColumnsResponse extends CollectionScoped {
+  objectId: string;
+  columns: ColumnDto[];
+}
+
+export interface KeysResponse extends CollectionScoped {
+  objectId: string;
+  primaryKeys: PrimaryKeyMetadata[];
+  /** Foreign keys the object takes part in, as source or as target. */
+  foreignKeys: ForeignKeyMetadata[];
+}
+
+export interface IndexesResponse extends CollectionScoped {
+  objectId: string;
+  indexes: IndexMetadata[];
+}
+
+export interface GraphResponse extends CollectionScoped {
+  graph: ErdGraph;
+}
+
+export interface DdlResponse extends CollectionScoped {
+  objectId: string;
+  kind: SchemaObjectKind;
+  ddl: string;
+}
+
+export interface PreviewResponse extends CollectionScoped {
+  objectId: string;
+  columns: string[];
+  rows: string[][];
+  limit: number;
+  truncated: boolean;
 }

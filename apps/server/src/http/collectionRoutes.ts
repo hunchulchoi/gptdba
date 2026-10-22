@@ -1,0 +1,216 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  AdapterRegistry,
+  AuthUser,
+  CollectionJobStore,
+  MetadataRepository,
+  OverlayRepository,
+  SchemaObjectKind,
+  UnauthenticatedError,
+  InvalidArgumentError,
+} from "@gptdba/core";
+import type { CollectionRunner } from "../jobs/collectionRunner";
+import { CollectionService } from "../services/collectionService";
+import { MetadataQueryService } from "../services/metadataQueryService";
+import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
+import type { AuthDeps } from "./authRoutes";
+
+export interface CollectionApiDeps {
+  runner: CollectionRunner;
+  jobs: CollectionJobStore;
+  metadata: MetadataRepository;
+  overlays: OverlayRepository;
+  adapters: AdapterRegistry;
+  /** Deadline of a connection test (default 15s). */
+  testTimeoutMs?: number;
+  /** Deadline of a DDL or preview call to the source database (default 30s). */
+  sourceTimeoutMs?: number;
+  /** Source-database calls (test, DDL, preview) allowed at once (default 8). */
+  maxConcurrentSourceCalls?: number;
+}
+
+const API = "/api/v1/connections/:cid";
+const UUID = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+const KIND = "(table|view|procedure|function|package|trigger|sequence)";
+
+const cidParams = { type: "object", properties: { cid: { type: "string" } } } as const;
+const colParams = { type: "object", properties: { cid: { type: "string" }, colId: { type: "string", pattern: UUID } } } as const;
+const oidParams = { type: "object", properties: { cid: { type: "string" }, oid: { type: "string", minLength: 1, maxLength: 2048 } } } as const;
+const collectionQuery = { type: "string", pattern: UUID } as const;
+const cursorQuery = { type: "string", minLength: 1, maxLength: 2048 } as const;
+
+const idsQuery = { type: "object", additionalProperties: false, properties: { collection: collectionQuery } } as const;
+
+/** Query values arrive as strings (validation runs without type coercion), so numbers are parsed and range-checked here. */
+function parseInteger(value: string | undefined, min: number, max: number, fallback: number): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw Object.assign(new Error("Bad query"), { statusCode: 400 });
+  }
+  return parsed;
+}
+
+export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, deps: CollectionApiDeps): void {
+  const collections = new CollectionService({ runner: deps.runner, jobs: deps.jobs, connections: auth.connections, permissions: auth.permissions, users: auth.users });
+  const reads = new MetadataQueryService({ metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions });
+  const source = new SourceService({
+    connections: auth.connections,
+    permissions: auth.permissions,
+    adapters: deps.adapters,
+    metadata: deps.metadata,
+    testTimeoutMs: deps.testTimeoutMs,
+    sourceTimeoutMs: deps.sourceTimeoutMs,
+    maxConcurrent: deps.maxConcurrentSourceCalls,
+  });
+
+  const actor = (request: FastifyRequest): AuthUser => {
+    if (!request.user) {
+      throw new UnauthenticatedError();
+    }
+    return request.user;
+  };
+  const cid = (request: FastifyRequest): string => (request.params as { cid: string }).cid;
+  const colId = (request: FastifyRequest): string => (request.params as { colId: string }).colId.toLowerCase();
+  const oid = (request: FastifyRequest): string => (request.params as { oid: string }).oid;
+  const collectionOf = (request: FastifyRequest): { collectionId?: string } => {
+    const value = (request.query as { collection?: string }).collection;
+    return value === undefined ? {} : { collectionId: value.toLowerCase() };
+  };
+  /** Aborts source calls when the client goes away. */
+  const disconnect = (request: FastifyRequest): AbortSignal => {
+    const controller = new AbortController();
+    request.raw.once("close", () => {
+      if (!request.raw.complete) {
+        controller.abort();
+      }
+    });
+    return controller.signal;
+  };
+
+  // ── connection test ───────────────────────────────────────────────────
+  app.post(`${API}/test`, { config: { access: "collect" }, schema: { params: cidParams } }, async (request) => source.testConnection(actor(request), cid(request), disconnect(request)));
+
+  // ── collections ───────────────────────────────────────────────────────
+  app.post(`${API}/collections`, { config: { access: "collect" }, schema: { params: cidParams } }, async (request, reply) => {
+    const started = await collections.start(actor(request), cid(request));
+    return reply.code(202).send(started);
+  });
+
+  app.get(
+    `${API}/collections`,
+    { config: { access: "read" }, schema: { params: cidParams, querystring: { type: "object", additionalProperties: false, properties: { limit: { type: "string", pattern: "^[0-9]{1,3}$" }, cursor: cursorQuery } } } },
+    async (request) => {
+      const query = request.query as { limit?: string; cursor?: string };
+      return collections.list(actor(request), cid(request), { limit: parseInteger(query.limit, 1, 100, 20), ...(query.cursor === undefined ? {} : { cursor: query.cursor }) });
+    },
+  );
+
+  app.get(`${API}/collections/:colId`, { config: { access: "read" }, schema: { params: colParams } }, async (request) => collections.get(actor(request), cid(request), colId(request)));
+
+  app.post(`${API}/collections/:colId/cancel`, { config: { access: "collect" }, schema: { params: colParams } }, async (request) => collections.cancel(actor(request), cid(request), colId(request)));
+
+  app.put(`${API}/collections/:colId/pin`, { config: { access: "admin" }, schema: { params: colParams } }, async (request) => collections.setPinned(actor(request), cid(request), colId(request), true));
+  app.delete(`${API}/collections/:colId/pin`, { config: { access: "admin" }, schema: { params: colParams } }, async (request) => collections.setPinned(actor(request), cid(request), colId(request), false));
+
+  // ── exclusion rules ───────────────────────────────────────────────────
+  app.get(`${API}/exclusions`, { config: { access: "read" }, schema: { params: cidParams } }, async (request) => collections.getExclusions(actor(request), cid(request)));
+  app.put(
+    `${API}/exclusions`,
+    {
+      config: { access: "edit" },
+      schema: {
+        params: cidParams,
+        body: {
+          type: "object",
+          required: ["tableIds", "patterns"],
+          additionalProperties: false,
+          properties: { tableIds: { type: "array", items: { type: "string" } }, patterns: { type: "array", items: { type: "string" } } },
+        },
+      },
+    },
+    async (request) => collections.setExclusions(actor(request), cid(request), request.body),
+  );
+
+  // ── collected metadata ────────────────────────────────────────────────
+  app.get(`${API}/schemas`, { config: { access: "read" }, schema: { params: cidParams, querystring: idsQuery } }, async (request) => reads.schemas(actor(request), cid(request), collectionOf(request)));
+
+  app.get(
+    `${API}/objects`,
+    {
+      config: { access: "read" },
+      schema: {
+        params: cidParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            collection: collectionQuery,
+            schema: { type: "string", minLength: 1, maxLength: 1024 },
+            kind: { type: "string", pattern: `^${KIND}(,${KIND})*$` },
+            cursor: cursorQuery,
+            limit: { type: "string", pattern: "^[0-9]{1,4}$" },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const query = request.query as { schema?: string; kind?: string; cursor?: string; limit?: string };
+      return reads.objects(actor(request), cid(request), {
+        ...collectionOf(request),
+        ...(query.schema === undefined ? {} : { schemaId: query.schema }),
+        ...(query.kind === undefined ? {} : { kinds: query.kind.split(",") as SchemaObjectKind[] }),
+        ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        limit: parseInteger(query.limit, 1, 1000, 200),
+      });
+    },
+  );
+
+  const objectRoute = <T>(suffix: string, access: "read" | "preview", querystring: object, handler: (request: FastifyRequest) => Promise<T>) =>
+    app.get(`${API}/objects/:oid${suffix}`, { config: { access }, schema: { params: oidParams, querystring } }, handler);
+
+  objectRoute("", "read", idsQuery, (request) => reads.object(actor(request), cid(request), oid(request), collectionOf(request)));
+  objectRoute("/columns", "read", idsQuery, (request) => reads.columns(actor(request), cid(request), oid(request), collectionOf(request)));
+  objectRoute("/keys", "read", idsQuery, (request) => reads.keys(actor(request), cid(request), oid(request), collectionOf(request)));
+  objectRoute("/indexes", "read", idsQuery, (request) => reads.indexes(actor(request), cid(request), oid(request), collectionOf(request)));
+  objectRoute("/ddl", "read", idsQuery, (request) => source.getDdl(actor(request), cid(request), oid(request), collectionOf(request).collectionId, disconnect(request)));
+  objectRoute(
+    "/preview",
+    "preview",
+    { type: "object", additionalProperties: false, properties: { collection: collectionQuery, limit: { type: "string", pattern: "^[0-9]{1,3}$" } } },
+    (request) => {
+      const limit = parseInteger((request.query as { limit?: string }).limit, 1, MAX_PREVIEW_LIMIT, DEFAULT_PREVIEW_LIMIT);
+      return source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
+    },
+  );
+
+  app.get(
+    `${API}/graph`,
+    {
+      config: { access: "read" },
+      schema: {
+        params: cidParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: { collection: collectionQuery, around: { type: "string", minLength: 1, maxLength: 2048 }, schema: { type: "string", minLength: 1, maxLength: 1024 }, depth: { type: "string", pattern: "^[0-9]{1,2}$" } },
+        },
+      },
+    },
+    async (request) => {
+      const query = request.query as { around?: string; schema?: string; depth?: string };
+      if ((query.around === undefined) === (query.schema === undefined)) {
+        throw new InvalidArgumentError("Pass exactly one of around (object id) or schema (schema id)");
+      }
+      if (query.around !== undefined) {
+        return reads.graphAround(actor(request), cid(request), query.around, parseInteger(query.depth, 1, 3, 1), collectionOf(request));
+      }
+      if (query.depth !== undefined) {
+        throw new InvalidArgumentError("depth only applies to around");
+      }
+      return reads.graphOfSchema(actor(request), cid(request), query.schema as string, collectionOf(request));
+    },
+  );
+}

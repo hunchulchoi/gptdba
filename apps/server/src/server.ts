@@ -1,9 +1,11 @@
 import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
 import { GptdbaError, PermissionDeniedError, getDiagnostic } from "@gptdba/core";
+import { HttpApiError } from "./http/httpError";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
 import { AuthDeps, registerAuth } from "./http/authRoutes";
+import { CollectionApiDeps, registerCollectionRoutes } from "./http/collectionRoutes";
 
 export interface ServerDeps {
   healthCheck: HealthProbe;
@@ -15,6 +17,10 @@ export interface ServerDeps {
   schemaCheckDeadlineMs?: number;
   /** Login, sessions and per-connection authorization (GPTWEB-6). Production always sets it. */
   auth?: AuthDeps;
+  /** Whether this instance runs collections (holds the collector lease); reported on /health. */
+  collectorStatus?: () => "active" | "standby";
+  /** Collections, collected-metadata reads and source-database access (GPTWEB-7). Needs `auth`. */
+  collections?: CollectionApiDeps;
   /** Pino options; use `loggerOptions()` so passwords and cookies are redacted. Default: no logging. */
   logger?: FastifyServerOptions["logger"];
   /** Trust X-Forwarded-For (only behind a reverse proxy you control): decides which IP the login rate limit sees. */
@@ -31,6 +37,11 @@ const STATUS_BY_CODE: Record<string, number> = {
   VERSION_CONFLICT: 409,
   INVALID_ARGUMENT: 422,
   UNSUPPORTED_CAPABILITY: 422,
+  UNKNOWN_ADAPTER: 422,
+  COLLECTION_IN_PROGRESS: 409,
+  SHUTTING_DOWN: 503,
+  QUEUE_FULL: 429,
+  COLLECTOR_UNAVAILABLE: 503,
 };
 
 const HEALTH_PATH = "/api/v1/health";
@@ -47,8 +58,25 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
     logger: deps.logger ?? false,
     trustProxy: deps.trustProxy ?? false,
+    // Object ids can be 2048 characters (the route schemas cap them); the router default of 100 would answer 414.
+    maxParamLength: 4096,
+    // Router-level failures (malformed %-escapes in a path) bypass the error handler; keep the error model uniform.
+    frameworkErrors: (error, _request, reply) => {
+      const status = (error as { statusCode?: number }).statusCode;
+      const body: ApiError = { code: "BAD_REQUEST", message: "Bad request" };
+      (reply as unknown as { code(status: number): { send(body: unknown): void } }).code(typeof status === "number" && status >= 400 && status < 500 ? status : 400).send(body);
+    },
     // Strict validation: no type coercion, unknown properties are errors (not silently dropped).
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
+  });
+  // Action endpoints (test, collect, cancel) take no body; clients that still declare JSON must not get a 400 for it.
+  const parseJson = app.getDefaultJsonParser("error", "error"); // keeps Fastify's prototype-poisoning protection
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) => {
+    if (body === "") {
+      done(null, undefined);
+      return;
+    }
+    parseJson(request, body as string, done);
   });
   const cacheMs = deps.schemaCheckCacheMs ?? 5000;
   let cached: { at: number; status: HealthSchemaStatus } | undefined;
@@ -104,7 +132,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get(HEALTH_PATH, async (_request, reply): Promise<HealthResponse> => {
     const schema = await schemaStatus();
-    const schemaPart = schema ? { schema } : {};
+    const schemaPart = { ...(schema ? { schema } : {}), ...(deps.collectorStatus ? { collector: deps.collectorStatus() } : {}) };
     try {
       const db = await deps.healthCheck.check();
       if (schema && !schema.ok) {
@@ -125,9 +153,22 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   if (deps.auth) {
     registerAuth(app, deps.auth);
+    if (deps.collections) {
+      registerCollectionRoutes(app, deps.auth, deps.collections);
+      app.addHook("onClose", async () => {
+        await deps.collections?.runner.shutdown();
+      });
+    }
   }
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof HttpApiError) {
+      // Fixed, safe text. The original failure (driver error) only reaches the log as its redacted diagnostic.
+      request.log.warn({ code: error.apiCode, diagnostic: getDiagnostic(error.source) }, "source database call failed");
+      const body: ApiError = { code: error.apiCode, message: error.message };
+      reply.code(error.status).send(body);
+      return;
+    }
     if (error instanceof PermissionDeniedError) {
       // Safe message only: the driver text (account, IP) stays in `diagnostic` and never reaches the client.
       const body: ApiError = { code: error.code, message: error.message };

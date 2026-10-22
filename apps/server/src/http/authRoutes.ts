@@ -319,11 +319,6 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     },
     async (request) => ({ grants: await service.replaceGrants(actor(request), (request.params as { cid: string }).cid, (request.body as { grants: Parameters<ConnectionService["replaceGrants"]>[2] }).grants) }),
   );
-
-  // Placeholder proving the row-preview guard (GPTWEB-9/14 implement the real thing). Needs the separate `preview` right.
-  app.get(`${API}/connections/:cid/objects/:oid/preview`, { config: { access: "preview" } }, async (_request, reply) =>
-    reply.code(501).send({ code: "NOT_IMPLEMENTED", message: "Row preview is not implemented yet" }),
-  );
 }
 
 interface AuthDepsRoute {

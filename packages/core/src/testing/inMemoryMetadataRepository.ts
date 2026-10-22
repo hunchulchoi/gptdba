@@ -19,6 +19,7 @@ import {
   MetadataRepository,
   ReadOptions,
   RelationalObjectQuery,
+  SaveCollectionOptions,
   SchemaObjectQuery,
   Versioned,
   VersionedPage,
@@ -29,29 +30,64 @@ interface StoredCollection {
   metadata: DatabaseMetadata;
 }
 
+/** What a publish produced; the in-memory job store turns it into a succeeded collection record. */
+export interface PublishedCollection {
+  connectionId: string;
+  run: CollectionRun;
+  objectCount: number;
+  columnCount: number;
+  foreignKeyCount: number;
+  serverVersion?: string;
+}
+
 /**
  * Reference MetadataRepository: query semantics ported from the extension's SnapshotMetadataStore, extended with
  * multiple collections per connection. Also the fixture for server tests that need a repository.
  */
 export class InMemoryMetadataRepository implements MetadataRepository {
   private readonly collections = new Map<string, StoredCollection[]>();
+  private readonly listeners: Array<(published: PublishedCollection) => void> = [];
+
+  /** Test seam: called after each publish made with `{ collectionId }` (the id of a reserved run). */
+  onPublish(listener: (published: PublishedCollection) => void): void {
+    this.listeners.push(listener);
+  }
 
   forConnection(connectionId: string): ConnectionMetadataReader {
     return new InMemoryConnectionReader(connectionId, () => this.collections.get(connectionId) ?? []);
   }
 
-  async saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun> {
+  async saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata, options: SaveCollectionOptions = {}): Promise<CollectionRun> {
     const existing = this.collections.get(connectionId) ?? [];
-    if (existing.some((stored) => stored.run.id === run.id)) {
-      throw new VersionConflictError(`collection of ${connectionId}`, null, run.id);
+    // A reserved run keeps its id; the caller's own run id is then only the source run id.
+    const id = options.collectionId ?? run.id;
+    if (existing.some((stored) => stored.run.id === id)) {
+      throw new VersionConflictError(`collection of ${connectionId}`, null, id);
     }
     const stored: StoredCollection = {
-      run: { ...structuredClone(run), completedAt: run.completedAt ?? new Date().toISOString() },
+      run: {
+        ...structuredClone(run),
+        id,
+        ...(options.collectionId !== undefined && run.id !== id ? { sourceRunId: run.id } : {}),
+        completedAt: run.completedAt ?? new Date().toISOString(),
+      },
       // Deep copy so later caller mutation cannot change a published collection.
       metadata: sortObjectsById(structuredClone(normalizeDatabaseMetadata(metadata))),
     };
     // Single reassignment = atomic publish.
     this.collections.set(connectionId, [...existing, stored]);
+    if (options.collectionId !== undefined) {
+      for (const listener of this.listeners) {
+        listener({
+          connectionId,
+          run: structuredClone(stored.run),
+          objectCount: stored.metadata.objects.length,
+          columnCount: stored.metadata.columns.length,
+          foreignKeyCount: stored.metadata.foreignKeys.length,
+          ...(stored.metadata.server?.version === undefined ? {} : { serverVersion: stored.metadata.server.version }),
+        });
+      }
+    }
     return structuredClone(stored.run);
   }
 }

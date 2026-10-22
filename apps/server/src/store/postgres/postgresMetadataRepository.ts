@@ -20,6 +20,7 @@ import {
   RelationalSchemaObjectMetadata,
   SchemaMetadata,
   SchemaObjectMetadata,
+  SaveCollectionOptions,
   SchemaObjectQuery,
   VersionConflictError,
   Versioned,
@@ -85,7 +86,7 @@ export class PostgresMetadataRepository implements MetadataRepository {
     return pruneConnectionCollections(this.pool, this.schema, connectionId, options);
   }
 
-  async saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata): Promise<CollectionRun> {
+  async saveCollection(connectionId: string, run: CollectionRun, metadata: DatabaseMetadata, saveOptions: SaveCollectionOptions = {}): Promise<CollectionRun> {
     if (!UUID.test(connectionId)) {
       throw new NotFoundError("Connection", connectionId);
     }
@@ -107,7 +108,10 @@ export class PostgresMetadataRepository implements MetadataRepository {
     let broken = false;
     try {
       // 1) Reserve the "running" slot (autocommit): visible for progress, serializes collectors per connection.
-      collectionId = await this.startRun(client, connectionId, run, data, startedAt);
+      collectionId =
+        saveOptions.collectionId === undefined
+          ? await this.startRun(client, connectionId, run, data, startedAt)
+          : await this.adoptRun(client, connectionId, saveOptions.collectionId, run, data, startedAt);
 
       // 2) Load everything and publish in ONE transaction. Readers only ever see status = 'succeeded'.
       await client.query("begin");
@@ -143,6 +147,32 @@ export class PostgresMetadataRepository implements MetadataRepository {
       throw error instanceof GptdbaError ? error : new QueryFailedError("app-store", error);
     } finally {
       client.release(broken);
+    }
+  }
+
+  /** Takes over a pending/running collection reserved by the job store (its id stays the collection id). */
+  private async adoptRun(client: PoolClient, connectionId: string, collectionId: string, run: CollectionRun, data: DatabaseMetadata, startedAt: Date): Promise<string> {
+    if (!UUID.test(collectionId)) {
+      throw new NotFoundError("Collection", collectionId);
+    }
+    try {
+      const adopted = await client.query(
+        `update ${this.t("collections")}
+            set status = 'running', server_version = $3, catalog_key = $4, catalog_name = $5, started_at = coalesce(started_at, $6::timestamptz), source_run_id = $7
+          where connection_id = $1 and id = $2 and status in ('pending', 'running') and source = 'adapter'
+          returning id`,
+        [connectionId, collectionId, data.server?.version ?? null, data.catalog.id, data.catalog.name, startedAt, run.id],
+      );
+      if (adopted.rowCount === 0) {
+        throw new NotFoundError("Collection", collectionId);
+      }
+      return adopted.rows[0].id as string;
+    } catch (error) {
+      const pg = error as { code?: string; constraint?: string };
+      if (pg.code === "23505" && pg.constraint === "collections_source_run_uq") {
+        throw new VersionConflictError(`collection of ${connectionId}`, null, run.id);
+      }
+      throw error instanceof GptdbaError ? error : new QueryFailedError("app-store", error);
     }
   }
 
