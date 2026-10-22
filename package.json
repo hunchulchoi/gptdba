@@ -350,6 +350,7 @@
     "test": "vitest run",
     "watch": "tsc -watch -p .",
     "test:workspaces": "npm test --workspaces --if-present",
+    "test:acceptance": "npm run test:acceptance -w @gptdba/server",
     "build:workspaces": "npm run build --workspaces --if-present",
     "dev:server": "npm run dev -w @gptdba/server",
     "dev:web": "npm run dev -w @gptdba/web"

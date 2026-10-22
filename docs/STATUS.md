@@ -3,11 +3,11 @@
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 다음은 **3개 DB 공통 수용 테스트(GPTWEB-22)**.
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 3개 DB 공통 수용 테스트(GPTWEB-22, PostgreSQL·MariaDB 통과, Oracle 미검증)도 완료. 다음은 **E2E 자동화·배포(GPTWEB-12/13)**.
 
 ## 2. 저장소·브랜치
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
-- `main` = PR #1~#21 병합 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21)
+- `main` = PR #1~#22 병합 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22)
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
 
 ## 3. 구조
@@ -20,10 +20,10 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 17, 18, 19, 37, 20, 21, 35, 36
+- **Done**: 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 17, 18, 19, 22, 37, 20, 21, 35, 36
 - **In Progress**: 16 (ERD UX 분석 완료, VS Code 수동 재현·피드백 증상 S1/S2/S3 확정 남음 — `docs/analysis/gptweb-16-erd-ux.md`)
 - **Todo**: 4 (선행 5·17~19 중 18·19 미완. 확장용 JSON 일괄 저장은 범위에서 제외 결정)
-- **Backlog(다음 순서)**: 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포 → 10 다중 ERD → 11 팀 overlay 화면 → 18/19 임베딩·하이브리드 검색 → 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포
+- **Backlog(다음 순서)**: 12/13 E2E·배포 → 10 다중 ERD → 11 팀 overlay 화면 → 18/19 임베딩·하이브리드 검색 → 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
 
 ## 5. 인프라·환경 (.env, git 미추적)
@@ -32,6 +32,8 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 | `PGHOST`…`PGSSLMODE`, `DATABASE_URL` | 앱 저장소: stage PostgreSQL 18.6 (`stage.devfor.link/gptdba`), pg_trgm 1.6, **vector 0.8.7 설치됨** |
 | `PLANE_PROJECT` | Plane 프로젝트 id |
 | `GPTDBA_TEST_MARIADB_URL` | 수집 대상 테스트 MariaDB 11.4 (`TEST_GPTDBA` 등, 읽기 전용으로만 사용, DB 생성 권한 없음) |
+| `GPTDBA_TEST_MARIADB_ADMIN_URL` | 쓰기 가능한 MariaDB 11.4.13 (stage). 계정 `gptdba_it`은 `gptdba_test_%` DB에만 ALL. 어댑터 통합 테스트(시퀀스·루틴·트리거·FK)와 GPTWEB-22 수용 테스트가 임시 DB를 만들고 지움 |
+| `GPTDBA_TEST_ORACLE_URL` | (미설정) Oracle 서버가 생기면 수용 테스트 Oracle 흐름이 켜짐 |
 | `GPTDBA_TEST_POSTGRE_URL` | 수집 대상 테스트 PostgreSQL 18.6 (`pos_scm`: 테이블 15·뷰 14·FK 4, **읽기 전용으로만 사용**) |
 | (테스트 시) `GPTDBA_TEST_DATABASE_URL="$DATABASE_URL"` | Postgres 통합 테스트 활성화. 항상 임시 스키마 `gptdba_test_*` 사용 후 삭제 |
 | `GPTDBA_MASTER_KEY`(base64 32B), `GPTDBA_MASTER_KEY_ID`(`k2026-10`) | 원본 DB 비밀번호 봉투 암호화 키. **.env에 생성해 둠(2026-10-22). 분실 시 저장된 원본 DB 비밀번호 복구 불가 → .env를 별도 안전한 곳에 백업** |
@@ -52,7 +54,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 194, core 346, server 692, web 288
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 196, core 346, server 729, web 288
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
@@ -70,13 +72,15 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - 결정 문서: `docs/decisions/gptweb-<N>-*.md`
 
 ## 9. 보류·남은 할 일
-1. **Plane↔Forgejo 상호 링크**: Plane 이슈 링크 추가는 CLI 수정 후. 대상: GPTWEB-17↔PR #8/#12/#13, 20↔#7, 21↔#9, 35↔#10, 36↔#11, 6↔#14, 7↔#15, 8↔#16, 9↔#17, 10↔#18, 11↔#19, 37↔#20, 18·19↔#21 (1·2·3·5·16은 링크 완료). Forgejo PR 본문의 Plane 링크는 #2~#15 모두 있음
+1. **Plane↔Forgejo 상호 링크**: Plane 이슈 링크 추가는 CLI 수정 후. 대상: GPTWEB-17↔PR #8/#12/#13, 20↔#7, 21↔#9, 35↔#10, 36↔#11, 6↔#14, 7↔#15, 8↔#16, 9↔#17, 10↔#18, 11↔#19, 37↔#20, 18·19↔#21, 22↔#22 (1·2·3·5·16은 링크 완료). Forgejo PR 본문의 Plane 링크는 #2~#15 모두 있음
 2. **AGENTS.md**에 "PR 만들면 Plane↔Forgejo 상호 링크" 절차 추가 (새 CLI 명령 기준)
 3. **GPTWEB-16 수동 재현**: VS Code에서 S1~S9, 피드백 증상 확정
-4. MariaDB 실서버 미검증 항목(시퀀스·루틴·트리거·FK): `GRANT ALL ON \`gptdba\_test\_%\`.* TO \`oksung-demo\`@\`%\`` 받으면 자동 실행됨
+4. ~~MariaDB 실서버 미검증 항목~~ → `GPTDBA_TEST_MARIADB_ADMIN_URL`로 실행·통과(GPTWEB-22). 결과: `docs/acceptance/gptweb-22-results.md`
 5. Oracle은 실서버 검증 전부 없음(가짜 드라이버만)
 
 ## 10. 알려진 한계·위험 (주요)
+- Oracle은 실서버 검증 없음(수용 테스트·fixture는 준비됨, `GPTDBA_TEST_ORACLE_URL` 설정 시 실행). 결과·DB별 차이: `docs/acceptance/gptweb-22-results.md`
+- stage MariaDB에 테스트 전용 계정 `gptdba_it`(권한 `gptdba\_test\_%`만, URL은 .env `GPTDBA_TEST_MARIADB_ADMIN_URL`). 필요 없으면 `DROP USER 'gptdba_it'@'%'`
 - 의미 검색: 유사도 하한 0.15는 객체 30개 평가로 정함(큰 스키마에서 정밀도 재측정 필요, 평가에 정밀도 지표 없음). 관계 라벨은 아직 임베딩 입력에 없음. 대기 인스턴스에서의 overlay 수정은 다음 워커 스윕(5분)에 반영. 질의 임베딩으로 검색당 약 +200ms
 - overlay: 태그는 모두 사람이 확정한 태그(AI 추천/확정 상태는 GPTWEB-32~34). 관계 검증과 쓰기 사이에 수집 게시가 끼면 사라진 열을 가리키는 관계가 생길 수 있음(허용된 상태와 같음). overlay 삭제는 검색 재조정이 고치지 않음(다음 수집 때 반영). 레거시 가져오기에서 같은 열 쌍·다른 라벨 가상 FK는 이제 거절됨
 - ERD: ELK는 메인 스레드(별도 청크 1.4MB, 필요할 때만 로드). 추론 FK(`inferred`)는 미구현. 다이어그램 이름 바꾸기 UI 없음. 비소유자 레이아웃은 세션 저장소에만(복제하면 편집). 관계 수가 수만이면 그래프 요청마다 전체 관계 읽기가 부담

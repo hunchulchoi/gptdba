@@ -220,7 +220,18 @@ describe.each(kinds)("admin APIs: users, password, adapters (%s)", (kind) => {
       const u = await plain();
       const res = await request(s, "GET", "/adapters", { cookie: u.cookie });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ adapters: [{ id: "fake", displayName: "Fake", defaultPort: 5432, databaseLabel: "데이터베이스" }] });
+      expect(res.body).toEqual({
+        adapters: [
+          {
+            id: "fake",
+            displayName: "Fake",
+            defaultPort: 5432,
+            databaseLabel: "데이터베이스",
+            // GPTWEB-22: an unsupported kind must be distinguishable from an empty result, so the capabilities are public.
+            capabilities: { objectKinds: ["table", "view"], sourceKinds: ["table", "view"], dataPreview: true, foreignKeys: true, indexes: true },
+          },
+        ],
+      });
     });
   });
 

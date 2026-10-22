@@ -97,6 +97,8 @@ export interface StackOptions {
   poolMax?: number;
   /** How long an overlay write waits for its search refresh (default: the server default). */
   searchRefreshWaitMs?: number;
+  /** Replaces the search index and the backend the route queries (GPTWEB-22: a fake SearchBackend injected through the DI seam). */
+  search?: { store: SearchIndexStore; backend: SearchBackend };
   /** PostgreSQL stacks: turns semantic search on with this (fake) provider; the worker is active but does not sweep by timer. */
   embedding?: { provider: EmbeddingProvider; minSimilarity?: number };
 }
@@ -144,8 +146,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     };
     cleanup = () => t.drop();
   }
-  const searchStore: SearchIndexStore & { backend?: SearchBackend } = pg ? new PostgresLexicalSearchBackend(pg.pool, { schema: pg.schema }) : new MemorySearchIndex();
-  const searchBackend = pg ? (searchStore as PostgresLexicalSearchBackend) : (searchStore as MemorySearchIndex).backend;
+  const searchStore: SearchIndexStore & { backend?: SearchBackend } = options.search?.store ?? (pg ? new PostgresLexicalSearchBackend(pg.pool, { schema: pg.schema }) : new MemorySearchIndex());
+  const searchBackend = options.search?.backend ?? (pg ? (searchStore as PostgresLexicalSearchBackend) : (searchStore as MemorySearchIndex).backend);
   const embedding = pg && options.embedding ? options.embedding : undefined;
   const embeddingStore = pg && embedding ? new PostgresEmbeddingStore(pg.pool, { schema: pg.schema }) : undefined;
   const embeddingWorker = embedding && embeddingStore ? new EmbeddingWorker({ provider: embedding.provider, store: embeddingStore, options: { sweepIntervalMs: 0, batchSize: 3, retry: { baseMs: 1000, maxMs: 60_000 } } }) : undefined;

@@ -226,10 +226,14 @@ export class PostgresLexicalSearchBackend implements SearchBackend {
     }
     let broken = false;
     let onAbort: (() => void) | undefined;
+    // A cancel travels over another connection and is applied by the server later, possibly after our statement ended.
+    let cancelIssued: Promise<void> | undefined;
     try {
       if (signal) {
         const pid = (await client.query("select pg_backend_pid() as pid")).rows[0].pid as number;
-        onAbort = () => void this.cancelBackend(pid);
+        onAbort = () => {
+          cancelIssued ??= this.cancelBackend(pid);
+        };
         signal.addEventListener("abort", onAbort, { once: true });
         if (signal.aborted) {
           throw new OperationCancelledError("search");
@@ -252,6 +256,12 @@ export class PostgresLexicalSearchBackend implements SearchBackend {
     } finally {
       if (onAbort) {
         signal?.removeEventListener("abort", onAbort);
+      }
+      if (cancelIssued) {
+        // Wait until the server has handled the cancel, then drop the backend instead of pooling it: a cancel that
+        // lands after the statement ended would otherwise hit whatever the next user of this connection runs.
+        await cancelIssued;
+        broken = true;
       }
       client.release(broken);
     }

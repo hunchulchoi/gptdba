@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { AdapterRegistry, AdaptersResponse, AuthUser, ForbiddenError, MAX_PASSWORD_LENGTH, PasswordChangeDto, UnauthenticatedError, UserCreateDto, UserUpdateDto, UsersResponse, hashSessionToken } from "@gptdba/core";
+import { AdapterInfoDto, AdapterRegistry, AdaptersResponse, AuthUser, ForbiddenError, MAX_PASSWORD_LENGTH, PasswordChangeDto, UnauthenticatedError, UserCreateDto, UserUpdateDto, UsersResponse, hashSessionToken } from "@gptdba/core";
 import { UserAdminService } from "../services/userAdminService";
 import type { AuthDeps } from "./authRoutes";
 import { LoginRateLimiter } from "./loginRateLimiter";
@@ -11,6 +11,15 @@ const UUID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 // Response schemas whitelist fields: anything else on a record (a stray hash) is dropped by the serializer.
 const lookupProperties = { id: { type: "string" }, login: { type: "string" }, displayName: { type: "string" } } as const;
 const adminUserDto = { type: "object", properties: { ...lookupProperties, isSystemAdmin: { type: "boolean" }, disabled: { type: "boolean" }, createdAt: { type: "string" } } } as const;
+const kindList = { type: "array", items: { type: "string" } } as const;
+const capabilitiesDto = {
+  type: "object",
+  properties: { objectKinds: kindList, sourceKinds: kindList, dataPreview: { type: "boolean" }, foreignKeys: { type: "boolean" }, indexes: { type: "boolean" } },
+} as const;
+const capabilitiesOf = (adapter: { capabilities: AdapterInfoDto["capabilities"] }): AdapterInfoDto["capabilities"] => {
+  const { objectKinds, sourceKinds, dataPreview, foreignKeys, indexes } = adapter.capabilities;
+  return { objectKinds: [...objectKinds], sourceKinds: [...sourceKinds], dataPreview, foreignKeys, indexes };
+};
 // Union of both shapes: fields absent on lookup rows are simply not serialized.
 const usersResponse = { type: "object", properties: { users: { type: "array", items: adminUserDto } } } as const;
 
@@ -155,9 +164,9 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AuthDeps, option
 
   app.get(
     `${API}/adapters`,
-    { schema: { response: { 200: { type: "object", properties: { adapters: { type: "array", items: { type: "object", properties: { id: { type: "string" }, displayName: { type: "string" }, defaultPort: { type: "integer" }, databaseLabel: { type: "string" } } } } } } } } },
+    { schema: { response: { 200: { type: "object", properties: { adapters: { type: "array", items: { type: "object", properties: { id: { type: "string" }, displayName: { type: "string" }, defaultPort: { type: "integer" }, databaseLabel: { type: "string" }, capabilities: capabilitiesDto } } } } } } } },
     async (): Promise<AdaptersResponse> => ({
-      adapters: (options.adapters?.list() ?? []).map((adapter) => ({ id: adapter.id, displayName: adapter.displayName, defaultPort: adapter.connectionForm.defaultPort, databaseLabel: adapter.connectionForm.databaseLabel })),
+      adapters: (options.adapters?.list() ?? []).map((adapter) => ({ id: adapter.id, displayName: adapter.displayName, defaultPort: adapter.connectionForm.defaultPort, databaseLabel: adapter.connectionForm.databaseLabel, capabilities: capabilitiesOf(adapter) })),
     }),
   );
 }
