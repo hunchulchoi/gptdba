@@ -11,3 +11,5 @@ node_modules/.cache/**
 *.log
 vitest.config.ts
 tsconfig.json
+.env
+.env.*

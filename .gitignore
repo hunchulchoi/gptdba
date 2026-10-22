@@ -9,3 +9,8 @@ dist-vsix/
 
 coverage/
 .nyc_output/
+
+# Local connection credentials
+.env
+.env.*
+!.env.example
