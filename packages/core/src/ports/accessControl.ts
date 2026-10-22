@@ -1,0 +1,184 @@
+import type { ConnectionInput, ConnectionPatch } from "../domain/connection";
+
+export type { ConnectionInput, ConnectionPatch };
+
+// ── permissions ─────────────────────────────────────────────────────────
+/** Connection-level rights, weakest first. Row-data preview is NOT a level: it is a separate flag (ADR §4.6). */
+export const CONNECTION_LEVELS = ["read", "collect", "edit", "admin"] as const;
+export type ConnectionLevel = (typeof CONNECTION_LEVELS)[number];
+export type PermissionNeed = ConnectionLevel | "preview";
+
+export function levelAtLeast(have: ConnectionLevel, need: ConnectionLevel): boolean {
+  return CONNECTION_LEVELS.indexOf(have) >= CONNECTION_LEVELS.indexOf(need);
+}
+
+export function isConnectionLevel(value: unknown): value is ConnectionLevel {
+  return typeof value === "string" && (CONNECTION_LEVELS as readonly string[]).includes(value);
+}
+
+export interface ConnectionAccess {
+  level: ConnectionLevel;
+  canPreview: boolean;
+}
+
+export interface UserAccessEntry extends ConnectionAccess {
+  connectionId: string;
+}
+
+/**
+ * Decides what a user may do on a connection. `assert` answers NotFoundError when the user has no access at all
+ * (existence is not revealed) and ForbiddenError when they have some access but not the needed right.
+ * `listAccessibleConnectionIds` is the trusted SearchScope source: archived connections and disabled users yield nothing.
+ */
+export interface PermissionService {
+  levelFor(userId: string, connectionId: string): Promise<ConnectionAccess | null>;
+  assert(userId: string, connectionId: string, need: PermissionNeed): Promise<ConnectionAccess>;
+  listAccess(userId: string): Promise<UserAccessEntry[]>;
+  listAccessibleConnectionIds(userId: string): Promise<string[]>;
+}
+
+/** Evaluates a need against known access; shared by every PermissionService implementation. */
+export function satisfies(access: ConnectionAccess, need: PermissionNeed): boolean {
+  return need === "preview" ? access.canPreview : levelAtLeast(access.level, need);
+}
+
+// ── users and authentication ────────────────────────────────────────────
+export interface UserRecord {
+  id: string;
+  login: string;
+  displayName: string;
+  isSystemAdmin: boolean;
+  disabledAt: string | null;
+  /** PHC string; null for IdP-only users. Never leaves the server: map through toAuthUser before exposing. */
+  passwordHash: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewUser {
+  login: string;
+  displayName?: string;
+  passwordHash: string | null;
+  isSystemAdmin?: boolean;
+}
+
+export interface UserRepository {
+  /** Lowercases the login. Duplicate (any case) -> ConflictError, invalid login -> InvalidArgumentError. */
+  create(user: NewUser): Promise<UserRecord>;
+  getById(id: string): Promise<UserRecord | null>;
+  /** Case-insensitive. */
+  getByLogin(login: string): Promise<UserRecord | null>;
+  /** Disabling revokes all of the user's sessions atomically; re-enabling does not revive them. */
+  setDisabled(id: string, disabled: boolean): Promise<void>;
+  /**
+   * Deliberate password change (user, admin reset). Revokes the user's sessions in the same transaction; pass
+   * `keepSessionTokenHash` when the user changes their own password from an authenticated session to keep that one.
+   */
+  changePassword(id: string, passwordHash: string | null, options?: { keepSessionTokenHash?: string }): Promise<void>;
+  /**
+   * Parameter upgrade after a successful login. NOT a password change: sessions stay. Compare-and-swap on the hash
+   * that was verified, so a concurrent change is never overwritten. Returns whether it swapped.
+   */
+  rehashOnLogin(id: string, expectedHash: string, newHash: string): Promise<boolean>;
+  list(): Promise<UserRecord[]>;
+}
+
+/** The user as the rest of the system (and the browser) may see them. */
+export interface AuthUser {
+  id: string;
+  login: string;
+  displayName: string;
+  isSystemAdmin: boolean;
+}
+
+export function toAuthUser(user: UserRecord): AuthUser {
+  return { id: user.id, login: user.login, displayName: user.displayName, isSystemAdmin: user.isSystemAdmin };
+}
+
+/** Verifies credentials. Returns null for ANY failure so callers cannot tell "unknown user" from "wrong password". */
+export interface AuthProvider {
+  authenticate(login: string, password: string): Promise<AuthUser | null>;
+}
+
+// ── sessions ────────────────────────────────────────────────────────────
+export interface SessionRecord {
+  /** Hex SHA-256 of the cookie token. The token itself is never stored. */
+  tokenHash: string;
+  userId: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export interface SessionStore {
+  insert(session: Omit<SessionRecord, "revokedAt"> & { revokedAt?: string | null }): Promise<void>;
+  find(tokenHash: string): Promise<SessionRecord | null>;
+  touch(tokenHash: string, at: string): Promise<void>;
+  revoke(tokenHash: string, at: string): Promise<void>;
+  /** `exceptTokenHash` keeps one session alive (the caller's own after a password change). */
+  revokeAllForUser(userId: string, at: string, exceptTokenHash?: string): Promise<void>;
+  /** Deletes sessions that expired before `before`; returns how many. */
+  deleteExpired(before: string): Promise<number>;
+}
+
+// ── connections ─────────────────────────────────────────────────────────
+export interface ConnectionRecord {
+  id: string;
+  name: string;
+  adapterId: string;
+  host: string;
+  port: number;
+  databaseName: string;
+  username: string;
+  options: Record<string, unknown>;
+  /** The password itself is write-only: records only say whether one is stored. */
+  hasPassword: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface ConnectionRepository {
+  /** Stores the password (when given) through the SecretVault in the same transaction. Active names are unique (case-insensitive) -> ConflictError. */
+  create(input: ConnectionInput, ctx: { createdBy: string | null; password?: string }): Promise<ConnectionRecord>;
+  /** Includes archived connections. Malformed ids give null. */
+  get(id: string): Promise<ConnectionRecord | null>;
+  list(options?: { ids?: string[]; includeArchived?: boolean }): Promise<ConnectionRecord[]>;
+  /** `password`: a string replaces, null clears, undefined keeps. */
+  update(id: string, patch: ConnectionPatch, options?: { password?: string | null }): Promise<ConnectionRecord>;
+  /** Soft delete (GPTWEB-17 §8.1). Idempotent. */
+  archive(id: string): Promise<ConnectionRecord>;
+  /** Permanent. Callers must be system admins. Cascades to secret, grants, collections, overlays. */
+  hardDelete(id: string): Promise<void>;
+  /** SERVER-INTERNAL: decrypts the stored password for the DatabaseAdapter. Must never be returned by an API. */
+  openPassword(id: string): Promise<string | null>;
+}
+
+// ── grants ──────────────────────────────────────────────────────────────
+export interface ConnectionGrant {
+  connectionId: string;
+  userId: string;
+  level: ConnectionLevel;
+  canPreview: boolean;
+  grantedBy: string | null;
+  grantedAt: string;
+}
+
+export interface GrantInput {
+  userId: string;
+  level: ConnectionLevel;
+  canPreview?: boolean;
+}
+
+export interface ConnectionGrantRepository {
+  list(connectionId: string): Promise<ConnectionGrant[]>;
+  /** Upsert one grant. */
+  grant(connectionId: string, grant: GrantInput, grantedBy: string | null): Promise<ConnectionGrant>;
+  /** Replaces the whole set atomically. Duplicate or unknown users, bad levels -> InvalidArgumentError; nothing changes. */
+  replace(connectionId: string, grants: GrantInput[], grantedBy: string | null): Promise<ConnectionGrant[]>;
+  revoke(connectionId: string, userId: string): Promise<void>;
+}

@@ -1,8 +1,9 @@
-import Fastify, { FastifyInstance } from "fastify";
-import { PermissionDeniedError } from "@gptdba/core";
+import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
+import { GptdbaError, PermissionDeniedError, getDiagnostic } from "@gptdba/core";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
+import { AuthDeps, registerAuth } from "./http/authRoutes";
 
 export interface ServerDeps {
   healthCheck: HealthProbe;
@@ -12,7 +13,25 @@ export interface ServerDeps {
   schemaCheckCacheMs?: number;
   /** Upper bound for one schema check (default 3s); a stalled database counts as "not ok" with error TIMEOUT. */
   schemaCheckDeadlineMs?: number;
+  /** Login, sessions and per-connection authorization (GPTWEB-6). Production always sets it. */
+  auth?: AuthDeps;
+  /** Pino options; use `loggerOptions()` so passwords and cookies are redacted. Default: no logging. */
+  logger?: FastifyServerOptions["logger"];
+  /** Trust X-Forwarded-For (only behind a reverse proxy you control): decides which IP the login rate limit sees. */
+  trustProxy?: boolean;
 }
+
+/** HTTP status for typed domain errors. Codes not listed here are server errors. */
+const STATUS_BY_CODE: Record<string, number> = {
+  NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  UNAUTHENTICATED: 401,
+  PERMISSION_DENIED: 403,
+  CONFLICT: 409,
+  VERSION_CONFLICT: 409,
+  INVALID_ARGUMENT: 422,
+  UNSUPPORTED_CAPABILITY: 422,
+};
 
 const HEALTH_PATH = "/api/v1/health";
 
@@ -25,7 +44,12 @@ function errorCode(error: unknown): string {
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: deps.logger ?? false,
+    trustProxy: deps.trustProxy ?? false,
+    // Strict validation: no type coercion, unknown properties are errors (not silently dropped).
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
+  });
   const cacheMs = deps.schemaCheckCacheMs ?? 5000;
   let cached: { at: number; status: HealthSchemaStatus } | undefined;
 
@@ -99,12 +123,26 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     reply.code(404).send(body);
   });
 
-  app.setErrorHandler((error, _request, reply) => {
+  if (deps.auth) {
+    registerAuth(app, deps.auth);
+  }
+
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof PermissionDeniedError) {
       // Safe message only: the driver text (account, IP) stays in `diagnostic` and never reaches the client.
       const body: ApiError = { code: error.code, message: error.message };
       reply.code(403).send(body);
       return;
+    }
+    if (error instanceof GptdbaError && STATUS_BY_CODE[error.code]) {
+      // Typed errors carry fixed, safe messages.
+      const body: ApiError = { code: error.code, message: error.message };
+      reply.code(STATUS_BY_CODE[error.code]).send(body);
+      return;
+    }
+    if (!(typeof (error as { statusCode?: number }).statusCode === "number" && (error as { statusCode: number }).statusCode < 500)) {
+      // Never log the error object or message: they can carry request data. Code and name are enough to find it.
+      request.log.error({ errorName: (error as Error)?.name, code: (error as { code?: unknown })?.code, diagnostic: getDiagnostic(error) }, "request failed");
     }
     const status = (error as { statusCode?: number }).statusCode;
     if (typeof status === "number" && status >= 400 && status < 500) {

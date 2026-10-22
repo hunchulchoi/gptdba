@@ -7,3 +7,5 @@ export * from "./contracts/metadataRepositoryContract";
 export * from "./contracts/overlayRepositoryContract";
 export * from "./contracts/diagramRepositoryContract";
 export * from "./contracts/searchBackendContract";
+export * from "./inMemoryAccessControl";
+export * from "./contracts/accessControlContract";
