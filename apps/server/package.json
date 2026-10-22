@@ -14,7 +14,11 @@
     "premigrate": "npm run build",
     "migrate": "node --env-file-if-exists=../../.env dist/store/postgres/migrateCli.js",
     "import:legacy": "node --env-file-if-exists=../../.env dist/import/importCli.js",
-    "preimport:legacy": "npm run build"
+    "preimport:legacy": "npm run build",
+    "user:create": "node --env-file-if-exists=../../.env dist/cli/userCreateCli.js",
+    "preuser:create": "npm run build --silent",
+    "secrets:rewrap": "node --env-file-if-exists=../../.env dist/cli/secretsRewrapCli.js",
+    "presecrets:rewrap": "npm run build --silent"
   },
   "dependencies": {
     "@gptdba/adapters": "0.0.1",

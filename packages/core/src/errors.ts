@@ -12,7 +12,11 @@ export type GptdbaErrorCode =
   | "UNKNOWN_ADAPTER"
   | "NOT_FOUND"
   | "VERSION_CONFLICT"
-  | "INVALID_ARGUMENT";
+  | "INVALID_ARGUMENT"
+  | "FORBIDDEN"
+  | "UNAUTHENTICATED"
+  | "CONFLICT"
+  | "SECRET_VAULT_ERROR";
 
 export abstract class GptdbaError extends Error {
   abstract readonly code: GptdbaErrorCode;
@@ -271,6 +275,33 @@ export class VersionConflictError extends GptdbaError {
 
 export class InvalidArgumentError extends GptdbaError {
   readonly code = "INVALID_ARGUMENT" as const;
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+/** The caller is signed in but lacks the connection-level right (GPTWEB-6). Not the same as DB-level PERMISSION_DENIED. */
+export class ForbiddenError extends GptdbaError {
+  readonly code = "FORBIDDEN" as const;
+  constructor(
+    readonly required?: string,
+    message = "You do not have permission to perform this action",
+  ) {
+    super(message);
+  }
+}
+
+/** No valid session. The message is fixed so it cannot hint at why. */
+export class UnauthenticatedError extends GptdbaError {
+  readonly code = "UNAUTHENTICATED" as const;
+  constructor(message = "Authentication required") {
+    super(message);
+  }
+}
+
+/** The request clashes with existing state (duplicate login, duplicate active connection name). */
+export class ConflictError extends GptdbaError {
+  readonly code = "CONFLICT" as const;
   constructor(message: string) {
     super(message);
   }
