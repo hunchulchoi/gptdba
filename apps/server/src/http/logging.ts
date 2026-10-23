@@ -12,6 +12,15 @@ export const REDACT_PATHS = [
   "req.headers.authorization",
   "res.headers['set-cookie']",
   "headers['set-cookie']",
+  // Personal API tokens (GPTWEB-26) travel in Authorization: also when a header object sits one or two levels deep
+  // (an error with its request config, a logged request object) or is spelled with a capital.
+  "headers.Authorization",
+  "*.headers.authorization",
+  "*.headers.Authorization",
+  "*.headers.cookie",
+  "*.*.headers.authorization",
+  "*.*.headers.Authorization",
+  "*.*.headers.cookie",
 ];
 
 /**

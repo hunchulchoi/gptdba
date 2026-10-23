@@ -34,3 +34,5 @@ export * from "./services/searchService";
 export * from "./services/erdGraph";
 export * from "./domain/schemaDiff";
 export * from "./domain/definitionExport";
+export * from "./ports/apiTokens";
+export * from "./services/apiTokenService";

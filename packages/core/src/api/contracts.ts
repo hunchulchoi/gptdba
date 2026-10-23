@@ -655,3 +655,39 @@ export interface DefinitionExportQuery {
 
 export const MAX_EXPORT_OBJECTS = 2000;
 export const MAX_EXPORT_COLUMNS = 100000;
+
+// ── GPTWEB-26: personal API tokens + MCP ─────────────────────────────────────────────────────────────────────
+
+/** A personal access token as listed to its owner. The secret is never returned again after creation. */
+export interface ApiTokenDto {
+  id: string;
+  name: string;
+  /** First characters of the token (`gptdba_pat_ab12…`) so the owner can tell tokens apart. */
+  prefix: string;
+  /** Always ["read"] for now: metadata reads only — no row preview, no edits, no admin. */
+  scopes: "read"[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt?: string;
+  revokedAt?: string;
+}
+
+/** Body of `POST /me/tokens` (cookie session only; a token cannot mint tokens). */
+export interface ApiTokenCreateDto {
+  name: string;
+  /** 1..365, default 90. */
+  expiresInDays?: number;
+}
+
+/** Response of `POST /me/tokens`: the only time the raw token is shown. */
+export interface ApiTokenCreatedDto {
+  token: ApiTokenDto;
+  secret: string;
+}
+
+export interface ApiTokenListResponse {
+  tokens: ApiTokenDto[];
+}
+
+export const MAX_API_TOKENS_PER_USER = 20;
+export const API_TOKEN_PREFIX = "gptdba_pat_";

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
+  ApiTokenService,
   AuthProvider,
   AuthUser,
   ConnectionAccess,
@@ -17,6 +18,9 @@ import {
 import { ConnectionService } from "../services/connectionService";
 import { parseCookies, serializeCookie } from "./cookies";
 import { isSameOriginRequest } from "./csrf";
+import { HttpApiError } from "./httpError";
+import { bearerFrom, bearerMayCall } from "./tokenScope";
+import { registerTokenRoutes } from "./tokenRoutes";
 import { LoginRateLimiter, LoginRateLimiterOptions } from "./loginRateLimiter";
 import { BusyError, Semaphore } from "./semaphore";
 
@@ -29,16 +33,24 @@ declare module "fastify" {
     user: AuthUser | null;
     sessionToken: string | null;
     access: ConnectionAccess | null;
+    /** Set when the request authenticated with a personal API token (GPTWEB-26) instead of a session cookie. */
+    apiToken: { id: string; prefix: string } | null;
   }
   interface FastifyInstance {
     /** Every registered `/connections/:cid/...` route with its required right (used by tests to prove coverage). */
     accessRoutes: { method: string; url: string; access: PermissionNeed }[];
+    /** Every `/api/...` route registered after auth (tests enumerate it to prove token scope fails closed). */
+    apiRoutes: { method: string; url: string; access?: PermissionNeed }[];
+    /** Resolves a raw API token for the request (sets `user`, `apiToken`); throws 400/401. Used by the MCP endpoint. */
+    identifyBearer: ((request: FastifyRequest, secret: string) => Promise<{ id: string; prefix: string }>) | null;
   }
 }
 
 export interface AuthDeps {
   authProvider: AuthProvider;
   sessions: SessionService;
+  /** Personal API tokens (GPTWEB-26). Without it, Bearer credentials are refused and the token routes do not exist. */
+  apiTokens?: ApiTokenService;
   users: UserRepository;
   permissions: PermissionService;
   connections: ConnectionRepository;
@@ -110,13 +122,22 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
   const accessRoutes: AuthDepsRoute[] = [];
   const seen = new Set<string>();
 
+  const apiRoutes: { method: string; url: string; access?: PermissionNeed }[] = [];
   app.decorate("accessRoutes", accessRoutes);
+  app.decorate("apiRoutes", apiRoutes);
+  app.decorate("identifyBearer", null);
+  app.decorateRequest("apiToken", null);
   app.decorateRequest("user", null);
   app.decorateRequest("sessionToken", null);
   app.decorateRequest("access", null);
 
   // Fail closed: a connection route without a declared right would be reachable by anyone with a session.
   app.addHook("onRoute", (route) => {
+    if (route.url.startsWith(`${API}/`)) {
+      for (const method of Array.isArray(route.method) ? route.method : [route.method]) {
+        apiRoutes.push({ method, url: route.url, ...(route.config?.access ? { access: route.config.access } : {}) });
+      }
+    }
     if (!route.url.startsWith(`${API}/connections/:cid`)) {
       return;
     }
@@ -134,24 +155,10 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     }
   });
 
-  app.addHook("onRequest", async (request) => {
-    const path = request.url.split("?")[0];
-    if (!path.startsWith("/api/")) {
-      return;
-    }
-    if (!isSameOriginRequest(request.method, request.headers, deps.allowedOrigins)) {
-      throw new ForbiddenError("same_origin", "Cross-origin request rejected");
-    }
-    if (PUBLIC_PATHS.has(path)) {
-      return;
-    }
-    const token = parseCookies(request.headers.cookie)[cookieName];
-    const resolved = token ? await deps.sessions.resolve(token) : null;
-    if (!resolved || !token) {
-      throw new UnauthenticatedError();
-    }
-    request.user = resolved.user;
-    request.sessionToken = token;
+  const sessionCookie = (request: FastifyRequest): string | undefined => parseCookies(request.headers.cookie)[cookieName];
+
+  /** Authorization for the connection named in the URL; runs before body validation and the handler. */
+  const assertConnectionAccess = async (request: FastifyRequest, userId: string): Promise<void> => {
     const need = request.routeOptions.config?.access;
     const params = request.params as { cid?: string } | undefined;
     if (params?.cid !== undefined) {
@@ -160,9 +167,68 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     }
     if (need) {
       // Authorization runs BEFORE body validation and the handler, so a stranger cannot learn anything from a 400.
-      request.access = await deps.permissions.assert(resolved.user.id, String((request.params as { cid?: string }).cid), need);
+      request.access = await deps.permissions.assert(userId, String((request.params as { cid?: string }).cid), need);
     }
+  };
+
+  /**
+   * Who a personal API token belongs to (GPTWEB-26 §2). Sessions and tokens are never mixed in one request, and the
+   * user is checked on every call (disabled user, revoked or expired token: 401). Also used by the MCP endpoint.
+   */
+  const identifyBearer = async (request: FastifyRequest, secret: string): Promise<{ id: string; prefix: string }> => {
+    if (sessionCookie(request) !== undefined) {
+      throw new HttpApiError(400, "AMBIGUOUS_AUTH", "Send either a session cookie or an API token, not both");
+    }
+    const resolved = deps.apiTokens ? await deps.apiTokens.resolve(secret) : null;
+    if (!resolved) {
+      throw new UnauthenticatedError();
+    }
+    request.user = resolved.user;
+    request.apiToken = { id: resolved.token.id, prefix: resolved.token.prefix };
+    // Every later log line of this request says which token made it (never the secret).
+    request.log = request.log.child({ tokenId: resolved.token.id, tokenPrefix: resolved.token.prefix });
+    return request.apiToken;
+  };
+
+  const authenticateBearer = async (request: FastifyRequest, secret: string, path: string): Promise<void> => {
+    await identifyBearer(request, secret);
+    // Scope comes from the route registration; a token can never exceed read-only metadata access.
+    if (!bearerMayCall(request.method, request.routeOptions.url, request.routeOptions.config?.access)) {
+      request.log.info({ method: request.method, path }, "api token denied: out of scope");
+      throw new HttpApiError(403, "TOKEN_SCOPE", "API tokens can only read connection metadata");
+    }
+    await assertConnectionAccess(request, (request.user as AuthUser).id);
+  };
+
+  app.addHook("onRequest", async (request) => {
+    const path = request.url.split("?")[0];
+    if (!path.startsWith("/api/")) {
+      return;
+    }
+    const secret = bearerFrom(request.headers.authorization);
+    if (secret !== undefined && path !== `${API}/health`) {
+      // No cookie is involved, so there is nothing to forge cross-site: the CSRF rule is replaced by the scope rule
+      // (a token can only make GET/HEAD requests).
+      await authenticateBearer(request, secret, path);
+      return;
+    }
+    if (!isSameOriginRequest(request.method, request.headers, deps.allowedOrigins)) {
+      throw new ForbiddenError("same_origin", "Cross-origin request rejected");
+    }
+    if (PUBLIC_PATHS.has(path)) {
+      return;
+    }
+    const token = sessionCookie(request);
+    const resolved = token ? await deps.sessions.resolve(token) : null;
+    if (!resolved || !token) {
+      throw new UnauthenticatedError();
+    }
+    request.user = resolved.user;
+    request.sessionToken = token;
+    await assertConnectionAccess(request, resolved.user.id);
   });
+
+  app.identifyBearer = identifyBearer;
 
   const actor = (request: FastifyRequest): AuthUser => {
     if (!request.user) {
@@ -170,6 +236,10 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     }
     return request.user;
   };
+
+  if (deps.apiTokens) {
+    registerTokenRoutes(app, deps.apiTokens, actor);
+  }
 
   const setSessionCookie = (reply: FastifyReply, token: string, maxAgeSeconds: number) => reply.header("set-cookie", serializeCookie(cookieName, token, { ...cookieOptions, maxAgeSeconds }));
 

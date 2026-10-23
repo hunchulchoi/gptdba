@@ -77,6 +77,21 @@ describe.each(kinds)("schema changes over HTTP (%s)", (kind) => {
   const list = async (cid: string, query = "", cookie = root) => request(s, "GET", `/connections/${cid}/changes${query}`, { cookie });
   const names = (r: SchemaChangesResponse) => r.objects.map((o) => `${o.change}:${o.name}`);
 
+  it.runIf(kind === "postgres")("reads the snapshot sequentially (no pg 'client.query() while already executing' warning)", async () => {
+    const warnings: Error[] = [];
+    const onWarning = (w: Error) => warnings.push(w);
+    process.on("warning", onWarning);
+    try {
+      const { cid } = await twoVersions();
+      expect((await list(cid)).status).toBe(200);
+      expect((await request(s, "GET", `/connections/${cid}/changes/objects/${enc(t(2))}`, { cookie: root })).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off("warning", onWarning);
+    }
+    expect(warnings.filter((w) => /client\.query\(\)/.test(w.message)).map((w) => w.message)).toEqual([]);
+  });
+
   it("declares both routes with read access", () => {
     const routes = s.app.accessRoutes.map((r) => `${r.method} ${r.url} ${r.access}`);
     expect(routes).toEqual(expect.arrayContaining(["GET /connections/:cid/changes read", "GET /connections/:cid/changes/objects/:oid read"]));

@@ -209,7 +209,7 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
     const rows = await t.pool.query("select table_name from information_schema.tables where table_schema = $1 order by 1", [t.schema]);
     expect(rows.rows.map((r) => r.table_name)).toEqual(
       [
-        "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
+        "api_tokens", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
         "connections", "diagrams", "embedding_models", "embeddings", "foreign_keys", "indexes", "object_dependencies", "object_overlays",
         "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "search_index_state", "sessions",
         "user_favorites", "users", "virtual_relations",

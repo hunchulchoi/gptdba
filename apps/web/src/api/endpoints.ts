@@ -6,6 +6,7 @@ import type { ObjectChangesResponse, SchemaChangesResponse } from "@gptdba/core"
 import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
+import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
 import type { Http } from "./http";
 
 const enc = encodeURIComponent;
@@ -59,6 +60,9 @@ export const paths = {
   users: (opts: { q?: string; limit?: number } = {}) => `${API}/users${query(opts)}`,
   user: (uid: string) => `${API}/users/${enc(uid)}`,
   password: () => `${API}/auth/password`,
+  // GPTWEB-26: personal API tokens
+  myTokens: () => `${API}/me/tokens`,
+  myToken: (id: string) => `${API}/me/tokens/${enc(id)}`,
   connectionList: (includeArchived: boolean) => `${API}/connections${includeArchived ? "?includeArchived=true" : ""}`,
   hardDelete: (cid: string) => `${base(cid)}?hard=true`,
   test: (cid: string) => `${base(cid)}/test`,
@@ -183,6 +187,9 @@ export function createApi(http: Http) {
     users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
     createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
     updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),
+    myTokens: () => http.get<ApiTokenListResponse>(paths.myTokens()),
+    createMyToken: (body: ApiTokenCreateDto) => http.post<ApiTokenCreatedDto>(paths.myTokens(), body),
+    revokeMyToken: (id: string) => http.delete<void>(paths.myToken(id)),
     changePassword: (body: PasswordChangeDto) => http.post<void>(paths.password(), body),
   };
 }
