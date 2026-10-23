@@ -47,7 +47,15 @@ ul.plain, ul.cards { list-style: none; padding: 0; }
 
 .shell { display: flex; flex-direction: column; height: 100%; }
 .header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.brand { font-weight: 700; font-size: 16px; }
+.brand { font-weight: 700; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: inherit; }
+.brand:hover { text-decoration: none; }
+.logo-icon { flex-shrink: 0; vertical-align: middle; }
+.logo-wrapper { display: inline-flex; align-items: center; gap: 10px; }
+.logo-wordmark { display: inline-flex; flex-direction: column; line-height: 1.1; }
+.logo-text { font-weight: 800; font-size: 18px; letter-spacing: 0.5px; }
+.logo-tag { font-size: 8px; font-weight: 700; letter-spacing: 1.8px; color: var(--muted); }
+.login-header { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.login-header h1 { margin: 0; }
 .spacer { flex: 1; }
 .shell-body { display: flex; flex: 1; min-height: 0; }
 .sidebar { width: 280px; flex: none; overflow: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; }

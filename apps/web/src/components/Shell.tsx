@@ -12,6 +12,7 @@ import { TabStrip } from "./TabStrip";
 import { useRouteIds } from "../routeIds";
 import { Loading, QueryError } from "./QueryError";
 import { Tree } from "./Tree";
+import { Logo } from "./Logo";
 
 /** Tabs are stored per signed-in user (titles reveal object names); the frame renders at once, screens wait for the user. */
 export function Shell() {
@@ -124,7 +125,8 @@ function Header({ cid }: { cid: string | undefined }) {
   return (
     <header className="header">
       <Link to="/" className="brand">
-        {messages.appName}
+        <Logo size={22} />
+        <span>{messages.appName}</span>
       </Link>
       <select
         aria-label={messages.switchConnection}
