@@ -23,3 +23,7 @@ export * from "./inMemoryEnvComparisonRepository";
 export * from "./contracts/envComparisonContract";
 export * from "./inMemoryAuditStore";
 export * from "./contracts/auditStoreContract";
+export * from "./inMemoryGlossaryRepository";
+export * from "./contracts/glossaryContract";
+export * from "./inMemoryNamingExceptionRepository";
+export * from "./contracts/namingExceptionContract";

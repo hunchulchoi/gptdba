@@ -43,3 +43,8 @@ export * from "./ports/passkeys";
 export * from "./ports/envComparisonRepository";
 export * from "./ports/auditLog";
 export * from "./services/auditSink";
+export * from "./domain/glossaryTypes";
+export * from "./domain/glossaryModel";
+export * from "./domain/glossaryNaming";
+export * from "./ports/glossaryRepository";
+export * from "./ports/namingExceptionRepository";

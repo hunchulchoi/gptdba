@@ -16,6 +16,7 @@ export type GptdbaErrorCode =
   | "FORBIDDEN"
   | "UNAUTHENTICATED"
   | "CONFLICT"
+  | "IN_USE"
   | "TOKEN_LIMIT"
   | "PASSKEY_LIMIT"
   | "LAST_PASSKEY"
@@ -325,6 +326,17 @@ export class ConflictError extends GptdbaError {
   readonly code = "CONFLICT" as const;
   constructor(message: string) {
     super(message);
+  }
+}
+
+/** The item is still referenced (a glossary word used by a term) and cannot be deleted (GPTWEB-28). */
+export class InUseError extends GptdbaError {
+  readonly code = "IN_USE" as const;
+  constructor(
+    readonly resource: string,
+    readonly usedBy: string[],
+  ) {
+    super(`${resource} is still in use`);
   }
 }
 

@@ -19,7 +19,10 @@ async function filterByEditor(page: Page, extra?: (p: Page) => Promise<void>): P
   await form.getByLabel("사용자").fill(state().users.editor.login);
   if (extra) await extra(page);
   await form.getByRole("button", { name: "검색", exact: true }).click();
-  await expect(page.getByRole("table", { name: "감사 로그 목록" })).toBeVisible();
+  // Either the result table or the empty state — an empty period has no table, and a stale table from the
+  // previous query must not satisfy this wait.
+  await page.waitForURL(/[?&]user=/);
+  await expect(page.getByRole("table", { name: "감사 로그 목록" }).or(page.getByText("조건에 맞는 기록이 없습니다"))).toBeVisible();
 }
 
 test("the editor's reads, search, team-comment edit and a denied admin call happen", async ({ browser }) => {

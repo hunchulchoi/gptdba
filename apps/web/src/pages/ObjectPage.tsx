@@ -8,6 +8,7 @@ import { changeMessages, dependencyMessages, kindLabels, messages, usageLabels }
 import { RELATIONAL_KINDS, resolveTab, tabsFor, type ObjectTab } from "../lib/levels";
 import { urls } from "../lib/urls";
 import { useCanEdit, useFavorites, useToggleFavorite } from "../overlayQueries";
+import { useObjectNaming } from "../namingQueries";
 import { ColumnRow } from "./overlay/ColumnRow";
 import { DependenciesTab } from "./deps/DependenciesTab";
 import { ObjectChangesTab } from "./changes/ObjectChangesTab";
@@ -93,7 +94,7 @@ export function ObjectPage() {
         ) : null}
       </nav>
       {tab === "overview" ? <Overview cid={cid} oid={oid} col={col} data={detail.data} canEdit={canEdit} /> : null}
-      {tab === "columns" ? <ColumnsTab cid={cid} oid={oid} col={col} canEdit={canEdit} /> : null}
+      {tab === "columns" ? <ColumnsTab cid={cid} oid={oid} col={col} canEdit={canEdit} schemaName={object.schemaName} /> : null}
       {tab === "preview" ? <PreviewTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "keys" ? <KeysTab cid={cid} oid={oid} col={col} canEdit={canEdit} openAdd={params.get("addRelation") === "1"} /> : null}
       {tab === "indexes" ? <IndexesTab cid={cid} oid={oid} col={col} /> : null}
@@ -211,8 +212,10 @@ function Overview({ cid, oid, col, data, canEdit }: { cid: string; oid: string; 
   );
 }
 
-function ColumnsTab({ cid, oid, col, canEdit }: { cid: string; oid: string; col: string | undefined; canEdit: boolean }) {
+function ColumnsTab({ cid, oid, col, canEdit, schemaName }: { cid: string; oid: string; col: string | undefined; canEdit: boolean; schemaName: string }) {
   const columns = useColumns(cid, oid, col, true);
+  // GPTWEB-28: violations belong to the latest collection; a past snapshot shows none.
+  const naming = useObjectNaming(cid, schemaName, oid, col === undefined);
   if (columns.isPending) {
     return <Loading />;
   }
@@ -239,7 +242,7 @@ function ColumnsTab({ cid, oid, col, canEdit }: { cid: string; oid: string; col:
       </thead>
       <tbody>
         {columns.data.columns.map((c) => (
-          <ColumnRow key={c.id} cid={cid} oid={oid} c={c} canEdit={canEdit} />
+          <ColumnRow key={c.id} cid={cid} oid={oid} c={c} canEdit={canEdit} violations={naming.data?.get(c.id)?.map((v) => v.message)} />
         ))}
       </tbody>
     </table>

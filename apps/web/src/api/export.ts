@@ -95,6 +95,14 @@ export function createAuditExporter(fetchImpl: FetchLike = (input, init) => fetc
   return (filters) => download(fetchImpl, paths.auditExport(filters), "audit-log.csv");
 }
 
+export type GlossaryDownload = "template" | "xlsx" | "csv";
+export type GlossaryExportFn = (what: GlossaryDownload) => Promise<ExportedFile>;
+
+/** GPTWEB-28: the import template and the current glossary as xlsx/csv. */
+export function createGlossaryExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): GlossaryExportFn {
+  return (what) => download(fetchImpl, what === "template" ? paths.glossaryTemplate() : paths.glossaryExport(what), what === "template" ? "glossary-template.xlsx" : `glossary.${what}`);
+}
+
 /** Browser download of an in-memory file. */
 export const saveBlob: SaveBlobFn = (blob, filename) => {
   const url = URL.createObjectURL(blob);

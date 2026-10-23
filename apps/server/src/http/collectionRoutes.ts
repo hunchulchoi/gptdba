@@ -6,6 +6,8 @@ import {
   DiagramRepository,
   EnvComparisonRepository,
   FavoriteRepository,
+  GlossaryRepository,
+  NamingExceptionRepository,
   MetadataRepository,
   OverlayRepository,
   SchemaObjectKind,
@@ -28,6 +30,9 @@ import { registerComparisonRoutes } from "./comparisonRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
 import { registerSensitiveRoutes } from "./sensitiveRoutes";
+import { registerGlossaryRoutes } from "./glossaryRoutes";
+import { registerNamingRoutes } from "./namingRoutes";
+import { GlossaryIndexProvider } from "../services/glossaryIndexProvider";
 import { registerMcpRoutes } from "./mcpRoutes";
 import { ConnectionService } from "../services/connectionService";
 import { DiagramService } from "../services/diagramService";
@@ -48,6 +53,12 @@ export interface CollectionApiDeps {
   diagrams?: DiagramRepository;
   /** Saved environment comparisons (GPTWEB-27). Without it the /comparisons routes are not registered. */
   comparisons?: EnvComparisonRepository;
+  /** Team glossary (GPTWEB-28). Without it the /glossary and /naming routes are not registered and search does not expand terms. */
+  glossary?: GlossaryRepository;
+  /** Approved naming exceptions (GPTWEB-28). Needs `glossary`; without it the naming routes are not registered. */
+  namingExceptions?: NamingExceptionRepository;
+  /** (collection, glossary version) naming results kept in memory (default 8). */
+  namingCacheSize?: number;
   /** Personal favorites (GPTWEB-11). Without it the overlay editing routes are not registered. */
   favorites?: FavoriteRepository;
   /** Refreshes the search documents of objects whose overlay changed (GPTWEB-11 §2.2); failures are only logged. */
@@ -342,7 +353,10 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     },
   );
 
-  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId, semantic: deps.semantic });
+  const glossaryIndex = deps.glossary && new GlossaryIndexProvider(deps.glossary);
+  const search =
+    deps.search &&
+    new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId, semantic: deps.semantic, ...(glossaryIndex ? { glossary: glossaryIndex } : {}) });
   if (search) {
     // Values are validated by the service (422 INVALID_ARGUMENT like the rest of the domain errors), not by the
     // route schema (400); the schema only fixes the shape.
@@ -440,6 +454,13 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   }
 
   registerSensitiveRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays });
+
+  if (deps.glossary) {
+    registerGlossaryRoutes(app, auth, { glossary: deps.glossary });
+    if (deps.namingExceptions && glossaryIndex) {
+      registerNamingRoutes(app, auth, { metadata: deps.metadata, exceptions: deps.namingExceptions, glossary: glossaryIndex, cacheSize: deps.namingCacheSize });
+    }
+  }
 
   if (deps.favorites) {
     registerOverlayRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays, favorites: deps.favorites, refreshSearch: deps.refreshSearchObjects, refreshWaitMs: deps.searchRefreshWaitMs });

@@ -1,4 +1,4 @@
-import type { AuditEventDto } from "@gptdba/core";
+import type { AuditEventDto, AuditAction } from "@gptdba/core";
 
 /**
  * Audit classification (GPTWEB-31 §1): the ONE table that decides, per registered `/api` route, what is recorded —
@@ -16,21 +16,21 @@ export type AuditCategory = AuditEventDto["category"];
 export type AuditDetails = NonNullable<AuditEventDto["details"]>;
 
 /** The only keys `details` may ever contain. */
-export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked"] as const;
+export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked", "mode", "dryRun", "count"] as const;
 
 export interface AuditContext {
   params: Record<string, string | undefined>;
   query: Record<string, unknown>;
   body: unknown;
   /** Counts the handler reported (`request.auditExtra`). */
-  extra?: { masked?: number };
+  extra?: { masked?: number; count?: number; format?: string };
 }
 
 export interface AuditRule {
-  action: string | ((ctx: AuditContext) => string);
+  action: AuditAction | ((ctx: AuditContext) => AuditAction);
   category: AuditCategory;
   /** Action used instead when the request did not succeed (login: `auth.login` / `auth.login_failed`). */
-  failedAction?: string;
+  failedAction?: AuditAction;
   /** Authentication method of routes that log someone in (the request carries no session yet). */
   authMethod?: "password" | "passkey";
   /** Records the attempted login name (lowercased, 64 characters) when no user is known: password login only. */
@@ -70,12 +70,15 @@ const collectionDetail = (ctx: AuditContext): AuditDetails | undefined => {
 const CONNECTION_FIELDS = ["name", "adapterId", "host", "port", "databaseName", "username", "options", "password"] as const;
 const DIAGRAM_FIELDS = ["name", "objectIds", "includeDisconnected", "expandDepth", "expandDirection", "maxNodes", "edgeSources", "visibility"] as const;
 const COMPARISON_FIELDS = ["name", "baseConnectionId", "targetConnectionId", "schemaMap", "options"] as const;
+const WORD_FIELDS = ["name", "abbreviation", "englishName", "description", "synonyms", "isClassWord"] as const;
+const DOMAIN_FIELDS = ["name", "group", "dataType", "length", "scale", "description"] as const;
+const TERM_FIELDS = ["name", "columnName", "wordIds", "domainId", "description"] as const;
 const RELATION_FIELDS = ["relationType", "sourceTableId", "sourceColumnId", "targetTableId", "targetColumnId", "label", "note"] as const;
 
-const read = (action: string, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "read", ...extra });
-const write = (action: string, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "write", ...extra });
+const read = (action: AuditAction, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "read", ...extra });
+const write = (action: AuditAction, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "write", ...extra });
 const admin = (action: AuditRule["action"], extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "admin", ...extra });
-const auth = (action: string, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "auth", ...extra });
+const auth = (action: AuditAction, extra: Partial<AuditRule> = {}): AuditRule => ({ action, category: "auth", ...extra });
 
 const CID = `${API}/connections/:cid`;
 
@@ -110,6 +113,9 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/favorites`]: "skip",
   [`GET ${API}/comparisons`]: "skip",
   [`GET ${API}/comparisons/:id`]: "skip",
+  [`GET ${API}/glossary`]: "skip", // the whole dictionary, loaded by the glossary screen and the naming screens
+  [`GET ${API}/glossary/template.xlsx`]: "skip",
+  [`GET ${CID}/naming`]: "skip", // paged violation list (approvals and revocations are recorded)
 
   // ── auth ──────────────────────────────────────────────────────────────
   [`POST ${API}/auth/login`]: auth("auth.login", { failedAction: "auth.login_failed", authMethod: "password", attemptedLogin: true }),
@@ -143,6 +149,24 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`POST ${CID}/semantic/retry`]: admin("semantic.retry"),
   [`GET ${API}/admin/audit`]: admin("audit.view"),
   [`GET ${API}/admin/audit/export`]: admin("audit.export"),
+  // GPTWEB-28: the team glossary is edited by system admins only; values (names, descriptions) are never recorded, only field names and counts.
+  [`POST ${API}/glossary/words`]: admin("glossary.word.create", { details: fieldsOf(WORD_FIELDS), fromResponse: idOf("id") }),
+  [`PUT ${API}/glossary/words/:id`]: admin("glossary.word.update", { target: param("id"), details: fieldsOf(WORD_FIELDS) }),
+  [`DELETE ${API}/glossary/words/:id`]: admin("glossary.word.delete", { target: param("id") }),
+  [`POST ${API}/glossary/domains`]: admin("glossary.domain.create", { details: fieldsOf(DOMAIN_FIELDS), fromResponse: idOf("id") }),
+  [`PUT ${API}/glossary/domains/:id`]: admin("glossary.domain.update", { target: param("id"), details: fieldsOf(DOMAIN_FIELDS) }),
+  [`DELETE ${API}/glossary/domains/:id`]: admin("glossary.domain.delete", { target: param("id") }),
+  [`POST ${API}/glossary/terms`]: admin("glossary.term.create", { details: fieldsOf(TERM_FIELDS), fromResponse: idOf("id") }),
+  [`PUT ${API}/glossary/terms/:id`]: admin("glossary.term.update", { target: param("id"), details: fieldsOf(TERM_FIELDS) }),
+  [`DELETE ${API}/glossary/terms/:id`]: admin("glossary.term.delete", { target: param("id") }),
+  [`POST ${API}/glossary/import`]: admin("glossary.import", {
+    details: (ctx) => {
+      const details: AuditDetails = { mode: ctx.query.mode === "replace" ? "replace" : "merge", dryRun: ctx.query.dryRun === "true" };
+      if (ctx.extra?.format) details.format = ctx.extra.format;
+      if (typeof ctx.extra?.count === "number") details.count = ctx.extra.count;
+      return details;
+    },
+  }),
 
   // ── read ──────────────────────────────────────────────────────────────
   [`GET ${CID}`]: read("connection.view"),
@@ -173,6 +197,8 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/graph`]: read("graph.view", { details: collectionDetail }),
   [`POST ${CID}/graph`]: read("graph.view", { details: collectionDetail }),
   [`GET ${CID}/diagrams/:did/graph`]: read("diagram.graph", { target: param("did") }),
+  [`GET ${API}/glossary/export`]: read("glossary.export", { details: (ctx) => (ctx.query.format === "xlsx" || ctx.query.format === "csv" ? { format: ctx.query.format } : undefined) }),
+  [`GET ${CID}/naming/term-columns`]: read("naming.term_columns", { details: (ctx) => ({ queryLength: typeof ctx.query.term === "string" ? ctx.query.term.length : 0 }) }),
   [`GET ${API}/comparisons/:id/result`]: read("comparison.result", { target: param("id") }),
   [`GET ${API}/comparisons/:id/result/objects/:oid`]: read("comparison.object", { target: param("id") }),
   [`GET ${API}/comparisons/:id/export`]: read("comparison.export", { target: param("id"), details: (ctx) => (ctx.query.format === "xlsx" || ctx.query.format === "md" ? { format: ctx.query.format } : undefined) }),
@@ -189,6 +215,13 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`PUT ${CID}/overlays/columns/:columnId`]: write("overlay.column.update", { target: param("columnId"), details: fieldsOf(["comment", "note", "personalInfo", "encrypted"]) }),
   [`DELETE ${CID}/overlays/columns/:columnId`]: write("overlay.column.delete", { target: param("columnId") }),
   [`POST ${CID}/sensitive/decisions`]: write("sensitive.decide"),
+  [`POST ${CID}/naming/exceptions`]: admin("naming.exception_approve", {
+    details: (ctx) => {
+      const items = bodyObject(ctx).items;
+      return Array.isArray(items) ? { count: items.length } : undefined;
+    },
+  }),
+  [`DELETE ${CID}/naming/exceptions`]: admin("naming.exception_revoke", { target: (ctx) => (typeof ctx.query.columnId === "string" ? ctx.query.columnId.slice(0, 128) : undefined) }),
   [`POST ${CID}/overlays/relations`]: write("relation.create", { details: fieldsOf(RELATION_FIELDS), fromResponse: idOf("id") }),
   [`PUT ${CID}/overlays/relations/:rid`]: write("relation.update", { target: param("rid"), details: fieldsOf(RELATION_FIELDS) }),
   [`DELETE ${CID}/overlays/relations/:rid`]: write("relation.delete", { target: param("rid") }),

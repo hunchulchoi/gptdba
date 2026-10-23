@@ -1,7 +1,7 @@
 import { ConfirmedBadge } from "./sensitive/sensitiveParts";
 import { Link, useSearchParams } from "react-router";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
-import { kindLabels, messages, reasonLabels, semanticMessages as sm } from "../i18n/messages";
+import { kindLabels, messages, namingMessages, reasonLabels, semanticMessages as sm } from "../i18n/messages";
 import { KIND_ORDER, levelAtLeast } from "../lib/levels";
 import { urls } from "../lib/urls";
 import { ApiRequestError } from "../api/http";
@@ -113,6 +113,11 @@ export function SearchPage() {
       {indexing ? (
         <p className="state muted" role="status">
           {messages.searchIndexing}
+        </p>
+      ) : null}
+      {first?.expandedFrom && first.expandedFrom.physical.length > 0 ? (
+        <p className="state muted" role="status">
+          {namingMessages.searchExpanded(first.expandedFrom.query, first.expandedFrom.physical)}
         </p>
       ) : null}
       {semantic === "partial" ? (

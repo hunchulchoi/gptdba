@@ -210,7 +210,7 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
     expect(rows.rows.map((r) => r.table_name)).toEqual(
       [
         "api_tokens", "audit_log", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
-        "connections", "diagrams", "embedding_models", "embeddings", "env_comparisons", "foreign_keys", "indexes", "object_dependencies", "object_overlays",
+        "connections", "diagrams", "embedding_models", "embeddings", "env_comparisons", "foreign_keys", "glossary_domains", "glossary_meta", "glossary_terms", "glossary_words", "indexes", "naming_exceptions", "object_dependencies", "object_overlays",
         "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "search_index_state", "sessions",
         "user_favorites", "users", "virtual_relations", "webauthn_challenges", "webauthn_credentials",
       ].sort(),
@@ -241,7 +241,7 @@ describe.skipIf(!hasTestDatabase)("migration 0008: sensitive column decisions (G
       );
 
       const result = await runMigrations(t.pool, { schema: t.schema });
-      expect(result.applied).toEqual([8]);
+      expect(result.applied[0]).toBe(8);
 
       const rows = await t.pool.query(
         `select column_key, personal_info, sensitive_status, sensitive_category, sensitive_decided_by, sensitive_decided_at is not null as decided from "${t.schema}".column_overlays order by column_key`,
@@ -259,5 +259,54 @@ describe.skipIf(!hasTestDatabase)("migration 0008: sensitive column decisions (G
     } finally {
       await t.drop();
     }
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("migration 0009: glossary and naming exceptions (GPTWEB-28)", () => {
+  let t: TestSchema;
+  beforeAll(async () => {
+    t = await migratedSchema();
+  });
+  afterAll(async () => {
+    await t?.drop();
+  });
+  const q = (sql: string, values: unknown[] = []) => t.pool.query(sql.replaceAll("$S", `"${t.schema}"`), values);
+
+  it("starts the glossary at version 0 in a single meta row", async () => {
+    expect((await q("select glossary_version::int as v from $S.glossary_meta")).rows).toEqual([{ v: 0 }]);
+    await expect(q("insert into $S.glossary_meta (id, glossary_version) values (false, 1)")).rejects.toMatchObject({ code: "23514" });
+    await expect(q("insert into $S.glossary_meta (glossary_version) values (1)")).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("keeps words unique by name and by upper-case abbreviation", async () => {
+    await q("insert into $S.glossary_words (name, abbreviation) values ('고객', 'CUST')");
+    await expect(q("insert into $S.glossary_words (name, abbreviation) values ('고객', 'OTHER')")).rejects.toMatchObject({ code: "23505" });
+    await expect(q("insert into $S.glossary_words (name, abbreviation) values ('손님', 'CUST')")).rejects.toMatchObject({ code: "23505" });
+    await expect(q("insert into $S.glossary_words (name, abbreviation) values ('소문자', 'cust')")).rejects.toMatchObject({ code: "23514" });
+    await expect(q("insert into $S.glossary_words (name, abbreviation) values ('밑줄', 'A_B')")).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("keeps terms unique by name and column name and sets a deleted domain to null", async () => {
+    const domain = (await q("insert into $S.glossary_domains (name, data_type, length) values ('번호V20', 'varchar', 20) returning id")).rows[0].id;
+    const word = (await q("select id from $S.glossary_words where name = '고객'")).rows[0].id;
+    await q("insert into $S.glossary_terms (name, column_name, word_ids, domain_id) values ('고객번호', 'CUST_NO', $1, $2)", [[word], domain]);
+    await expect(q("insert into $S.glossary_terms (name, column_name, word_ids) values ('고객번호', 'X', $1)", [[word]])).rejects.toMatchObject({ code: "23505" });
+    await expect(q("insert into $S.glossary_terms (name, column_name, word_ids) values ('다른', 'CUST_NO', $1)", [[word]])).rejects.toMatchObject({ code: "23505" });
+    await expect(q("insert into $S.glossary_terms (name, column_name, word_ids) values ('빈', 'EMPTY', '{}')")).rejects.toMatchObject({ code: "23514" });
+    await q("delete from $S.glossary_domains where id = $1", [domain]);
+    expect((await q("select domain_id from $S.glossary_terms where name = '고객번호'")).rows).toEqual([{ domain_id: null }]);
+  });
+
+  it("naming exceptions: unique per (connection, column, rule), cascade with the connection, approver set null", async () => {
+    const conn = (await q("insert into $S.connections (name, adapter_id, host, port, database_name, username) values ('n', 'postgres', 'h', 5432, 'd', 'u') returning id")).rows[0].id;
+    const user = (await q("insert into $S.users (login, display_name) values ('approver', 'A') returning id")).rows[0].id;
+    await q("insert into $S.naming_exceptions (connection_id, column_id, rule, reason, approved_by) values ($1, 'c1', 'UNKNOWN_WORD', 'r', $2)", [conn, user]);
+    await expect(q("insert into $S.naming_exceptions (connection_id, column_id, rule, reason) values ($1, 'c1', 'UNKNOWN_WORD', 'r2')", [conn])).rejects.toMatchObject({ code: "23505" });
+    await expect(q("insert into $S.naming_exceptions (connection_id, column_id, rule, reason) values ($1, 'c1', 'NOPE', 'r')", [conn])).rejects.toMatchObject({ code: "23514" });
+    await expect(q("insert into $S.naming_exceptions (connection_id, column_id, rule, reason) values ($1, 'c2', 'UNKNOWN_WORD', '')", [conn])).rejects.toMatchObject({ code: "23514" });
+    await q("delete from $S.users where id = $1", [user]);
+    expect((await q("select approved_by from $S.naming_exceptions")).rows).toEqual([{ approved_by: null }]);
+    await q("delete from $S.connections where id = $1", [conn]);
+    expect((await q("select count(*)::int as n from $S.naming_exceptions")).rows).toEqual([{ n: 0 }]);
   });
 });

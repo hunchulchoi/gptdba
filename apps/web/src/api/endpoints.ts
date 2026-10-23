@@ -11,6 +11,7 @@ import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from
 import type { AuditListResponse } from "@gptdba/core";
 import type { PreviewResponse, SensitiveDecisionsResultDto, SensitiveDecisionsWriteDto } from "@gptdba/core";
 import type { SensitiveColumnsResponse } from "./sensitiveTypes";
+import type { GlossaryImportResultDto, GlossaryResponse, NamingExceptionWriteDto, NamingViolationsResponse, TermColumnsResponse } from "@gptdba/core";
 import type { PasskeyDto, PasskeyListResponse } from "@gptdba/core";
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import type { Http } from "./http";
@@ -34,6 +35,18 @@ export interface AuditFilters {
   from?: string;
   to?: string;
 }
+
+export type GlossaryKind = "words" | "domains" | "terms";
+
+export interface NamingFilters {
+  status?: "open" | "excepted" | "all";
+  rule?: string;
+  severity?: string;
+  schema?: string;
+}
+
+/** `GET /search` response with the GPTWEB-28 term expansion note. */
+export type SearchResponseWithExpansion = SearchResponseDto & { expandedFrom?: { query: string; physical: string[] } };
 
 const base = (cid: string) => `${API}/connections/${enc(cid)}`;
 
@@ -107,6 +120,15 @@ export const paths = {
     `${base(cid)}/sensitive${query({ status: opts.status, schema: opts.schema, category: opts.category, cursor: opts.cursor, limit: opts.limit })}`,
   sensitiveDecisions: (cid: string) => `${base(cid)}/sensitive/decisions`,
   preview: (cid: string, oid: string, opts: { collection?: string; limit?: number } = {}) => `${base(cid)}/objects/${enc(oid)}/preview${query({ collection: opts.collection, limit: opts.limit })}`,
+  // GPTWEB-28: glossary and naming rules
+  glossary: () => `${API}/glossary`,
+  glossaryItem: (kind: GlossaryKind, id?: string, expectedVersion?: number) => `${API}/glossary/${kind}${id ? `/${enc(id)}` : ""}${query({ expectedVersion })}`,
+  glossaryImport: (o: { mode: "merge" | "replace"; dryRun: boolean; kind?: GlossaryKind }) => `${API}/glossary/import${query({ mode: o.mode, dryRun: String(o.dryRun), kind: o.kind })}`,
+  glossaryTemplate: () => `${API}/glossary/template.xlsx`,
+  glossaryExport: (format: "xlsx" | "csv") => `${API}/glossary/export${query({ format })}`,
+  naming: (cid: string, o: NamingFilters & { cursor?: string; limit?: number } = {}) => `${base(cid)}/naming${query({ status: o.status, rule: o.rule, severity: o.severity, schema: o.schema, cursor: o.cursor, limit: o.limit })}`,
+  namingExceptions: (cid: string, o?: { columnId: string; rule: string }) => `${base(cid)}/naming/exceptions${o ? query({ columnId: o.columnId, rule: o.rule }) : ""}`,
+  termColumns: (cid: string, term: string) => `${base(cid)}/naming/term-columns${query({ term })}`,
   // GPTWEB-27: comparison between environments
   comparisons: () => `${API}/comparisons`,
   comparison: (id: string) => `${API}/comparisons/${enc(id)}`,
@@ -186,7 +208,7 @@ export function createApi(http: Http) {
     keys: (cid: string, oid: string, collection?: string) => http.get<KeysResponse>(paths.keys(cid, oid, collection)),
     indexes: (cid: string, oid: string, collection?: string) => http.get<IndexesResponse>(paths.indexes(cid, oid, collection)),
     ddl: (cid: string, oid: string, collection?: string) => http.get<DdlResponse>(paths.ddl(cid, oid, collection)),
-    search: (cid: string, opts: Parameters<typeof paths.search>[1]) => http.get<SearchResponseDto>(paths.search(cid, opts)),
+    search: (cid: string, opts: Parameters<typeof paths.search>[1]) => http.get<SearchResponseWithExpansion>(paths.search(cid, opts)),
     graph: (cid: string, body: GraphQueryDto, collection?: string) => http.post<GraphResponseDto>(paths.graph(cid, collection), body),
     diagrams: (cid: string, scope: "own" | "shared" | "all") => http.get<DiagramListResponse>(paths.diagrams(cid, scope)),
     diagram: (cid: string, did: string) => http.get<DiagramDto>(paths.diagram(cid, did)),
@@ -228,6 +250,19 @@ export function createApi(http: Http) {
     sensitive: (cid: string, opts?: Parameters<typeof paths.sensitive>[1]) => http.get<SensitiveColumnsResponse>(paths.sensitive(cid, opts)),
     writeSensitiveDecisions: (cid: string, body: SensitiveDecisionsWriteDto) => http.post<SensitiveDecisionsResultDto>(paths.sensitiveDecisions(cid), body),
     preview: (cid: string, oid: string, opts?: Parameters<typeof paths.preview>[2]) => http.get<PreviewResponse>(paths.preview(cid, oid, opts)),
+    glossary: () => http.get<GlossaryResponse>(paths.glossary()),
+    createGlossaryItem: (kind: GlossaryKind, body: Record<string, unknown>) => http.post<Record<string, unknown>>(paths.glossaryItem(kind), body),
+    updateGlossaryItem: (kind: GlossaryKind, id: string, body: Record<string, unknown>) => http.put<Record<string, unknown>>(paths.glossaryItem(kind, id), body),
+    deleteGlossaryItem: (kind: GlossaryKind, id: string, expectedVersion: number) => http.delete<void>(paths.glossaryItem(kind, id, expectedVersion)),
+    importGlossary: (file: File, o: { mode: "merge" | "replace"; dryRun: boolean; kind?: GlossaryKind }) => {
+      const form = new FormData();
+      form.append("file", file);
+      return http.upload<GlossaryImportResultDto>(paths.glossaryImport(o), form);
+    },
+    naming: (cid: string, o?: Parameters<typeof paths.naming>[1]) => http.get<NamingViolationsResponse>(paths.naming(cid, o)),
+    approveNamingExceptions: (cid: string, body: NamingExceptionWriteDto) => http.post<unknown>(paths.namingExceptions(cid), body),
+    revokeNamingException: (cid: string, o: { columnId: string; rule: string }) => http.delete<void>(paths.namingExceptions(cid, o)),
+    termColumns: (cid: string, term: string) => http.get<TermColumnsResponse>(paths.termColumns(cid, term)),
     comparisons: () => http.get<EnvComparisonListResponse>(paths.comparisons()),
     createComparison: (body: EnvComparisonWriteDto) => http.post<EnvComparisonDto>(paths.comparisons(), body),
     updateComparison: (id: string, body: EnvComparisonWriteDto) => http.put<EnvComparisonDto>(paths.comparison(id), body),
