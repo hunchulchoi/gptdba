@@ -14,6 +14,7 @@ import {
   DbAdapterCapabilities,
   DbObjectSourceRequest,
   InvalidArgumentError,
+  ObjectDependencyMetadata,
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
@@ -21,7 +22,10 @@ import {
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
+  createReferenceResolver,
+  dependencyId,
   isGptdbaError,
+  normalizeDependencies,
   withOperationContext,
 } from "@gptdba/core";
 import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
@@ -169,6 +173,102 @@ export const POSTGRES_ROUTINE_SQL = `
           and (pg_has_role(p.proowner, 'USAGE') or has_function_privilege(p.oid, 'EXECUTE'))
         order by n.nspname, object_type, p.proname, signature_types
       `;
+
+
+/** One catalog dependency edge (GPTWEB-25): `src` uses `dst`. `*_cls` is the catalog the oid lives in. */
+export interface PostgresDependencyRow {
+  src_cls: "pg_class" | "pg_proc" | "pg_trigger";
+  src_schema: string;
+  src_name: string;
+  /** pg_class.relkind or pg_proc.prokind of the source. */
+  src_sub: string;
+  src_signature?: string[] | null;
+  /** Triggers: the table the trigger is defined on. */
+  src_table?: string | null;
+  dst_cls: "pg_class" | "pg_proc";
+  dst_schema: string;
+  dst_name: string;
+  dst_sub: string;
+  dst_signature?: string[] | null;
+}
+
+/**
+ * Catalog dependencies in one bounded query (never per object). Run inside withCatalogSearchPath so routine signatures
+ * match the collected ids. Edges: views (pg_rewrite -> pg_depend: relations, sequences, routines), triggers (their table
+ * and tgfoid), tables -> sequences (column default `n`, serial/identity ownership `a`/`i`), routines -> relations and
+ * routines (SQL-standard bodies, PG14+; older servers simply record none, so no version check is needed).
+ */
+export const POSTGRES_DEPENDENCY_SQL = `
+with raw_edges as (
+  select 'pg_class' as src_cls, rw.ev_class as src_oid, case when d.refclassid = 'pg_proc'::regclass then 'pg_proc' else 'pg_class' end as dst_cls, d.refobjid as dst_oid
+  from pg_rewrite rw
+  join pg_class v on v.oid = rw.ev_class and v.relkind = 'v'
+  join pg_depend d on d.classid = 'pg_rewrite'::regclass and d.objid = rw.oid
+   and d.refclassid in ('pg_class'::regclass, 'pg_proc'::regclass)
+  where not (d.refclassid = 'pg_class'::regclass and d.refobjid = rw.ev_class)
+  union
+  select 'pg_trigger', t.oid, 'pg_class', t.tgrelid from pg_trigger t where not t.tgisinternal
+  union
+  select 'pg_trigger', t.oid, 'pg_proc', t.tgfoid from pg_trigger t where not t.tgisinternal
+  union
+  select 'pg_class', ad.adrelid, 'pg_class', d.refobjid
+  from pg_depend d
+  join pg_attrdef ad on ad.oid = d.objid
+  join pg_class sc on sc.oid = d.refobjid and sc.relkind = 'S'
+  where d.classid = 'pg_attrdef'::regclass and d.refclassid = 'pg_class'::regclass and d.deptype = 'n'
+  union
+  select 'pg_class', d.refobjid, 'pg_class', d.objid
+  from pg_depend d
+  join pg_class sc on sc.oid = d.objid and sc.relkind = 'S'
+  where d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i') and d.refobjsubid > 0
+  union
+  select 'pg_proc', d.objid, case when d.refclassid = 'pg_proc'::regclass then 'pg_proc' else 'pg_class' end, d.refobjid
+  from pg_depend d
+  where d.classid = 'pg_proc'::regclass and d.refclassid in ('pg_class'::regclass, 'pg_proc'::regclass) and not (d.refclassid = d.classid and d.refobjid = d.objid)
+),
+objs as (
+  select c.oid, 'pg_class' as cls, n.nspname::text as nspname, c.relname::text as name, c.relkind::text as sub,
+         null::text[] as signature, null::text as table_name
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
+  union all
+  select p.oid, 'pg_proc', n.nspname::text, p.proname::text, p.prokind::text,
+         ${postgresIdentityArgumentTypesSql("p.proallargtypes", "p.proargtypes", "p.proargmodes")}, null
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where p.prokind in ('f', 'p') and n.nspname not in ('pg_catalog', 'information_schema')
+  union all
+  select t.oid, 'pg_trigger', tn.nspname::text, t.tgname::text, 't', null, tc.relname::text
+  from pg_trigger t
+  join pg_class tc on tc.oid = t.tgrelid
+  join pg_namespace tn on tn.oid = tc.relnamespace
+  where not t.tgisinternal and tn.nspname not in ('pg_catalog', 'information_schema')
+)
+select e.src_cls, s.nspname as src_schema, s.name as src_name, s.sub as src_sub, s.signature as src_signature, s.table_name as src_table,
+       e.dst_cls, d.nspname as dst_schema, d.name as dst_name, d.sub as dst_sub, d.signature as dst_signature
+from raw_edges e
+join objs s on s.oid = e.src_oid and s.cls = e.src_cls
+join objs d on d.oid = e.dst_oid and d.cls = e.dst_cls
+order by 2, 3, 8, 9
+`;
+
+/** Bodies of the languages whose dependencies the catalog cannot know (PL/pgSQL, SQL-language functions without a SQL-standard body). */
+export const POSTGRES_ROUTINE_BODY_SQL = `
+select n.nspname as schema_name, p.proname as object_name,
+       case p.prokind when 'p' then 'PROCEDURE' else 'FUNCTION' end as object_type,
+       ${postgresIdentityArgumentTypesSql("p.proallargtypes", "p.proargtypes", "p.proargmodes")} as signature_types,
+       left(p.prosrc, 1000000) as body
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+join pg_language l on l.oid = p.prolang
+where p.prokind in ('f', 'p') and l.lanname in ('plpgsql', 'sql')
+  and n.nspname not in ('pg_catalog', 'information_schema')
+  and p.prosrc <> ''
+order by n.nspname, object_type, p.proname, signature_types
+`;
+
+export interface PostgresRoutineBodyRow extends PostgresSchemaObjectRow {
+  body: string | null;
+}
 
 /** SQL expression: ` SERVER x OPTIONS (...)` for the foreign table `ro` (empty when the catalog row is missing). */
 const POSTGRES_FOREIGN_SERVER_CLAUSE_SQL = `coalesce((select format(' SERVER %I', fs.srvname)
@@ -422,6 +522,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true,
     indexes: true,
+    dependencies: { catalog: ["view", "trigger", "table", "function", "procedure"], parsed: ["function", "procedure"] },
     supportedVersions: "11+ (information_schema.routines reports PROCEDURE from 11; developed against 15)",
   };
 
@@ -552,8 +653,10 @@ export class PostgresAdapter implements DatabaseAdapter {
         order by schema_name, object_type, object_name, table_name
       `);
       const schemaObjectResult = { rows: [...routineResult.rows, ...otherObjectResult.rows] };
+      const dependencyResult = await withCatalogSearchPath(client, () => client.query<PostgresDependencyRow>(POSTGRES_DEPENDENCY_SQL));
+      const bodyResult = await withCatalogSearchPath(client, () => client.query<PostgresRoutineBodyRow>(POSTGRES_ROUTINE_BODY_SQL));
 
-      return normalizePostgresMetadataRows(
+      const metadata = normalizePostgresMetadataRows(
         spec.database,
         result.rows,
         versionResult.rows[0]?.version,
@@ -562,6 +665,7 @@ export class PostgresAdapter implements DatabaseAdapter {
         indexResult.rows,
         schemaObjectResult.rows,
       );
+      return { ...metadata, dependencies: normalizePostgresDependencies(metadata, dependencyResult.rows, bodyResult.rows) };
     });
   }
 
@@ -767,6 +871,61 @@ export function normalizePostgresMetadataRows(
     foreignKeys: normalizePostgresForeignKeys(foreignKeyRows),
     indexes: normalizePostgresIndexes(indexRows),
   };
+}
+
+function postgresDependencyEndId(
+  cls: "pg_class" | "pg_proc" | "pg_trigger",
+  schema: string,
+  name: string,
+  sub: string,
+  signature: string[] | null | undefined,
+  tableName: string | null | undefined,
+): string | undefined {
+  if (cls === "pg_class") {
+    return sub === "S" ? schemaObjectMetadataId("sequence", { schema_name: schema, object_name: name, object_type: "SEQUENCE" }) : tableMetadataId(schema, name);
+  }
+  if (cls === "pg_proc") {
+    if (!signature) return undefined;
+    const kind = sub === "p" ? "procedure" : "function";
+    return schemaObjectMetadataId(kind, { schema_name: schema, object_name: name, object_type: kind === "procedure" ? "PROCEDURE" : "FUNCTION", signature_types: signature });
+  }
+  if (!tableName) return undefined;
+  return schemaObjectMetadataId("trigger", { schema_name: schema, object_name: name, object_type: "TRIGGER", table_name: tableName });
+}
+
+/**
+ * Catalog edges (pg_depend & co.) plus edges parsed from PL/pgSQL / SQL routine bodies, canonicalized against the
+ * collected objects: edges to uncollected objects (other schemas, materialized views, extension members) are dropped.
+ */
+export function normalizePostgresDependencies(
+  metadata: DatabaseMetadata,
+  edgeRows: PostgresDependencyRow[],
+  bodyRows: PostgresRoutineBodyRow[],
+): ObjectDependencyMetadata[] {
+  const edges: ObjectDependencyMetadata[] = [];
+  for (const row of edgeRows) {
+    // Sources: views (v), tables (r, p, f), routines (f, p) and triggers; materialized views and indexes are not sources.
+    if (row.src_cls === "pg_class" && !["v", "r", "p", "f"].includes(row.src_sub)) continue;
+    const sourceObjectId = postgresDependencyEndId(row.src_cls, row.src_schema, row.src_name, row.src_sub, row.src_signature, row.src_table);
+    const targetObjectId = postgresDependencyEndId(row.dst_cls, row.dst_schema, row.dst_name, row.dst_sub, row.dst_signature, undefined);
+    if (sourceObjectId && targetObjectId) {
+      edges.push({ id: dependencyId(sourceObjectId, targetObjectId), sourceObjectId, targetObjectId, origin: "catalog" });
+    }
+  }
+
+  const schemaNameById = new Map(metadata.schemas.map((schema) => [schema.id, schema.name]));
+  const candidates = metadata.objects
+    .filter((object) => object.kind !== "trigger" && schemaNameById.has(object.schemaId))
+    .map((object) => ({ id: object.id, schemaName: schemaNameById.get(object.schemaId)!, name: object.name, kind: object.kind }));
+  const resolve = createReferenceResolver(candidates, "postgres");
+  for (const row of bodyRows) {
+    if (!row.body || !row.signature_types) continue;
+    const sourceObjectId = schemaObjectMetadataId(row.object_type === "PROCEDURE" ? "procedure" : "function", row);
+    for (const targetObjectId of resolve(row.body, row.schema_name, sourceObjectId)) {
+      edges.push({ id: dependencyId(sourceObjectId, targetObjectId), sourceObjectId, targetObjectId, origin: "parsed" });
+    }
+  }
+  return normalizeDependencies(edges, new Set(metadata.objects.map((object) => object.id)));
 }
 
 function normalizePostgresPrimaryKeys(rows: PostgresPrimaryKeyRow[]): DatabaseMetadata["primaryKeys"] {

@@ -11,7 +11,8 @@ import { NameForm } from "./NameForm";
 import { useAroundGraph, useCreateDiagram } from "./erdQueries";
 
 const DEFAULT_MAX_NODES = 80;
-const EDGE_SOURCES = ["explicit", "semantic"] as ("explicit" | "semantic")[];
+type EdgeSource = "explicit" | "semantic" | "dependency";
+const edgeSources = (dependencies: boolean): EdgeSource[] => (dependencies ? ["explicit", "semantic", "dependency"] : ["explicit", "semantic"]);
 
 export function parseDepth(raw: string | null): Depth {
   return raw === "0" ? 0 : raw === "2" ? 2 : 1;
@@ -39,19 +40,21 @@ function AroundScreen({ cid, oid, depth, path }: { cid: string; oid: string; dep
   const rawDir = params.get("dir");
   const direction: Direction = rawDir === "in" || rawDir === "out" ? rawDir : "both";
   const disconnected = params.get("disc") !== "0";
+  const dependencies = params.get("dep") === "1";
   const [saving, setSaving] = useState(false);
   const [prompt, setPrompt] = useState(false);
   const create = useCreateDiagram(cid);
-  const graph = useAroundGraph(cid, { objectIds: [oid], expandDepth: depth, expandDirection: direction, maxNodes: DEFAULT_MAX_NODES, includeDisconnected: disconnected, edgeSources: EDGE_SOURCES }, col);
+  const graph = useAroundGraph(cid, { objectIds: [oid], expandDepth: depth, expandDirection: direction, maxNodes: DEFAULT_MAX_NODES, includeDisconnected: disconnected, edgeSources: edgeSources(dependencies) }, col);
   const seed = graph.data?.nodes.find((n) => n.id === oid);
   useRegisterTab(seed ? messages.erdTabTitle(seed.name) : undefined);
 
-  const go = (d: Depth, dir: Direction = direction, disc: boolean = disconnected) => navigate(urls.erd(cid, oid, d, col, { dir, disc }));
+  const go = (d: Depth, dir: Direction = direction, disc: boolean = disconnected, dep: boolean = dependencies) => navigate(urls.erd(cid, oid, d, col, { dir, disc, dep }));
   const setDirection = (dir: Direction) => go(depth, dir, disconnected);
   const setDisconnected = (disc: boolean) => go(depth, direction, disc);
+  const setDependencies = (dep: boolean) => go(depth, direction, disconnected, dep);
   const save = (name: string) =>
     create.mutate(
-      { name, objectIds: [oid], expandDepth: depth, expandDirection: direction, includeDisconnected: disconnected, maxNodes: DEFAULT_MAX_NODES, edgeSources: EDGE_SOURCES, visibility: "private" },
+      { name, objectIds: [oid], expandDepth: depth, expandDirection: direction, includeDisconnected: disconnected, maxNodes: DEFAULT_MAX_NODES, edgeSources: edgeSources(dependencies), visibility: "private" },
       { onSuccess: (dto) => navigate(urls.diagram(cid, dto.id, col)) },
     );
 
@@ -80,6 +83,8 @@ function AroundScreen({ cid, oid, depth, path }: { cid: string; oid: string; dep
         onDepth={(d) => go(d)}
         onDirection={setDirection}
         onDisconnected={setDisconnected}
+        dependencies={dependencies}
+        onDependencies={setDependencies}
         onAddNeighbours={() => {
           setPrompt(true);
           setSaving(true);

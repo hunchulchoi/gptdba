@@ -1,7 +1,7 @@
 import { InvalidArgumentError } from "../errors";
 
 export type DiagramVisibility = "private" | "shared";
-export type DiagramEdgeSource = "explicit" | "inferred" | "semantic";
+export type DiagramEdgeSource = "explicit" | "inferred" | "semantic" | "dependency";
 export type DiagramExpandDirection = "both" | "in" | "out";
 
 export const MAX_DIAGRAM_OBJECTS = 500;
@@ -56,7 +56,7 @@ export interface LayoutPatch {
 
 export const EMPTY_DIAGRAM_LAYOUT: Readonly<DiagramLayout> = Object.freeze({ positions: {}, viewport: null, expanded: {} });
 
-const EDGE_SOURCES: readonly DiagramEdgeSource[] = ["explicit", "inferred", "semantic"];
+const EDGE_SOURCES: readonly DiagramEdgeSource[] = ["explicit", "inferred", "semantic", "dependency"];
 const DIRECTIONS: readonly DiagramExpandDirection[] = ["both", "in", "out"];
 
 /** Fills defaults and validates; the same rules the PostgreSQL CHECK constraints enforce. */
@@ -83,7 +83,7 @@ export function normalizeDiagramDefinition(input: DiagramDefinitionInput): Diagr
   }
   const edgeSources = [...new Set(input.edgeSources ?? (["explicit", "semantic"] as DiagramEdgeSource[]))];
   if (edgeSources.some((source) => !EDGE_SOURCES.includes(source))) {
-    throw new InvalidArgumentError("edgeSources may only contain explicit, inferred and semantic");
+    throw new InvalidArgumentError("edgeSources may only contain explicit, inferred, semantic and dependency");
   }
   const visibility = input.visibility ?? "private";
   if (visibility !== "private" && visibility !== "shared") {

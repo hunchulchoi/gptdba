@@ -1,5 +1,5 @@
 import type { GraphColumnDto, GraphEdgeDto, GraphNodeDto, GraphQueryDto, GraphResponseDto } from "../api/contracts";
-import type { ColumnMetadata, ForeignKeyMetadata, PrimaryKeyMetadata, RelationalSchemaObjectMetadata } from "../domain/types";
+import type { ColumnMetadata, ForeignKeyMetadata, ObjectDependencyMetadata, PrimaryKeyMetadata, RelationalSchemaObjectMetadata } from "../domain/types";
 import type { OverlayRelation } from "../ports/overlayRepository";
 
 /**
@@ -15,6 +15,8 @@ export interface ErdGraphSource {
   getForeignKeys(ids: string[]): Promise<ForeignKeyMetadata[]>;
   /** All overlay relations (virtual FKs and semantic links) of the connection. Called at most once. */
   getRelations(): Promise<OverlayRelation[]>;
+  /** Collected dependency edges (GPTWEB-25) touching any of `ids`, as source or target. Only called when `dependency` is requested. */
+  getDependencies(ids: string[]): Promise<ObjectDependencyMetadata[]>;
   getColumns(ids: string[]): Promise<Record<string, ColumnMetadata[]>>;
   getPrimaryKeys(ids: string[]): Promise<Record<string, PrimaryKeyMetadata[]>>;
 }
@@ -23,7 +25,7 @@ export type ErdGraphResult = Omit<GraphResponseDto, "connectionId" | "collection
 
 interface Link {
   id: string;
-  kind: "fk" | "virtual_fk" | "semantic";
+  kind: "fk" | "virtual_fk" | "semantic" | "dependency";
   source: string;
   target: string;
   sourceColumnIds: string[];
@@ -41,6 +43,7 @@ const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
  * - Expansion walks collected foreign keys (and overlay relations when `semantic` is requested) breadth first for
  *   `expandDepth` hops in `expandDirection` (out = the node references the neighbour, in = the neighbour references
  *   the node). It stops adding nodes at `maxNodes` and then reports `truncated`. `inferred` is not computed.
+ * - `dependency` adds dependency edges between drawn nodes only; it never adds nodes (no expansion along dependencies).
  * - `includeDisconnected: false` removes only expanded nodes that have no edge to a drawn node.
  * - Edges are drawn only between drawn nodes; their ids are the FK / relation ids and are unique in the result.
  */
@@ -129,6 +132,11 @@ export async function buildErdGraph(source: ErdGraphSource, query: GraphQueryDto
     }
   }
   links.push(...semanticLinks);
+  if (query.edgeSources.includes("dependency") && drawnIds.length > 0) {
+    for (const dependency of await source.getDependencies(drawnIds)) {
+      links.push({ id: dependency.id, kind: "dependency", source: dependency.sourceObjectId, target: dependency.targetObjectId, sourceColumnIds: [], targetColumnIds: [], label: dependency.origin });
+    }
+  }
 
   const usedIds = new Set<string>();
   const edges: GraphEdgeDto[] = [];

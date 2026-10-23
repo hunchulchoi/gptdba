@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from "react-router";
 import type { DiagramLayout, GraphEdgeDto, GraphNodeDto, GraphResponseDto, LayoutPatch } from "@gptdba/core";
 import { useEnv, useTabs } from "../../context";
-import { kindLabels, messages } from "../../i18n/messages";
+import { dependencyMessages, kindLabels, messages } from "../../i18n/messages";
 import { layoutWithFixed, nodeSize, type Positions } from "../../lib/erdLayout";
 import { loadErdState, saveErdState, type ErdViewState } from "../../lib/erdState";
 import { urls } from "../../lib/urls";
@@ -21,8 +21,9 @@ const EDGE_KINDS: { kind: EdgeKind; label: string }[] = [
   { kind: "fk", label: messages.erdEdgeFk },
   { kind: "virtual_fk", label: messages.erdEdgeVirtualFk },
   { kind: "semantic", label: messages.erdEdgeSemantic },
+  { kind: "dependency", label: dependencyMessages.erdLegend },
 ];
-const DASH: Record<EdgeKind, string | undefined> = { fk: undefined, virtual_fk: "7 4", semantic: "2 4", inferred: "1 3" };
+const DASH: Record<EdgeKind, string | undefined> = { fk: undefined, virtual_fk: "7 4", semantic: "2 4", inferred: "1 3", dependency: "10 3 2 3" };
 
 export interface WorkspaceProps {
   cid: string;
@@ -44,6 +45,9 @@ export interface WorkspaceProps {
   onDepth: (d: Depth) => void;
   onDirection: (d: Direction) => void;
   onDisconnected: (v: boolean) => void;
+  /** Dependency edges (GPTWEB-25) are drawn; off by default. */
+  dependencies: boolean;
+  onDependencies: (v: boolean) => void;
   onAddNeighbours: (nodeId: string) => void;
   /** Remove objects from the definition (owner only). */
   onRemove?: (ids: string[]) => void;
@@ -251,6 +255,9 @@ function Inner(props: WorkspaceProps) {
         <label>
           <input type="checkbox" checked={props.includeDisconnected} disabled={props.controlsDisabled} onChange={(e) => props.onDisconnected(e.target.checked)} /> {messages.erdShowDisconnected}
         </label>
+        <label>
+          <input type="checkbox" checked={props.dependencies} disabled={props.controlsDisabled} onChange={(e) => props.onDependencies(e.target.checked)} /> {dependencyMessages.erdEdge}
+        </label>
         <button type="button" onClick={() => void relayout()}>
           {messages.erdRelayout}
         </button>
@@ -258,7 +265,7 @@ function Inner(props: WorkspaceProps) {
           {messages.erdFit}
         </button>
         <span className="erd-tool-group" role="group" aria-label={messages.erdLegend}>
-          {EDGE_KINDS.map(({ kind, label }) => (
+          {EDGE_KINDS.filter(({ kind }) => kind !== "dependency" || props.dependencies).map(({ kind, label }) => (
             <label key={kind} className="erd-legend-item">
               <input type="checkbox" checked={!hidden.includes(kind)} onChange={(e) => setHidden((h) => (e.target.checked ? h.filter((k) => k !== kind) : [...h, kind]))} />
               <svg width="28" height="8" aria-hidden="true">

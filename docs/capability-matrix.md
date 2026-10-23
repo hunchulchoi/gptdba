@@ -22,6 +22,19 @@ regenerate with `UPDATE_CAPABILITY_MATRIX=1 npm test -w @gptdba/adapters`. A tes
 | Data preview | yes | yes | yes |
 | Foreign keys | yes | yes | yes |
 | Indexes | yes | yes | yes |
+| Dependencies: table | no | catalog | no |
+| Dependencies: view | catalog | catalog | parsed |
+| Dependencies: procedure | catalog | catalog+parsed | parsed |
+| Dependencies: function | catalog | catalog+parsed | parsed |
+| Dependencies: package | catalog | no | no |
+| Dependencies: trigger | catalog | catalog | catalog |
+| Dependencies: sequence | no | no | no |
+
+## Dependencies
+
+`catalog` = the database tracks the dependency (Oracle `ALL_DEPENDENCIES`, PostgreSQL `pg_depend`/`pg_rewrite`/`pg_trigger`).
+`parsed` = extracted from the object's definition text; dynamic SQL is missed and a same-named token can be misread, so the UI marks these as estimates.
+`catalog+parsed` = catalog where the database records it (PostgreSQL SQL-standard function bodies), parsed otherwise (PL/pgSQL). `no` = not collected.
 
 ## Supported versions
 

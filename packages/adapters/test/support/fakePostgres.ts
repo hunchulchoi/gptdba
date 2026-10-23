@@ -1,5 +1,5 @@
 import { AdapterScenario } from "@gptdba/core/testing";
-import { POSTGRES_METADATA_SQL, POSTGRES_OBJECT_SOURCE_SQL, PostgresClientConfig, PostgresClientLike } from "../../src/postgresAdapter";
+import { POSTGRES_DEPENDENCY_SQL, POSTGRES_METADATA_SQL, POSTGRES_OBJECT_SOURCE_SQL, POSTGRES_ROUTINE_BODY_SQL, PostgresClientConfig, PostgresClientLike } from "../../src/postgresAdapter";
 
 export const PG_PASSWORD = "pg-s3cr3t-pw";
 
@@ -25,6 +25,17 @@ const ROWS_BY_QUERY: [(sql: string) => boolean, unknown[]][] = [
   // exact-match first: the object-source SQL mentions constraints, indexes and pg_proc too
   [(sql) => sql === POSTGRES_OBJECT_SOURCE_SQL, [{ source: "CREATE TABLE public.orders (\n  id integer NOT NULL\n);" }]],
   [(sql) => sql === POSTGRES_METADATA_SQL, METADATA_ROWS],
+  [
+    (sql) => sql === POSTGRES_DEPENDENCY_SQL,
+    [
+      { src_cls: "pg_class", src_schema: "public", src_name: "order_summary", src_sub: "v", dst_cls: "pg_class", dst_schema: "public", dst_name: "orders", dst_sub: "r" },
+      { src_cls: "pg_class", src_schema: "public", src_name: "orders", src_sub: "r", dst_cls: "pg_class", dst_schema: "public", dst_name: "order_seq", dst_sub: "S" },
+    ],
+  ],
+  [
+    (sql) => sql === POSTGRES_ROUTINE_BODY_SQL,
+    [{ schema_name: "public", object_name: "refresh_orders", object_type: "FUNCTION", signature_types: [], body: "begin delete from customers; end" }],
+  ],
   [(sql) => sql.includes("select version()"), [{ version: "PostgreSQL 15.4 (Debian) on aarch64-unknown-linux-gnu" }]],
   [
     (sql) => sql.includes("contype = 'f'"),

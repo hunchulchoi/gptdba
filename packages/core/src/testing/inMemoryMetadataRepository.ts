@@ -1,4 +1,5 @@
 import { inferSchemaForeignKeys } from "../domain/inferForeignKeys";
+import { normalizeDependencies } from "../domain/dependencies";
 import { isRelationalObject, normalizeDatabaseMetadata } from "../domain/schemaObjects";
 import {
   ColumnMetadata,
@@ -6,6 +7,7 @@ import {
   ErdGraph,
   ForeignKeyMetadata,
   IndexMetadata,
+  ObjectDependencyMetadata,
   PrimaryKeyMetadata,
   RelationalSchemaObjectMetadata,
   SchemaMetadata,
@@ -72,7 +74,7 @@ export class InMemoryMetadataRepository implements MetadataRepository {
         completedAt: run.completedAt ?? new Date().toISOString(),
       },
       // Deep copy so later caller mutation cannot change a published collection.
-      metadata: sortObjectsById(structuredClone(normalizeDatabaseMetadata(metadata))),
+      metadata: withNormalizedDependencies(sortObjectsById(structuredClone(normalizeDatabaseMetadata(metadata)))),
     };
     // Single reassignment = atomic publish.
     this.collections.set(connectionId, [...existing, stored]);
@@ -125,6 +127,12 @@ class InMemoryConnectionReader implements ConnectionMetadataReader {
   async getSchemaObject(id: string, opts: ReadOptions = {}): Promise<Versioned<SchemaObjectMetadata | undefined>> {
     const { collectionId, metadata } = this.resolve(opts);
     return this.versioned(collectionId, metadata.objects.find((object) => object.id === id));
+  }
+
+  async getSchemaObjects(ids: string[], opts: ReadOptions = {}): Promise<Versioned<SchemaObjectMetadata[]>> {
+    const { collectionId, metadata } = this.resolve(opts);
+    const wanted = new Set(ids);
+    return this.versioned(collectionId, metadata.objects.filter((object) => wanted.has(object.id)));
   }
 
   async listRelationalObjects(query: RelationalObjectQuery = {}): Promise<VersionedPage<RelationalSchemaObjectMetadata>> {
@@ -298,6 +306,19 @@ class InMemoryConnectionReader implements ConnectionMetadataReader {
     });
   }
 
+  async getDependencies(
+    objectIds: string[],
+    direction: "out" | "in" | "both",
+    opts: ReadOptions = {},
+  ): Promise<Versioned<{ collected: boolean; edges: ObjectDependencyMetadata[] }>> {
+    const { collectionId, metadata } = this.resolve(opts);
+    const wanted = new Set(objectIds);
+    const edges = (metadata.dependencies ?? []).filter(
+      (edge) => ((direction === "out" || direction === "both") && wanted.has(edge.sourceObjectId)) || ((direction === "in" || direction === "both") && wanted.has(edge.targetObjectId)),
+    );
+    return this.versioned(collectionId, { collected: metadata.dependencies !== undefined, edges });
+  }
+
   /** Newest completedAt first; equal timestamps resolve to the later save. */
   private sorted(): StoredCollection[] {
     return this.load()
@@ -365,6 +386,14 @@ function parseCursor(cursor: string | undefined): { collectionId: string; offset
 
 function sortObjectsById(metadata: DatabaseMetadata): DatabaseMetadata {
   metadata.objects.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return metadata;
+}
+
+/** `dependencies` stays undefined when the caller did not collect them; otherwise it is the canonical edge set. */
+function withNormalizedDependencies(metadata: DatabaseMetadata): DatabaseMetadata {
+  if (metadata.dependencies !== undefined) {
+    metadata.dependencies = normalizeDependencies(metadata.dependencies, new Set(metadata.objects.map((object) => object.id)));
+  }
   return metadata;
 }
 

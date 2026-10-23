@@ -26,13 +26,16 @@ export const urls = {
   diagrams: (cid: string) => `/c/${enc(cid)}/d`,
   diagram: (cid: string, did: string, col?: string | null) => withCollection(`/c/${enc(cid)}/d/${enc(did)}`, col),
   /** Ad-hoc ERD around one object (not saved). */
-  erd: (cid: string, oid: string, depth: 0 | 1 | 2 = 1, col?: string | null, view: { dir?: string; disc?: boolean } = {}) => {
+  erd: (cid: string, oid: string, depth: 0 | 1 | 2 = 1, col?: string | null, view: { dir?: string; disc?: boolean; dep?: boolean } = {}) => {
     const params = new URLSearchParams({ around: oid, depth: String(depth) });
     if (view.dir && view.dir !== "both") {
       params.set("dir", view.dir);
     }
     if (view.disc === false) {
       params.set("disc", "0");
+    }
+    if (view.dep) {
+      params.set("dep", "1");
     }
     if (col) {
       params.set("collection", col);

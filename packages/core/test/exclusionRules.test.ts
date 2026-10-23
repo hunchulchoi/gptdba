@@ -151,6 +151,19 @@ describe("filterMetadataByExclusionRules", () => {
     expect(result.metadata.schemas).toHaveLength(2);
   });
 
+  it("drops dependency edges that touch an excluded object and keeps the rest (GPTWEB-25)", () => {
+    const metadata = sample();
+    const edge = (from: string, to: string) => ({ id: `dep:${from}->${to}`, sourceObjectId: from, targetObjectId: to, origin: "catalog" as const });
+    metadata.dependencies = [edge("trigger:public.trg", "table:public.tmp_scratch"), edge("table:public.orders", "table:public.tmp_scratch"), edge("table:public.orders", "sequence:public.seq")];
+
+    const result = filterMetadataByExclusionRules(metadata, { tableIds: [], patterns: ["^public\\.tmp_"] });
+
+    expect(result.metadata.dependencies?.map((d) => d.id)).toEqual(["dep:table:public.orders->sequence:public.seq"]);
+    expect(metadata.dependencies).toHaveLength(3);
+    // no dependency data stays "not collected"
+    expect(filterMetadataByExclusionRules(sample(), { tableIds: [], patterns: ["^public\\.tmp_"] }).metadata.dependencies).toBeUndefined();
+  });
+
   it("matches the pattern against the qualified name, not the bare name", () => {
     const byBare = filterMetadataByExclusionRules(sample(), { tableIds: [], patterns: ["^log$"] });
     expect(byBare.excludedObjectCount).toBe(0);

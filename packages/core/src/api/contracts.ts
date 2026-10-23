@@ -1,6 +1,6 @@
 import type { CollectionStatus } from "../ports/collectionJobs";
 import type { DiagramDefinition, DiagramLayout } from "../domain/diagram";
-import type { ErdGraph, ForeignKeyMetadata, IndexMetadata, PrimaryKeyMetadata, SchemaObjectKind } from "../domain/types";
+import type { DependencyOrigin, ErdGraph, ForeignKeyMetadata, IndexMetadata, PrimaryKeyMetadata, SchemaObjectKind } from "../domain/types";
 
 /** Uniform error body returned by every non-2xx API response. */
 export interface ApiError {
@@ -285,7 +285,8 @@ export interface GraphQueryDto {
   maxNodes: number;
   /** Keep picked objects that have no edge to any other drawn node (default true). */
   includeDisconnected: boolean;
-  edgeSources: ("explicit" | "inferred" | "semantic")[];
+  /** `dependency` draws catalog/parsed dependency edges between drawn nodes (no expansion along them). */
+  edgeSources: ("explicit" | "inferred" | "semantic" | "dependency")[];
 }
 
 export interface GraphColumnDto {
@@ -311,9 +312,10 @@ export interface GraphNodeDto {
 
 /**
  * `fk` = foreign key collected from the database; `virtual_fk` = team overlay relation declared as a FK;
- * `semantic` = team overlay relation that is not a key; `inferred` = name-based guess (only when requested and supported).
+ * `semantic` = team overlay relation that is not a key; `inferred` = name-based guess (only when requested and supported);
+ * `dependency` = source uses target (view reads table, ...); `label` is "catalog" or "parsed".
  */
-export type GraphEdgeKind = "fk" | "virtual_fk" | "semantic" | "inferred";
+export type GraphEdgeKind = "fk" | "virtual_fk" | "semantic" | "inferred" | "dependency";
 
 export interface GraphEdgeDto {
   /** Unique within the response (FK id or relation id, never derived from labels). */
@@ -492,6 +494,8 @@ export interface AdapterInfoDto {
     dataPreview: boolean;
     foreignKeys: boolean;
     indexes: boolean;
+    /** Kinds whose outgoing dependencies are collected, per origin (GPTWEB-25). */
+    dependencies: { catalog: SchemaObjectKind[]; parsed: SchemaObjectKind[] };
   };
 }
 
@@ -601,4 +605,32 @@ export interface ObjectChangesResponse {
   keys: KeyChangeDto[];
   /** True when the object exists in the compared collections but nothing about it differs (everything above is empty). `object.change` is then meaningless. */
   unchanged?: boolean;
+}
+
+// ── GPTWEB-25: object dependencies ────────────────────────────────────────────────────────────────────────────
+
+export interface DependencyItemDto {
+  /** The other object (what this one uses, or what uses this one). */
+  object: ObjectSummaryDto;
+  origin: DependencyOrigin;
+  /** 1 = direct; 2..3 = reached through that many dependency hops (usedBy only, when `depth` > 1). */
+  depth: number;
+  /** For depth > 1: id of the object one hop closer to the requested object. */
+  viaObjectId?: string;
+}
+
+/** `GET /objects/:oid/dependencies?depth=1..3`. */
+export interface ObjectDependenciesResponse extends CollectionScoped {
+  objectId: string;
+  /** Direct dependencies of this object (always depth 1), ordered by kind, schema, name. */
+  uses: DependencyItemDto[];
+  /** Objects that depend on this one, breadth-first up to `depth` (each object once, at its smallest depth). */
+  usedBy: DependencyItemDto[];
+  /** True when `usedBy` stopped at the item cap (500). */
+  truncated: boolean;
+  /**
+   * What the connection's adapter collects. `collected` false = this collection has no dependency data at all
+   * (collected before GPTWEB-25, or imported) — the web says "다시 수집하면 표시됩니다" instead of "없음".
+   */
+  support: { collected: boolean; catalogKinds: SchemaObjectKind[]; parsedKinds: SchemaObjectKind[] };
 }

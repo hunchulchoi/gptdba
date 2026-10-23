@@ -53,7 +53,7 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
     s.fake.onCollect = async () => generatedMetadata(4);
     s.fake.onTest = async () => ({ ok: true, message: "Connection successful" });
     s.fake.onSource = async (c) => `CREATE ${c.request?.objectKind} ${c.request?.schemaName}.${c.request?.objectName};`;
-    s.fake.capabilities = { objectKinds: ["table", "view"], sourceKinds: ["table", "view"], dataPreview: true, foreignKeys: true, indexes: true };
+    s.fake.capabilities = { objectKinds: ["table", "view"], sourceKinds: ["table", "view"], dataPreview: true, foreignKeys: true, indexes: true, dependencies: { catalog: ["view"], parsed: ["function"] } };
   };
 
   it("declares the right access level on every new route", () => {

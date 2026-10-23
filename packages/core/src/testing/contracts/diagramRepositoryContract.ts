@@ -61,6 +61,15 @@ export function describeDiagramRepositoryContract(name: string, makeRepo: () => 
         expect(await repo.getDiagram(cid("create"), diagram.id, alice())).toEqual(diagram);
       });
 
+      it("stores the dependency edge source and returns it unchanged (GPTWEB-25)", async () => {
+        const created = await repo.createDiagram(cid("create"), alice(), { name: "deps", edgeSources: ["explicit", "dependency"] });
+
+        expect(created.edgeSources).toEqual(["explicit", "dependency"]);
+        expect((await repo.getDiagram(cid("create"), created.id, alice()))?.edgeSources).toEqual(["explicit", "dependency"]);
+        const updated = await repo.updateDiagram(cid("create"), created.id, alice(), { edgeSources: ["dependency"] }, created.version);
+        expect(updated.edgeSources).toEqual(["dependency"]);
+      });
+
       it("rejects invalid definitions", async () => {
         const bad = (input: Parameters<DiagramRepository["createDiagram"]>[2]) => expect(repo.createDiagram(cid("create"), alice(), input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
         await bad({ name: "   " });

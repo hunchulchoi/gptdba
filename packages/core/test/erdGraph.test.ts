@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnMetadata, ForeignKeyMetadata, GraphQueryDto, OverlayRelation, PrimaryKeyMetadata, RelationalSchemaObjectMetadata } from "../src";
+import type { ColumnMetadata, ForeignKeyMetadata, GraphQueryDto, ObjectDependencyMetadata, OverlayRelation, PrimaryKeyMetadata, RelationalSchemaObjectMetadata } from "../src";
 import { ErdGraphSource, buildErdGraph } from "../src";
 
 const table = (name: string, kind: "table" | "view" = "table"): RelationalSchemaObjectMetadata =>
@@ -31,6 +31,7 @@ interface Fixture {
   views?: string[];
   fks?: ForeignKeyMetadata[];
   relations?: OverlayRelation[];
+  dependencies?: ObjectDependencyMetadata[];
   /** Ids that exist but are not relational (never returned by getObjects). */
 }
 
@@ -51,6 +52,11 @@ function source(f: Fixture): ErdGraphSource & { calls: string[] } {
       calls.push("fks");
       const set = new Set(ids);
       return fks.filter((k) => set.has(k.sourceTableId) || set.has(k.targetTableId));
+    },
+    async getDependencies(ids) {
+      calls.push("deps");
+      const set = new Set(ids);
+      return (f.dependencies ?? []).filter((d) => set.has(d.sourceObjectId) || set.has(d.targetObjectId));
     },
     async getRelations() {
       calls.push("relations");
@@ -229,5 +235,33 @@ describe("buildErdGraph", () => {
     expect(r.nodes).toHaveLength(500);
     expect(r.edges).toHaveLength(499);
     expect(src.calls.length).toBeLessThan(20);
+  });
+
+  describe("dependency edges (GPTWEB-25)", () => {
+    const dep = (from: string, to: string, origin: "catalog" | "parsed" = "catalog"): ObjectDependencyMetadata => ({
+      id: `dep:view:public.${from}->${id(to)}`,
+      sourceObjectId: `view:public.${from}`,
+      targetObjectId: id(to),
+      origin,
+    });
+    const withView: Fixture = { tables: ["a", "b"], views: ["v"], dependencies: [dep("v", "a"), dep("v", "b", "parsed")] };
+    const only = (edgeSources: GraphQueryDto["edgeSources"]) => query({ objectIds: ["view:public.v", id("a")], edgeSources });
+
+    it("draws dependency edges between drawn nodes only, labelled with the origin", async () => {
+      const r = await buildErdGraph(source(withView), only(["dependency"]));
+
+      expect(r.edges).toEqual([
+        { id: dep("v", "a").id, kind: "dependency", source: "view:public.v", target: id("a"), sourceColumns: [], targetColumns: [], label: "catalog" },
+      ]);
+    });
+
+    it("does nothing unless requested, and never expands along dependencies", async () => {
+      const s = source(withView);
+      expect((await buildErdGraph(s, only(["explicit"]))).edges).toEqual([]);
+      expect(s.calls).not.toContain("deps");
+      const expanded = await buildErdGraph(source(withView), query({ objectIds: ["view:public.v"], expandDepth: 2, edgeSources: ["dependency"] }));
+      expect(ids(expanded)).toEqual(["view:public.v"]);
+      expect(expanded.edges).toEqual([]);
+    });
   });
 });

@@ -41,7 +41,7 @@ describe.skipIf(!hasTestDatabase)("two instances, one collector (advisory lease)
       collections: { runner, jobs: a.jobs, metadata: a.metadata, overlays: a.overlays, adapters },
       auth: {
         authProvider: new PasswordAuthProvider({ users: a.users, params: FAST_SCRYPT }),
-        sessions: new SessionService({ store: a.sessions, users: a.users }),
+        sessions: new SessionService({ store: a.sessions, users: a.users, now: () => a.clock.now }), // same fixed clock as instance A
         users: a.users,
         permissions: a.permissions,
         connections: a.connections,

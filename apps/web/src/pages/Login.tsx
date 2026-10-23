@@ -5,6 +5,7 @@ import { ApiRequestError } from "../api/http";
 import { useEnv } from "../context";
 import { messages } from "../i18n/messages";
 import { safeNext } from "../lib/safeNext";
+import { Logo } from "../components/Logo";
 
 export function Login() {
   const { api } = useEnv();
@@ -29,7 +30,10 @@ export function Login() {
   return (
     <div className="login">
       <form onSubmit={submit} className="card">
-        <h1>{messages.appName}</h1>
+        <div className="login-header">
+          <Logo size={40} />
+          <h1>{messages.appName}</h1>
+        </div>
         <label>
           {messages.loginId}
           <input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoFocus />

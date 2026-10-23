@@ -91,7 +91,13 @@ export const ROUTINE_ROWS = [
   { routine_schema: "shop", routine_name: "same_name", routine_type: "FUNCTION", routine_comment: "" },
 ];
 
-export const TRIGGER_ROWS = [{ trigger_schema: "shop", trigger_name: "orders_bi" }];
+export const TRIGGER_ROWS = [{ trigger_schema: "shop", trigger_name: "orders_bi", event_object_schema: "shop", event_object_table: "orders" }];
+
+export const VIEW_DEFINITION_ROWS = [
+  { table_schema: "shop", table_name: "order_summary", definition: "select `shop`.`orders`.`id` AS `order_id` from `shop`.`orders` join `shop`.`customers`" },
+];
+
+export const ROUTINE_DEFINITION_ROWS = [{ routine_schema: "shop", routine_name: "refresh_orders", routine_type: "PROCEDURE", definition: "begin update orders set status = 'x'; end" }];
 
 const ROUTES: [string, unknown[]][] = [
   [MARIADB_SQL.schemas, [{ schema_name: "archive" }, { schema_name: "shop" }]],
@@ -102,6 +108,8 @@ const ROUTES: [string, unknown[]][] = [
   [MARIADB_SQL.indexes, INDEX_ROWS],
   [MARIADB_SQL.routines, ROUTINE_ROWS],
   [MARIADB_SQL.triggers, TRIGGER_ROWS],
+  [MARIADB_SQL.viewDefinitions, VIEW_DEFINITION_ROWS],
+  [MARIADB_SQL.routineDefinitions, ROUTINE_DEFINITION_ROWS],
   [MARIADB_SQL.version, [{ version: "10.11.6-MariaDB-1:10.11.6+maria~ubu2204" }]],
 ];
 

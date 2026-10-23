@@ -52,6 +52,12 @@ export interface DbAdapterCapabilities {
   dataPreview: boolean;
   foreignKeys: boolean;
   indexes: boolean;
+  /**
+   * Object kinds whose outgoing dependencies `collect` returns in `DatabaseMetadata.dependencies`, per origin
+   * (GPTWEB-25). A kind in neither list has no dependency data on this adapter. A kind may appear in both
+   * (e.g. PostgreSQL functions: catalog for SQL-standard bodies, parsed for PL/pgSQL).
+   */
+  dependencies: { catalog: SchemaObjectKind[]; parsed: SchemaObjectKind[] };
   /** Human-readable minimum server versions. Documentation only (capability matrix); never enforced at runtime. */
   supportedVersions?: string;
 }

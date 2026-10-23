@@ -23,6 +23,8 @@ export interface DatabaseMetadata {
   primaryKeys: PrimaryKeyMetadata[];
   foreignKeys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
+  /** Object-to-object dependencies (GPTWEB-25). Absent = the adapter did not collect them (older imports, fixtures). */
+  dependencies?: ObjectDependencyMetadata[];
 }
 
 export interface DatabaseServerMetadata {
@@ -123,6 +125,26 @@ export interface ForeignKeyMetadata {
   sourceColumnIds: string[];
   targetTableId: string;
   targetColumnIds: string[];
+}
+
+/**
+ * Where a dependency edge came from. `catalog` = the database tracks it (Oracle ALL_DEPENDENCIES, PostgreSQL pg_depend);
+ * `parsed` = extracted from definition text (view/routine body); dynamic SQL is missed and a same-named token may be misread.
+ */
+export type DependencyOrigin = "catalog" | "parsed";
+
+/**
+ * `sourceObjectId` uses (depends on) `targetObjectId`: a view reads a table, a trigger fires on a table or calls a
+ * function, a routine/package reads a table or calls another routine, a table's default draws from a sequence.
+ * Both ends are collected objects of the same collection; references to uncollected objects are dropped. No self-edges.
+ * At most one edge per (source, target): `catalog` wins over `parsed`.
+ */
+export interface ObjectDependencyMetadata {
+  /** Stable: `dep:${sourceObjectId}->${targetObjectId}`. */
+  id: string;
+  sourceObjectId: string;
+  targetObjectId: string;
+  origin: DependencyOrigin;
 }
 
 export interface IndexMetadata {

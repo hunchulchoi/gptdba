@@ -1,14 +1,14 @@
-# GPTDBA Web — 진행 현황·인수인계 (2026-10-22)
+# GPTDBA Web — 진행 현황·인수인계 (2026-10-23)
 
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 중. **서버 쪽 기반(포트·어댑터 3종·앱 저장소·인증/권한·수집 API), 웹 셸(GPTWEB-8), 문자열 검색·객체 상세·DDL(GPTWEB-9), 다중 ERD(GPTWEB-10), 팀 overlay 편집(GPTWEB-11), 웹 관리 화면(GPTWEB-37), 의미 검색(GPTWEB-18/19, OpenAI opt-in)은 완료 — 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색 가능**. 3개 DB 공통 수용 테스트(GPTWEB-22, PostgreSQL·MariaDB 통과, Oracle 미검증)와 **브라우저 E2E 스위트(GPTWEB-12, `docs/e2e.md`)** 도 완료. 다음은 **배포(GPTWEB-13)**.
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 완료, **MVP(1~13, 16~23, 37) 끝 · 운영 배포 중**(https://gptdba.devfor.link). 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색·다중 ERD·수집 간 스키마 변경(GPTWEB-23)·**객체 의존성(GPTWEB-25: 사용하는/사용되는 객체, ERD 의존성 간선)** 사용 가능. PostgreSQL·MariaDB는 실서버 수용 테스트 통과, Oracle 미검증. 다음 후보: 24 정의서 내보내기, 26 MCP 서버.
 
 ## 2. 저장소·브랜치
 - **운영**: https://gptdba.devfor.link (내부망·Tailscale 전용, DNS A → 100.121.223.60). Portainer 스택 `gptdba`(id 58, git `main`, `compose.deploy.yaml`), Traefik(Let's Encrypt DNS-01)·crowdsec·ratelimit·Sablier(1시간 유휴 시 정지, 접속 시 깨어남). 앱 저장소 = stage PG `gptdba` 스키마. **배포 = main 최신 커밋에 태그 푸시**(Forgejo create 웹훅 → Portainer 스택 웹훅이 재빌드). 첫 관리자 `admin` 비밀번호는 로컬 `.env`의 `GPTDBA_PROD_ADMIN_PASSWORD`. 절차: `docs/runbooks/deploy.md`
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
-- `main` = PR #1~#22 병합 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22)
+- `main` = PR #1~#29 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22, 13 = #23~#27, 12 = #28, 23 = #29, 25 = 이번 PR). 태그 v0.1.0~v0.3.0
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
 
 ## 3. 구조
@@ -21,10 +21,8 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 17, 18, 19, 22, 37, 20, 21, 35, 36
-- **In Progress**: 16 (ERD UX 분석 완료, VS Code 수동 재현·피드백 증상 S1/S2/S3 확정 남음 — `docs/analysis/gptweb-16-erd-ux.md`)
-- **Todo**: 4 (선행 5·17~19 중 18·19 미완. 확장용 JSON 일괄 저장은 범위에서 제외 결정)
-- **Backlog(다음 순서)**: MVP 이후 — 25 객체 의존성 그래프, 24 정의서 내보내기, 26 MCP, 27~31, 32~34 → 10 다중 ERD → 11 팀 overlay 화면 → 18/19 임베딩·하이브리드 검색 → 22 3개 DB 공통 수용 테스트 → 12/13 E2E·배포
+- **Done**: 1~13, 16~23, 25, 35, 36, 37
+- **Backlog(다음 순서)**: 24 정의서 내보내기, 26 MCP, 27 환경 간 비교·30 변경 알림(GPTWEB-23 diff 재사용), 28·29·31, 32~34 AI 분류(의존성 출처를 근거로 사용), 14·15
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
 
 ## 5. 인프라·환경 (.env, git 미추적)
@@ -41,7 +39,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 | `OPENAI_API_KEY` | 의미 검색 임베딩(OpenAI). 없으면 기능 꺼짐. 켜도 연결별 admin 승인 전엔 전송 안 함. 서버 전체 끄기 `GPTDBA_SEMANTIC_SEARCH=off` |
 | `GPTDBA_ALLOWED_ORIGINS` | CSRF 허용 Origin. 현재 개발용 `http://localhost:5173,http://127.0.0.1:5173`. 운영 배포 시 실제 웹 주소로 교체(필수) |
 
-- stage의 실제 앱 스키마 `gptdba`: 마이그레이션 v1 적용됨, **데이터 없음**. **코드는 v2(`0002_search_index_state`)를 기대 → 서버 띄우기 전 `npm run migrate -w @gptdba/server` 필요**(안 하면 API 거부). 테스트는 절대 건드리지 않음.
+- stage의 앱 스키마 `gptdba` = **운영 데이터**(테스트 금지). 코드는 스키마 v3(`0003_object_dependencies`)를 기대하고, 운영 컨테이너는 시작 시 마이그레이션(`GPTDBA_MIGRATE_ON_START=true`). 로컬 서버는 `npm run migrate -w @gptdba/server` 먼저
 - stage 권장 조치: `REVOKE CREATE ON SCHEMA public FROM PUBLIC` (마이그레이션 경고 원인).
 - pg_dump/pg_restore: `/opt/homebrew/opt/libpq/bin` (PATH에 없음).
 
@@ -55,7 +53,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 196, core 346, server 729, web 288
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 416, server 808, web 344 (E2E 70)
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
@@ -90,6 +88,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - PostgreSQL DDL은 카탈로그로 재구성(테이블스페이스·소유자·권한·테이블 트리거 제외). Oracle DDL은 실서버 미검증
 - 어댑터 통합 테스트는 DB 전체 스키마를 수집하므로, 동시에 다른 `gptdba_test_*` 스키마가 있으면 흔들릴 수 있음(테스트 병렬 실행 금지)
 - 웹: 운영은 서버가 apps/web/dist를 같은 origin으로 서빙(SPA fallback 포함, GPTWEB-13). 개발은 Vite 프록시(`vite preview`+프록시는 E2E용). 웹 검증은 jsdom 단위 테스트 + Playwright E2E(`npm run test:e2e`, Chrome 필요, 단독 실행, Oracle·AI 분류는 범위 밖, `docs/e2e.md`)
+- 의존성(GPTWEB-25): MariaDB는 의존성 카탈로그가 없어 뷰·루틴을 정의 텍스트로 추정(`parsed`, 화면 "추정"), 트리거만 catalog. 동적 SQL 누락, 같은 이름 오연결 가능. PostgreSQL identity 시퀀스·materialized view는 수집 대상이 아니라 간선도 없음. 스키마 diff는 의존성 변화를 비교하지 않음. 이전 수집에는 의존성 정보 없음(다시 수집하면 표시)
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 쿠키+Origin 인증이라 IDE 클라이언트용 토큰 경로 없음
 - 감사 로그(GPTWEB-31), OIDC 미구현. 사용자 변경은 서버 로그(필드 이름만)에만 남음

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" width="220" height="48" fill="none">
+  <defs>
+    <linearGradient id="logo-cyl-1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="60%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </linearGradient>
+    <linearGradient id="logo-cyl-2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#1e40af" />
+    </linearGradient>
+    <linearGradient id="logo-top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <linearGradient id="logo-node" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+    <filter id="logo-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.2" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+    <style>
+      .logo-title {
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-weight: 800;
+        font-size: 22px;
+        fill: #0f172a;
+        letter-spacing: 0.5px;
+      }
+      .logo-subtitle {
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-weight: 600;
+        font-size: 8.5px;
+        fill: #64748b;
+        letter-spacing: 2.2px;
+      }
+      @media (prefers-color-scheme: dark) {
+        .logo-title { fill: #f8fafc; }
+        .logo-subtitle { fill: #94a3b8; }
+      }
+    </style>
+  </defs>
+
+  <!-- Left Symbol Group (Scale & Translate to 40x40 at x=4, y=4) -->
+  <g transform="translate(2, 4) scale(0.833)">
+    <!-- Bottom Cylinder -->
+    <path d="M10 28.5 C10 32.5 16.2 35.5 24 35.5 C31.8 35.5 38 32.5 38 28.5 V32 C38 36 31.8 39 24 39 C16.2 39 10 36 10 32 Z" fill="url(#logo-cyl-2)" opacity="0.9" />
+
+    <!-- Middle Cylinder -->
+    <path d="M10 20 C10 24 16.2 27 24 27 C31.8 27 38 24 38 20 V23.5 C38 27.5 31.8 30.5 24 30.5 C16.2 30.5 10 27.5 10 23.5 Z" fill="url(#logo-cyl-1)" />
+
+    <!-- Top Cylinder Body -->
+    <path d="M10 11.5 C10 15.5 16.2 18.5 24 18.5 C31.8 18.5 38 15.5 38 11.5 V15 C38 19 31.8 22 24 22 C16.2 22 10 19 10 15 Z" fill="url(#logo-cyl-1)" />
+
+    <!-- Top Disk Surface -->
+    <ellipse cx="24" cy="11.5" rx="14" ry="5.5" fill="url(#logo-top)" />
+    <ellipse cx="24" cy="11.5" rx="11" ry="4" fill="#0f172a" fill-opacity="0.2" />
+
+    <!-- Metadata Network Graph -->
+    <g filter="url(#logo-glow)">
+      <path d="M17 11.5 L24 9.5 L31 12" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      <line x1="24" y1="9.5" x2="24" y2="20" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="1.5 2" opacity="0.85" />
+      
+      <circle cx="17" cy="11.5" r="2.2" fill="#38bdf8" stroke="#ffffff" stroke-width="1" />
+      <circle cx="24" cy="9.5" r="2.8" fill="url(#logo-node)" stroke="#ffffff" stroke-width="1.2" />
+      <circle cx="31" cy="12" r="2.2" fill="#a78bfa" stroke="#ffffff" stroke-width="1" />
+      <circle cx="24" cy="20" r="1.8" fill="#38bdf8" stroke="#ffffff" stroke-width="0.8" />
+    </g>
+  </g>
+
+  <!-- Typography -->
+  <text x="50" y="25" class="logo-title">GPTDBA</text>
+  <text x="51" y="38" class="logo-subtitle">METADATA HUB</text>
+</svg>

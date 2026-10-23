@@ -27,6 +27,7 @@ class FakeThirdAdapter implements DatabaseAdapter {
     dataPreview: false,
     foreignKeys: false,
     indexes: false,
+    dependencies: { catalog: [] as never[], parsed: [] as never[] },
   };
 
   constructor(private readonly scenario: AdapterScenario) {}

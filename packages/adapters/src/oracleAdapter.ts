@@ -12,6 +12,7 @@ import {
   DatabaseMetadata,
   DbAdapterCapabilities,
   DbObjectSourceRequest,
+  ObjectDependencyMetadata,
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
@@ -19,7 +20,9 @@ import {
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
+  dependencyId,
   isGptdbaError,
+  normalizeDependencies,
   withOperationContext,
 } from "@gptdba/core";
 import { normalizeStatisticsTimestamp } from "./statisticsTimestamp";
@@ -112,6 +115,32 @@ left join all_objects trigger_objects
  and trigger_objects.object_type = 'TRIGGER'
 where triggers.owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
 order by owner, object_type, object_name
+`;
+
+/** One ALL_DEPENDENCIES row: `name` (of `type`) uses `referenced_name` (of `referenced_type`). */
+export interface OracleDependencyRow {
+  owner: string;
+  name: string;
+  type: string;
+  referenced_owner: string;
+  referenced_name: string;
+  referenced_type: string;
+}
+
+/**
+ * Catalog dependencies (GPTWEB-25), one query for the whole collection. TYPE, SYNONYM, NON-EXISTENT and database-link
+ * targets are not collected object kinds, so they are filtered out here; references to owners that are not collected
+ * are dropped later by normalizeDependencies. Not verified against a real Oracle server.
+ */
+export const ORACLE_DEPENDENCY_SQL = `
+select owner, name, type, referenced_owner, referenced_name, referenced_type
+from all_dependencies
+where owner not in ('SYS', 'SYSTEM', 'OUTLN', 'DBSNMP', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS')
+  and type in ('VIEW', 'MATERIALIZED VIEW', 'PROCEDURE', 'FUNCTION', 'PACKAGE', 'PACKAGE BODY', 'TRIGGER')
+  and referenced_type in ('TABLE', 'VIEW', 'MATERIALIZED VIEW', 'SEQUENCE', 'PROCEDURE', 'FUNCTION', 'PACKAGE', 'PACKAGE BODY')
+  and referenced_link_name is null
+  and referenced_owner not in ('SYS', 'SYSTEM', 'PUBLIC')
+order by owner, name, type, referenced_owner, referenced_name
 `;
 
 export const ORACLE_OBJECT_SOURCE_SQL = `
@@ -228,6 +257,7 @@ export class OracleAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true,
     indexes: true,
+    dependencies: { catalog: ["view", "procedure", "function", "package", "trigger"], parsed: [] },
     // getServerInfo/collect select v$version.banner_full, which exists from 18c.
     supportedVersions: "18c+ (v$version.banner_full is read; 12c and 11g lack it)",
   };
@@ -353,8 +383,9 @@ export class OracleAdapter implements DatabaseAdapter {
         {},
         options,
       );
+      const dependencyResult = await connection.execute<OracleDependencyRow>(ORACLE_DEPENDENCY_SQL, {}, options);
 
-      return normalizeOracleMetadataRows(
+      const metadata = normalizeOracleMetadataRows(
         spec.database,
         normalizeOracleRows<OracleMetadataRow>(result.rows ?? []),
         versionResult.rows?.[0]?.BANNER_FULL ?? versionResult.rows?.[0]?.BANNER,
@@ -363,6 +394,10 @@ export class OracleAdapter implements DatabaseAdapter {
         normalizeOracleRows<OracleIndexRow>(indexResult.rows ?? []),
         normalizeOracleRows<OracleSchemaObjectRow>(schemaObjectResult.rows ?? []),
       );
+      return {
+        ...metadata,
+        dependencies: normalizeOracleDependencies(normalizeOracleRows<OracleDependencyRow>(dependencyResult.rows ?? []), metadata),
+      };
     });
   }
 
@@ -599,6 +634,41 @@ export function normalizeOracleMetadataRows(
     foreignKeys: normalizeOracleForeignKeys(foreignKeyRows),
     indexes: normalizeOracleIndexes(indexRows),
   };
+}
+
+function oracleDependencyObjectId(owner: string, name: string, type: string): string | undefined {
+  switch (type) {
+    case "TABLE":
+    case "VIEW":
+    case "MATERIALIZED VIEW":
+      return tableMetadataId(owner, name);
+    case "SEQUENCE":
+      return schemaObjectMetadataId("sequence", owner, name);
+    case "PROCEDURE":
+      return schemaObjectMetadataId("procedure", owner, name);
+    case "FUNCTION":
+      return schemaObjectMetadataId("function", owner, name);
+    case "PACKAGE":
+    case "PACKAGE BODY": // the body is part of the package object
+      return schemaObjectMetadataId("package", owner, name);
+    case "TRIGGER":
+      return schemaObjectMetadataId("trigger", owner, name);
+    default:
+      return undefined;
+  }
+}
+
+/** ALL_DEPENDENCIES rows to canonical edges between collected objects (a body-to-spec self edge disappears). */
+export function normalizeOracleDependencies(rows: OracleDependencyRow[], metadata: DatabaseMetadata): ObjectDependencyMetadata[] {
+  const edges: ObjectDependencyMetadata[] = [];
+  for (const row of rows) {
+    const sourceObjectId = oracleDependencyObjectId(row.owner, row.name, row.type);
+    const targetObjectId = oracleDependencyObjectId(row.referenced_owner, row.referenced_name, row.referenced_type);
+    if (sourceObjectId && targetObjectId) {
+      edges.push({ id: dependencyId(sourceObjectId, targetObjectId), sourceObjectId, targetObjectId, origin: "catalog" });
+    }
+  }
+  return normalizeDependencies(edges, new Set(metadata.objects.map((object) => object.id)));
 }
 
 function oracleSchemaObjectKind(

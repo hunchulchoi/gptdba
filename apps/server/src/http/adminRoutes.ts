@@ -14,11 +14,11 @@ const adminUserDto = { type: "object", properties: { ...lookupProperties, isSyst
 const kindList = { type: "array", items: { type: "string" } } as const;
 const capabilitiesDto = {
   type: "object",
-  properties: { objectKinds: kindList, sourceKinds: kindList, dataPreview: { type: "boolean" }, foreignKeys: { type: "boolean" }, indexes: { type: "boolean" } },
+  properties: { objectKinds: kindList, sourceKinds: kindList, dataPreview: { type: "boolean" }, foreignKeys: { type: "boolean" }, indexes: { type: "boolean" }, dependencies: { type: "object", properties: { catalog: kindList, parsed: kindList } } },
 } as const;
 const capabilitiesOf = (adapter: { capabilities: AdapterInfoDto["capabilities"] }): AdapterInfoDto["capabilities"] => {
-  const { objectKinds, sourceKinds, dataPreview, foreignKeys, indexes } = adapter.capabilities;
-  return { objectKinds: [...objectKinds], sourceKinds: [...sourceKinds], dataPreview, foreignKeys, indexes };
+  const { objectKinds, sourceKinds, dataPreview, foreignKeys, indexes, dependencies } = adapter.capabilities;
+  return { objectKinds: [...objectKinds], sourceKinds: [...sourceKinds], dataPreview, foreignKeys, indexes, dependencies: { catalog: [...dependencies.catalog], parsed: [...dependencies.parsed] } };
 };
 // Union of both shapes: fields absent on lookup rows are simply not serialized.
 const usersResponse = { type: "object", properties: { users: { type: "array", items: adminUserDto } } } as const;

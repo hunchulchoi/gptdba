@@ -11,6 +11,7 @@ describe("adapter capabilities", () => {
       dataPreview: true,
       foreignKeys: true,
       indexes: true,
+      dependencies: { catalog: ["view", "procedure", "function", "package", "trigger"], parsed: [] },
       supportedVersions: "18c+ (v$version.banner_full is read; 12c and 11g lack it)",
     });
   });
@@ -22,6 +23,7 @@ describe("adapter capabilities", () => {
       dataPreview: true,
       foreignKeys: true,
       indexes: true,
+      dependencies: { catalog: ["view", "trigger", "table", "function", "procedure"], parsed: ["function", "procedure"] },
       supportedVersions: "11+ (information_schema.routines reports PROCEDURE from 11; developed against 15)",
     });
   });
@@ -33,6 +35,7 @@ describe("adapter capabilities", () => {
       dataPreview: true,
       foreignKeys: true,
       indexes: true,
+      dependencies: { catalog: ["trigger"], parsed: ["view", "procedure", "function"] },
       supportedVersions: "10.3+ (SEQUENCE objects and SHOW CREATE SEQUENCE need 10.3; older servers collect everything else)",
     });
   });
