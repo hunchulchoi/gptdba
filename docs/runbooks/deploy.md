@@ -67,6 +67,9 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 | `GPTDBA_TRUST_PROXY` | | `true` | Traefik 뒤라서 `X-Forwarded-For` 신뢰. 로그인 시도 제한이 클라이언트 IP를 본다 |
 | `GPTDBA_COOKIE_SECURE` | | `true` | production에서 `false`는 서버가 거부 |
 | `GPTDBA_SCHEMA` | | `gptdba` | 앱 스키마 이름 |
+| `GPTDBA_REQUIRE_PASSKEY` | | `true` | 패스키 없는 사용자의 비밀번호 로그인을 등록 전용 세션으로 만든다(서버가 강제). `false`로 두어도 패스키가 있는 계정은 항상 패스키로만 로그인한다. 코드 기본값은 `false`, compose 기본값은 `true` |
+| `GPTDBA_WEBAUTHN_RP_ID` | | `GPTDBA_ALLOWED_ORIGINS` 첫 항목의 호스트 | 운영은 `gptdba.devfor.link`. 접속 호스트이거나 그 상위 도메인이어야 한다(아니면 시작 거부). **바꾸면 등록된 패스키가 모두 쓸 수 없게 된다** |
+| `GPTDBA_WEBAUTHN_RP_NAME` | | `GPTDBA` | 인증기 화면에 보이는 서비스 이름 |
 | `GPTDBA_MIGRATE_ON_START` | | `true` | 서버 시작 전에 마이그레이션 실행(최신이면 변화 없음), 실패 시 컨테이너 시작 안 함. `false`는 최소 권한 구성(§3)에서만 |
 | `OPENAI_API_KEY` | | 없음 | 의미 검색(옵트인). 없으면 꺼짐 |
 | `GPTDBA_SEMANTIC_SEARCH` | | (key 있으면 on) | `off`면 서버 전체 끔 |
@@ -116,6 +119,19 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 - 코드만 되돌리는 경우: `main`에서 문제 커밋을 `git revert`하고 새 태그를 푸시한다(= 재배포).
 - 급할 때: Portainer 스택 편집에서 reference를 이전 커밋/태그(`refs/tags/v0.0.9`)로 바꿔 Redeploy하고, 수습 후 main을 원래대로 돌려 둔다.
 - 마이그레이션이 포함된 릴리스를 되돌릴 때는 코드만 되돌리면 스키마가 앞서가 있다. 호환되지 않으면 배포 전 덤프로 복원한다(backup-restore §4).
+
+### 패스키 분실 복구 (GPTWEB-38)
+패스키를 등록한 사용자는 패스키로만 로그인한다. 기기를 잃어버렸을 때:
+1. **다른 시스템 관리자**가 웹 사용자 관리에서 그 사용자의 "패스키 모두 삭제"를 누른다(`DELETE /api/v1/admin/users/:uid/passkeys`). 그 사용자의 세션도 모두 끊긴다.
+2. 사용자는 비밀번호로 로그인한다 → 패스키 등록 화면만 열린다 → 새 패스키를 등록한다. 비밀번호도 잊었다면 관리자가 먼저 재설정한다.
+3. **시스템 관리자가 한 명뿐이고 그 사람이 기기를 잃었을 때**(관리자는 API로 자기 패스키를 지울 수 없다) 서버에서 CLI를 쓴다. 컨테이너 환경 변수(`DATABASE_URL`, `GPTDBA_SCHEMA`)를 그대로 쓴다:
+   ```bash
+   docker exec -it gptdba node apps/server/dist/cli/resetPasskeysCli.js --login admin
+   # 개발 환경: npm run user:reset-passkeys -w @gptdba/server -- --login admin
+   ```
+   이후는 2번과 같다(비밀번호 로그인 → 재등록).
+- 패스키를 모두 지운 직후 `GPTDBA_REQUIRE_PASSKEY=true`이면 그 계정은 등록 외에는 아무것도 할 수 없다. 이것이 의도한 동작이다.
+- API 토큰은 이 정책의 영향을 받지 않는다(이미 발급된 토큰은 계속 동작). 토큰을 새로 발급하려면 패스키로 로그인해야 한다.
 
 ## 5. 모니터링
 - `GET /api/v1/health` (인증 불필요): `status`, `db.connected`·확장 버전, `schema.{expected,current,ok}`, `collector`(`active`/`standby`), `version`. 컨테이너 HEALTHCHECK도 이 경로를 쓴다. 외부 모니터링(Uptime Kuma 등)은 `status == "ok"`를 본다. Sablier로 내려간 상태에서의 알람은 오탐이므로, 모니터링 요청이 컨테이너를 계속 깨우지 않게 주기를 길게 하거나 알람 대상에서 제외한다.

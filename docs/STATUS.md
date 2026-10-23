@@ -3,12 +3,12 @@
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 완료, **MVP(1~13, 16~23, 37) 끝 · 운영 배포 중**(https://gptdba.devfor.link). 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색·다중 ERD·수집 간 스키마 변경(GPTWEB-23)·**객체 의존성(GPTWEB-25)**·**정의서 내보내기(GPTWEB-24)**·**AI 에이전트용 MCP 서버와 개인 API 토큰(GPTWEB-26, `docs/runbooks/mcp.md`)** 사용 가능. PostgreSQL·MariaDB는 실서버 수용 테스트 통과, Oracle 미검증. 다음: **38 패스키 로그인(사용자 요청)**, 이후 27 환경 간 비교.
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 완료, **MVP(1~13, 16~23, 37) 끝 · 운영 배포 중**(https://gptdba.devfor.link). 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색·다중 ERD·수집 간 스키마 변경(GPTWEB-23)·**객체 의존성(GPTWEB-25)**·**정의서 내보내기(GPTWEB-24)**·**AI 에이전트용 MCP 서버와 개인 API 토큰(GPTWEB-26, `docs/runbooks/mcp.md`)**·**패스키 로그인(GPTWEB-38: 첫 로그인 때 등록 강제, 등록 후 패스키 전용)** 사용 가능. PostgreSQL·MariaDB는 실서버 수용 테스트 통과, Oracle 미검증. 다음 후보: 27 환경 간 비교, 30 변경 알림.
 
 ## 2. 저장소·브랜치
 - **운영**: https://gptdba.devfor.link (내부망·Tailscale 전용, DNS A → 100.121.223.60). Portainer 스택 `gptdba`(id 58, git `main`, `compose.deploy.yaml`), Traefik(Let's Encrypt DNS-01)·crowdsec·ratelimit·Sablier(1시간 유휴 시 정지, 접속 시 깨어남). 앱 저장소 = stage PG `gptdba` 스키마. **배포 = main 최신 커밋에 태그 푸시**(Forgejo create 웹훅 → Portainer 스택 웹훅이 재빌드). 첫 관리자 `admin` 비밀번호는 로컬 `.env`의 `GPTDBA_PROD_ADMIN_PASSWORD`. 절차: `docs/runbooks/deploy.md`
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
-- `main` = PR #1~#29 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22, 13 = #23~#27, 12 = #28, 23 = #29, 25 = #30, 앱 DB TLS = #32, 24 = #33, 26 = 이번 PR). 태그 v0.1.0~v0.5.0
+- `main` = PR #1~#29 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22, 13 = #23~#27, 12 = #28, 23 = #29, 25 = #30, 앱 DB TLS = #32, 24 = #33, 26 = #34, 38 = 이번 PR). 태그 v0.1.0~v0.6.0
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
 
 ## 3. 구조
@@ -21,8 +21,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1~13, 16~26, 35, 36, 37
-- **Todo**: 38 패스키(WebAuthn) 로그인 — 첫 로그인 시 등록 강제, 휴대폰(QR) 등록, 등록 후 패스키 전용
+- **Done**: 1~13, 16~26, 35~38
 - **Backlog(다음 순서)**: 27 환경 간 비교·30 변경 알림(GPTWEB-23 diff 재사용), 28·29·31, 32~34 AI 분류(의존성 출처를 근거로 사용), 14·15
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
 
@@ -54,7 +53,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 449, server 946, web 370 (E2E 77)
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 473, server 1099, web 387 (E2E 81)
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
@@ -92,6 +91,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - 의존성(GPTWEB-25): MariaDB는 의존성 카탈로그가 없어 뷰·루틴을 정의 텍스트로 추정(`parsed`, 화면 "추정"), 트리거만 catalog. 동적 SQL 누락, 같은 이름 오연결 가능. PostgreSQL identity 시퀀스·materialized view는 수집 대상이 아니라 간선도 없음. 스키마 diff는 의존성 변화를 비교하지 않음. 이전 수집에는 의존성 정보 없음(다시 수집하면 표시)
 - 정의서 내보내기(GPTWEB-24): 권한은 연결 단위(객체 단위 권한 없음), 객체 2000·열 10만 상한(413), 동시 2건, 메모리에서 생성. Oracle 미검증
 - 앱 DB 접속은 TLS(운영 verify-full + 고정 CA `GPTDBA_DATABASE_SSL_CA`, 로컬 verify-ca, `docs/runbooks/deploy.md`). 원본 테스트 DB dev.devfor.link는 서버 TLS 꺼짐
+- 패스키(GPTWEB-38): 운영 `GPTDBA_REQUIRE_PASSKEY=true`. 패스키가 생긴 사용자는 비밀번호 로그인 거부(401 PASSKEY_REQUIRED). 첫 등록은 비밀번호를 믿는다(비밀번호를 아는 사람이 먼저 등록 가능). 분실 복구 = 관리자 "패스키 모두 삭제" 또는 CLI `npm run user:reset-passkeys -w @gptdba/server -- --login <id>`(`docs/runbooks/deploy.md`). 패스키 세션은 그 자격증명에 FK로 묶여 삭제 시 함께 끝남
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 개인 API 토큰(GPTWEB-26): 읽기 전용(연결 read GET + /mcp), 미리보기·쓰기·관리 불가, SHA-256 해시만 저장, 최대 20개·1~365일. OAuth MCP 인가는 미구현. `/api`·`/mcp`는 Sablier blocking 라우터(`gptdba-api`, Traefik `sablier-gptdba-blocking@file`)
 - 감사 로그(GPTWEB-31), OIDC 미구현. 사용자 변경은 서버 로그(필드 이름만)에만 남음

@@ -212,7 +212,7 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
         "api_tokens", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
         "connections", "diagrams", "embedding_models", "embeddings", "foreign_keys", "indexes", "object_dependencies", "object_overlays",
         "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "search_index_state", "sessions",
-        "user_favorites", "users", "virtual_relations",
+        "user_favorites", "users", "virtual_relations", "webauthn_challenges", "webauthn_credentials",
       ].sort(),
     );
   });

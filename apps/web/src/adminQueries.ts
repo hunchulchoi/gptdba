@@ -45,3 +45,15 @@ export function useMyTokens() {
   const { api } = useEnv();
   return useQuery({ queryKey: ["me", "tokens"], queryFn: () => api.myTokens(), staleTime: 0 });
 }
+
+/** GPTWEB-38: the signed-in user's passkeys. */
+export function useMyPasskeys() {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["me", "passkeys"], queryFn: () => api.passkeys(), staleTime: 0 });
+}
+
+/** GPTWEB-38: a user's passkeys (system admin). */
+export function useUserPasskeys(uid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["users", "passkeys", uid], queryFn: () => api.userPasskeys(uid), staleTime: 0 });
+}

@@ -22,7 +22,7 @@ test.describe("login", () => {
     await page.goto("/login");
     await page.getByLabel("아이디").fill(state().users.reader.login);
     await fillSecret(page.getByLabel("비밀번호"), "definitely-not-the-password");
-    await page.getByRole("button", { name: "로그인" }).click();
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveText("아이디 또는 비밀번호가 올바르지 않습니다");
     await expect(page).toHaveURL(/\/login$/);
   });

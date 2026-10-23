@@ -14,13 +14,15 @@ import {
   ApiTokenStore,
   SessionService,
   SessionStore,
+  PasskeyStore,
+  WebAuthnChallengeStore,
   UserRecord,
   UserRepository,
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
 import { DiagramRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
-import { InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
 import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
@@ -37,6 +39,7 @@ import { PostgresConnectionRepository } from "../../src/store/postgres/postgresC
 import { PostgresGrantRepository } from "../../src/store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "../../src/store/postgres/postgresPermissionService";
 import { PostgresApiTokenStore } from "../../src/store/postgres/postgresApiTokenStore";
+import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "../../src/store/postgres/postgresPasskeyStore";
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "../../src/store/postgres/postgresUserRepository";
 import { migratedSchema } from "./pgTestDb";
@@ -63,6 +66,9 @@ export interface Stack {
   /** Personal API tokens (GPTWEB-26): the service the server uses and its store. */
   tokens: ApiTokenService;
   tokenStore: ApiTokenStore;
+  /** Passkeys (GPTWEB-38): credential store and single-use challenge store the server uses. */
+  passkeyStore: PasskeyStore;
+  challengeStore: WebAuthnChallengeStore;
   logs: string[];
   fake: FakeAdapter;
   runner: CollectionRunner;
@@ -87,6 +93,8 @@ export interface Stack {
 }
 
 export interface StackOptions {
+  /** GPTWEB-38: password logins of users without a passkey become enrollment-only sessions (default off, like the server). */
+  requirePasskey?: boolean;
   cookieSecure?: boolean;
   rateLimit?: { maxFailures?: number; windowMs?: number };
   idleTimeoutMs?: number;
@@ -126,6 +134,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
 
   let parts: Pick<Stack, "users" | "sessions" | "connections" | "grants" | "permissions">;
   let tokenStore: ApiTokenStore;
+  let passkeyStore: PasskeyStore;
+  let challengeStore: WebAuthnChallengeStore;
   let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
   let pg: { pool: Pool; schema: string } | undefined;
@@ -133,6 +143,10 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     const mem = createInMemoryAccessControl(vault);
     parts = mem;
     tokenStore = new InMemoryApiTokenStore();
+    const memoryPasskeys = new InMemoryPasskeyStore();
+    mem.sessions.bindPasskeys(memoryPasskeys);
+    passkeyStore = memoryPasskeys;
+    challengeStore = new InMemoryWebAuthnChallengeStore();
     const metadata = new InMemoryMetadataRepository();
     store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), favorites: new InMemoryFavoriteRepository() };
   } else {
@@ -148,6 +162,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       permissions: new PostgresPermissionService(t.pool, schema),
     };
     tokenStore = new PostgresApiTokenStore(t.pool, schema);
+    passkeyStore = new PostgresPasskeyStore(t.pool, schema);
+    challengeStore = new PostgresWebAuthnChallengeStore(t.pool, schema);
     const metadata = new PostgresMetadataRepository(t.pool, schema);
     store = {
       metadata,
@@ -235,6 +251,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       passwordParams: FAST_SCRYPT,
       sessions: sessionService,
       apiTokens: tokens,
+      passkeys: { store: passkeyStore, challenges: challengeStore, requirePasskey: options.requirePasskey ?? false, rpId: "localhost", rpName: "GPTDBA", now: () => clock.now },
       users: parts.users,
       permissions: parts.permissions,
       connections: parts.connections,
@@ -256,6 +273,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     sessionService,
     tokens,
     tokenStore,
+    passkeyStore,
+    challengeStore,
     logs,
     fake,
     runner,

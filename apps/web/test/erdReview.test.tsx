@@ -240,7 +240,7 @@ describe("diagram cache is monotonic (re-review 3)", () => {
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: React.ReactNode }) =>
-      React.createElement(QueryClientProvider, { client }, React.createElement(EnvContext.Provider, { value: { api: api as never, pollIntervalMs: 20, exportDefinitions: async () => ({ blob: new Blob(), filename: "x" }), saveBlob: () => {}, erd: { layout: async () => ({}), saveDebounceMs: 5 } } }, children));
+      React.createElement(QueryClientProvider, { client }, React.createElement(EnvContext.Provider, { value: { api: api as never, pollIntervalMs: 20, exportDefinitions: async () => ({ blob: new Blob(), filename: "x" }), saveBlob: () => {}, webauthn: {} as never, erd: { layout: async () => ({}), saveDebounceMs: 5 } } }, children));
     const { result } = renderHook(() => ({ d: useDiagram(CID, "d1"), u: useUpdateDiagram(CID, "d1") }), { wrapper });
     gates[0].resolve();
     await waitFor(() => expect(result.current.d.data?.version).toBe(1));
@@ -285,7 +285,7 @@ describe("diagram cache is monotonic (re-review 3)", () => {
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: React.ReactNode }) =>
-      React.createElement(QueryClientProvider, { client }, React.createElement(EnvContext.Provider, { value: { api: api as never, pollIntervalMs: 20, exportDefinitions: async () => ({ blob: new Blob(), filename: "x" }), saveBlob: () => {}, erd: { layout: async () => ({}), saveDebounceMs: 5 } } }, children));
+      React.createElement(QueryClientProvider, { client }, React.createElement(EnvContext.Provider, { value: { api: api as never, pollIntervalMs: 20, exportDefinitions: async () => ({ blob: new Blob(), filename: "x" }), saveBlob: () => {}, webauthn: {} as never, erd: { layout: async () => ({}), saveDebounceMs: 5 } } }, children));
     const { result } = renderHook(() => ({ d: useDiagram(CID, "d1"), u: useUpdateDiagram(CID, "d1") }), { wrapper });
     gates[0].resolve();
     await waitFor(() => expect(result.current.d.data?.version).toBe(1));

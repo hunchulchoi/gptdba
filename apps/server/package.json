@@ -19,6 +19,8 @@
     "preimport:legacy": "npm run build",
     "user:create": "node --env-file-if-exists=../../.env dist/cli/userCreateCli.js",
     "preuser:create": "npm run build --silent",
+    "user:reset-passkeys": "node --env-file-if-exists=../../.env dist/cli/resetPasskeysCli.js",
+    "preuser:reset-passkeys": "npm run build --silent",
     "secrets:rewrap": "node --env-file-if-exists=../../.env dist/cli/secretsRewrapCli.js",
     "presecrets:rewrap": "npm run build --silent",
     "eval:semantic": "tsx --env-file-if-exists=../../.env scripts/semanticEval.ts"
@@ -27,6 +29,7 @@
     "@gptdba/adapters": "0.0.1",
     "@gptdba/core": "0.0.1",
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@simplewebauthn/server": "14.0.3",
     "exceljs": "4.4.0",
     "fastify": "^5.0.0",
     "pg": "^8.11.5",

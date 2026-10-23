@@ -6,6 +6,7 @@ import { useEnv } from "../context";
 import { adminMessages as t } from "../i18n/messages";
 import { useMe } from "../queries";
 import { ApiTokens } from "./ApiTokens";
+import { Passkeys } from "./Passkeys";
 import { passwordProblem, reasonOf } from "./admin/errors";
 
 export function Account() {
@@ -100,6 +101,7 @@ export function Account() {
         ) : null}
         {change.isSuccess ? <p role="status">{t.accountChanged}</p> : null}
       </form>
+      <Passkeys />
       <ApiTokens />
     </section>
   );

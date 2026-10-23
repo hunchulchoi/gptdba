@@ -7,6 +7,8 @@ import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
+import type { PasskeyDto, PasskeyListResponse } from "@gptdba/core";
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import type { Http } from "./http";
 
 const enc = encodeURIComponent;
@@ -63,6 +65,14 @@ export const paths = {
   // GPTWEB-26: personal API tokens
   myTokens: () => `${API}/me/tokens`,
   myToken: (id: string) => `${API}/me/tokens/${enc(id)}`,
+  // GPTWEB-38: passkeys
+  passkeys: () => `${API}/auth/passkeys`,
+  passkey: (id: string) => `${API}/auth/passkeys/${enc(id)}`,
+  passkeyRegisterOptions: () => `${API}/auth/passkeys/register/options`,
+  passkeyRegisterVerify: () => `${API}/auth/passkeys/register/verify`,
+  passkeyLoginOptions: () => `${API}/auth/passkeys/login/options`,
+  passkeyLoginVerify: () => `${API}/auth/passkeys/login/verify`,
+  userPasskeys: (uid: string) => `${API}/admin/users/${enc(uid)}/passkeys`,
   connectionList: (includeArchived: boolean) => `${API}/connections${includeArchived ? "?includeArchived=true" : ""}`,
   hardDelete: (cid: string) => `${base(cid)}?hard=true`,
   test: (cid: string) => `${base(cid)}/test`,
@@ -82,6 +92,10 @@ export const paths = {
 export interface MeResponse {
   user: { id: string; login: string; displayName: string; isSystemAdmin: boolean };
   connections: { connectionId: string; level: string; canPreview: boolean }[];
+  /** GPTWEB-38; absent from older servers = false. */
+  passkeyEnrollmentRequired?: boolean;
+  passkeyCount?: number;
+  authMethod?: "password" | "passkey";
 }
 
 export interface ConnectionDto {
@@ -190,6 +204,15 @@ export function createApi(http: Http) {
     myTokens: () => http.get<ApiTokenListResponse>(paths.myTokens()),
     createMyToken: (body: ApiTokenCreateDto) => http.post<ApiTokenCreatedDto>(paths.myTokens(), body),
     revokeMyToken: (id: string) => http.delete<void>(paths.myToken(id)),
+    passkeys: () => http.get<PasskeyListResponse>(paths.passkeys()),
+    renamePasskey: (id: string, name: string) => http.patch<PasskeyDto>(paths.passkey(id), { name }),
+    deletePasskey: (id: string) => http.delete<void>(paths.passkey(id)),
+    passkeyRegisterOptions: () => http.post<PublicKeyCredentialCreationOptionsJSON>(paths.passkeyRegisterOptions()),
+    passkeyRegisterVerify: (response: RegistrationResponseJSON, name?: string) => http.post<PasskeyDto>(paths.passkeyRegisterVerify(), { response, ...(name ? { name } : {}) }),
+    passkeyLoginOptions: () => http.post<PublicKeyCredentialRequestOptionsJSON>(paths.passkeyLoginOptions()),
+    passkeyLoginVerify: (response: AuthenticationResponseJSON) => http.post<{ user: MeResponse["user"] }>(paths.passkeyLoginVerify(), { response }),
+    userPasskeys: (uid: string) => http.get<PasskeyListResponse>(paths.userPasskeys(uid)),
+    deleteUserPasskeys: (uid: string) => http.delete<void>(paths.userPasskeys(uid)),
     changePassword: (body: PasswordChangeDto) => http.post<void>(paths.password(), body),
   };
 }

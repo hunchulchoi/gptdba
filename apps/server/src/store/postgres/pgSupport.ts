@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { ConflictError, GptdbaError, InvalidArgumentError, NotFoundError, QueryFailedError } from "@gptdba/core";
+import { ConflictError, GptdbaError, InvalidArgumentError, NotFoundError, QueryFailedError, UnauthenticatedError } from "@gptdba/core";
 import { DEFAULT_APP_SCHEMA, assertSchemaName, quoteIdent } from "./migrate";
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,6 +20,9 @@ export function mapPgError(error: unknown): GptdbaError {
   }
   const pg = error as { code?: string; constraint?: string };
   if (pg?.code === "23503") {
+    if (/passkey_credential/.test(pg.constraint ?? "")) {
+      return new UnauthenticatedError("Passkey login failed"); // a session for a passkey that no longer exists (GPTWEB-38)
+    }
     return /actor_id|updated_by|created_by|owner_id|user_id|granted_by|requested_by/.test(pg.constraint ?? "") ? new InvalidArgumentError("Unknown user") : new NotFoundError("Connection");
   }
   if (pg?.code === "23505") {

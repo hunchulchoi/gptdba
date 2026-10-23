@@ -8,6 +8,7 @@
 # 스택 환경 변수 (Portainer에서 설정, 값은 저장소에 두지 않는다)
 #   필수: DATABASE_URL, GPTDBA_MASTER_KEY, GPTDBA_MASTER_KEY_ID, GPTDBA_ALLOWED_ORIGINS
 #   선택: GPTDBA_SCHEMA, GPTDBA_MIGRATE_ON_START, GPTDBA_TRUST_PROXY, GPTDBA_COOKIE_SECURE,
+#         GPTDBA_REQUIRE_PASSKEY, GPTDBA_WEBAUTHN_RP_ID, GPTDBA_WEBAUTHN_RP_NAME,
 #         OPENAI_API_KEY, GPTDBA_SEMANTIC_SEARCH, LOG_LEVEL, GPTDBA_VERSION(없으면 "<package 버전>+<커밋>")
 name: gptdba
 
@@ -39,6 +40,11 @@ services:
       GPTDBA_TRUST_PROXY: ${GPTDBA_TRUST_PROXY:-true}
       GPTDBA_COOKIE_SECURE: ${GPTDBA_COOKIE_SECURE:-true}
       GPTDBA_SCHEMA: ${GPTDBA_SCHEMA:-gptdba}
+      # 패스키(GPTWEB-38): true면 패스키 없는 사용자의 비밀번호 로그인은 등록 전용 세션이 된다. 패스키가 있는 계정은 항상 패스키로만 로그인.
+      # RP ID를 비우면 GPTDBA_ALLOWED_ORIGINS 첫 항목의 호스트를 쓴다. 바꾸면 기존 패스키가 모두 무효가 된다.
+      GPTDBA_REQUIRE_PASSKEY: ${GPTDBA_REQUIRE_PASSKEY:-true}
+      GPTDBA_WEBAUTHN_RP_ID: ${GPTDBA_WEBAUTHN_RP_ID:-}
+      GPTDBA_WEBAUTHN_RP_NAME: ${GPTDBA_WEBAUTHN_RP_NAME:-GPTDBA}
       # 기본 true = 서버 시작 전에 마이그레이션 실행(이미 최신이면 아무것도 안 함, 실패하면 컨테이너가 시작되지 않음).
       # 앱 role이 스키마 소유자여야 한다. 최소 권한 대안(권한 있는 role로 1회 마이그레이션 후 false)은 docs/runbooks/deploy.md §3
       GPTDBA_MIGRATE_ON_START: ${GPTDBA_MIGRATE_ON_START:-true}

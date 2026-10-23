@@ -1,7 +1,8 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { createExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { browserWebauthn, type Webauthn } from "./api/webauthn";
 import { createApi } from "./api/endpoints";
 import { ApiRequestError, createHttp, type FetchLike } from "./api/http";
 import { Shell } from "./components/Shell";
@@ -12,6 +13,8 @@ import { ConnectionGate } from "./pages/ConnectionGate";
 import { ConnectionList } from "./pages/ConnectionList";
 import { ConnectionOverview } from "./pages/ConnectionOverview";
 import { ChangesPage } from "./pages/changes/ChangesPage";
+import { PasskeyEnroll } from "./pages/PasskeyEnroll";
+import { useMe } from "./queries";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { ObjectPage } from "./pages/ObjectPage";
@@ -39,12 +42,14 @@ export interface AppProps {
   layoutSaveDebounceMs?: number;
   /** Browser save step of an export (default: a[download]); injectable for tests. */
   saveBlob?: SaveBlobFn;
+  /** WebAuthn ceremonies (default: @simplewebauthn/browser); injectable for tests. */
+  webauthn?: Webauthn;
   /** Test hook: receives the QueryClient (to inspect caches). */
   onClient?: (client: QueryClient) => void;
 }
 
 /** Must be rendered inside a Router (BrowserRouter in main.tsx, MemoryRouter in tests). */
-export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000, onClient, saveBlob: saveBlobImpl = defaultSaveBlob }: AppProps) {
+export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000, onClient, saveBlob: saveBlobImpl = defaultSaveBlob, webauthn = browserWebauthn }: AppProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const navigateRef = useRef(navigate);
@@ -62,18 +67,26 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
         }
       }
     };
-    const queryClient = new QueryClient({
-      queryCache: new QueryCache({ onError }),
-      mutationCache: new MutationCache({ onError }),
+    // GPTWEB-38: an enrollment-only session got 403 somewhere: re-read /auth/me so the enrollment gate shows.
+    const onAnyError = (error: unknown) => {
+      onError(error);
+      if (error instanceof ApiRequestError && error.status === 403 && error.code === "PASSKEY_ENROLLMENT_REQUIRED") {
+        void queryClient.invalidateQueries({ queryKey: ["me"] });
+      }
+    };
+    const queryClient: QueryClient = new QueryClient({
+      queryCache: new QueryCache({ onError: onAnyError }),
+      mutationCache: new MutationCache({ onError: onAnyError }),
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
     onClient?.(queryClient);
-    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), saveBlob: saveBlobImpl, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
-  }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs, saveBlobImpl]);
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), saveBlob: saveBlobImpl, webauthn, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
+  }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs, saveBlobImpl, webauthn]);
 
   return (
     <QueryClientProvider client={client}>
       <EnvContext.Provider value={env}>
+        <EnrollmentGate>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<Shell />}>
@@ -99,7 +112,19 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+        </EnrollmentGate>
       </EnvContext.Provider>
     </QueryClientProvider>
   );
+}
+
+/** GPTWEB-38: a session that must enroll a passkey sees only the enrollment screen, whatever the URL. */
+function EnrollmentGate({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const onLogin = location.pathname === "/login";
+  const me = useMe(!onLogin);
+  if (!onLogin && me.data?.passkeyEnrollmentRequired) {
+    return <PasskeyEnroll />;
+  }
+  return <>{children}</>;
 }

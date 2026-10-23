@@ -24,6 +24,7 @@ import {
 } from "../ports/accessControl";
 import type { SecretEnvelope, SecretVault } from "../ports/secretVault";
 import { randomBytes } from "node:crypto";
+import type { InMemoryPasskeyStore } from "./inMemoryPasskeyStore";
 import { EnvelopeSecretVault, createKeyRing } from "../security/secretVault";
 
 const nowIso = (): string => new Date().toISOString();
@@ -184,8 +185,43 @@ export class InMemorySessionStore implements SessionStore {
   /** How many times `touch` ran (lets tests assert write throttling). */
   touchCount = 0;
 
-  async insert(session: Omit<SessionRecord, "revokedAt"> & { revokedAt?: string | null }): Promise<void> {
-    this.rows.set(session.tokenHash, { ...session, revokedAt: session.revokedAt ?? null });
+  private passkeys?: InMemoryPasskeyStore;
+
+  /** Mimics the foreign key `sessions.passkey_credential_id -> passkeys (on delete cascade)` against this passkey store. */
+  bindPasskeys(passkeys: InMemoryPasskeyStore): void {
+    this.passkeys = passkeys;
+    passkeys.onRemoved((id) => {
+      for (const [key, row] of this.rows) {
+        if (row.passkeyCredentialId === id) {
+          this.rows.delete(key);
+        }
+      }
+    });
+  }
+
+  async insert(session: Omit<SessionRecord, "revokedAt" | "authMethod"> & { revokedAt?: string | null; authMethod?: SessionRecord["authMethod"] }): Promise<void> {
+    if (session.passkeyCredentialId && this.passkeys && !this.passkeys.has(session.passkeyCredentialId)) {
+      throw new UnauthenticatedError("Passkey login failed"); // foreign key violation: the credential is gone
+    }
+    this.rows.set(session.tokenHash, { ...session, passkeyCredentialId: session.passkeyCredentialId ?? null, revokedAt: session.revokedAt ?? null, authMethod: session.authMethod ?? "password" });
+  }
+
+  async promoteToPasskey(tokenHash: string, userId: string, at: string, passkeyCredentialId?: string | null): Promise<boolean> {
+    const row = this.rows.get(tokenHash);
+    if (!row || row.userId !== userId || row.revokedAt) {
+      return false;
+    }
+    if (passkeyCredentialId && this.passkeys && !this.passkeys.has(passkeyCredentialId)) {
+      return false;
+    }
+    for (const other of this.rows.values()) {
+      if (other.userId === userId && !other.revokedAt && other.authMethod === "password" && other.tokenHash !== tokenHash) {
+        other.revokedAt = at;
+      }
+    }
+    row.authMethod = "passkey";
+    row.passkeyCredentialId = row.passkeyCredentialId ?? passkeyCredentialId ?? null;
+    return true;
   }
 
   async find(tokenHash: string): Promise<SessionRecord | null> {

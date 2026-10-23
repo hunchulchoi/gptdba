@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Api } from "./api/endpoints";
+import type { Webauthn } from "./api/webauthn";
 import type { ExportFn, SaveBlobFn } from "./api/export";
 import type { LayoutFn } from "./lib/erdLayout";
 import type { Tab } from "./lib/tabs";
@@ -10,6 +11,8 @@ export interface AppEnv {
   /** GPTWEB-24: definition file download (fetch → blob) and the browser save step (injectable for tests). */
   exportDefinitions: ExportFn;
   saveBlob: SaveBlobFn;
+  /** GPTWEB-38: WebAuthn ceremonies (injectable for tests). */
+  webauthn: Webauthn;
   /** ERD canvas: auto layout engine and the debounce before a layout save (injectable for tests). */
   erd: { layout: LayoutFn; saveDebounceMs: number };
 }

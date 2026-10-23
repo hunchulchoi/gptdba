@@ -30,9 +30,9 @@ const dataKey = (cid: string, col: string | undefined, ...rest: unknown[]) => ["
 const startedKey = (cid: string) => ["conn", cid, "started"];
 const collectionsKey = (cid: string) => ["conn", cid, "collections"];
 
-export function useMe() {
+export function useMe(enabled = true) {
   const { api } = useEnv();
-  return useQuery({ queryKey: ["me"], queryFn: () => api.me() });
+  return useQuery({ queryKey: ["me"], queryFn: () => api.me(), enabled });
 }
 
 export function useConnections() {

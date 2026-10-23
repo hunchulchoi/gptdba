@@ -95,4 +95,24 @@ describe("SessionService", () => {
     await users.setDisabled(user.id, true);
     expect(await service.resolve(token)).toBeNull();
   });
+
+  describe("auth method (GPTWEB-38)", () => {
+    it("issues password sessions by default and passkey sessions on request; resolve reports the method", async () => {
+      const { service, user } = await setup();
+      const pw = await service.issue(user.id);
+      const pk = await service.issue(user.id, { authMethod: "passkey" });
+      expect((await service.resolve(pw.token))?.session.authMethod).toBe("password");
+      expect((await service.resolve(pk.token))?.session.authMethod).toBe("passkey");
+    });
+
+    it("promotes a session and revokes the user's other password sessions", async () => {
+      const { service, user } = await setup();
+      const mine = await service.issue(user.id);
+      const stray = await service.issue(user.id);
+      expect(await service.promoteToPasskey(mine.token, user.id)).toBe(true);
+      expect((await service.resolve(mine.token))?.session.authMethod).toBe("passkey");
+      expect(await service.resolve(stray.token)).toBeNull();
+      expect(await service.promoteToPasskey("not-a-token", user.id)).toBe(false);
+    });
+  });
 });

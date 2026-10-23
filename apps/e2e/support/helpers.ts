@@ -55,7 +55,7 @@ export async function loginViaForm(page: Page, user: UserKey, next?: string): Pr
   await page.goto(next ? `/login?next=${enc(next)}` : "/login");
   await page.getByLabel("아이디").fill(creds.login);
   await fillSecret(page.getByLabel("비밀번호"), creds.password);
-  await page.getByRole("button", { name: "로그인" }).click();
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
 }
 
 /** Waits until the ERD canvas has laid out all nodes and React Flow rendered them. */

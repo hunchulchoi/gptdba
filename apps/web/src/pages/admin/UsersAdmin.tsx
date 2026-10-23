@@ -4,9 +4,9 @@ import type { UserAdminDto, UserUpdateDto } from "@gptdba/core";
 import { Loading, QueryError } from "../../components/QueryError";
 import { ApiRequestError } from "../../api/http";
 import { useEnv } from "../../context";
-import { adminMessages as t } from "../../i18n/messages";
+import { adminMessages as t, passkeyMessages as pt } from "../../i18n/messages";
 import { useMe } from "../../queries";
-import { useUserSearch } from "../../adminQueries";
+import { useUserPasskeys, useUserSearch } from "../../adminQueries";
 import { AdminNav } from "./AdminNav";
 import { passwordProblem, reasonOf } from "./errors";
 
@@ -137,6 +137,50 @@ function CreateForm() {
   );
 }
 
+function UserPasskeys({ user }: { user: UserAdminDto }) {
+  const { api } = useEnv();
+  const client = useQueryClient();
+  const list = useUserPasskeys(user.id);
+  const [confirming, setConfirming] = useState(false);
+  const wipe = useMutation({
+    gcTime: 0,
+    mutationFn: () => api.deleteUserPasskeys(user.id),
+    onSuccess: async () => {
+      setConfirming(false);
+      await client.invalidateQueries({ queryKey: ["users", "passkeys", user.id] });
+    },
+  });
+  const count = list.data?.passkeys.length;
+  return (
+    <div>
+      <h3>{pt.title}</h3>
+      {list.isError ? <QueryError error={list.error} onRetry={() => void list.refetch()} /> : <p>{count === undefined ? "…" : pt.count(count)}</p>}
+      <p className="form-actions">
+        <button type="button" disabled={!count} onClick={() => { wipe.reset(); setConfirming(true); }}>
+          {pt.deleteAll}
+        </button>
+      </p>
+      {wipe.isError ? <p role="alert" className="state-error">{pt.deleteAllFailed}</p> : null}
+      {confirming ? (
+        <div className="dialog-backdrop">
+          <div className="dialog card" role="dialog" aria-modal="true" aria-label={pt.deleteAllTitle}>
+            <h2>{pt.deleteAllTitle}</h2>
+            <p>{pt.deleteAllBody(user.login)}</p>
+            <p className="form-actions">
+              <button type="button" onClick={() => wipe.mutate()} disabled={wipe.isPending}>
+                {pt.deleteAllConfirm}
+              </button>
+              <button type="button" onClick={() => setConfirming(false)}>
+                {t.cancel}
+              </button>
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function EditPanel({ user, onClose }: { user: UserAdminDto; onClose(): void }) {
   const { api } = useEnv();
   const client = useQueryClient();
@@ -217,6 +261,7 @@ function EditPanel({ user, onClose }: { user: UserAdminDto; onClose(): void }) {
           {t.userResetPassword}
         </button>
       </p>
+      <UserPasskeys user={user} />
       {clientError ? (
         <p role="alert" className="state-error">
           {clientError}
