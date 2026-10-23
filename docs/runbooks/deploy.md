@@ -135,4 +135,4 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 - 로컬 개발에서는 `stage.devfor.link`가 인증서 SAN에 없다. 그래서 node-postgres를 libpq 호환 모드로 두고 이름 검증 없이 체인만 검증한다. 인증서는 `~/.config/gptdba/stage-postgres-ca.crt`에 저장해 두었다.
   `DATABASE_URL=postgres://…@stage.devfor.link:5432/gptdba?uselibpqcompat=true&sslmode=verify-ca&sslrootcert=$HOME/.config/gptdba/stage-postgres-ca.crt`
   - `uselibpqcompat=true`가 없으면 node-postgres 8.x는 `verify-ca`를 `verify-full`로 취급한다. 그러면 이름이 맞지 않아 접속에 실패한다.
-- pg_dump·pg_restore 도구(`pgTools.ts`)에는 `sslmode`와 `sslrootcert`가 각각 `PGSSLMODE`와 `PGSSLROOTCERT`로 전달된다.
+- `psql`·`pg_dump`에 이 URL을 그대로 주면 `invalid URI query parameter: "uselibpqcompat"` 오류가 난다. 그래서 그 파라미터를 빼고 쓴다: `psql "${DATABASE_URL/uselibpqcompat=true&/}"`. pg_dump·pg_restore 도구(`pgTools.ts`)에는 `sslmode`와 `sslrootcert`가 각각 `PGSSLMODE`와 `PGSSLROOTCERT`로 전달된다.

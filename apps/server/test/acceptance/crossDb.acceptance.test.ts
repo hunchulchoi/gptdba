@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConnection as createMariadbConnection } from "mariadb";
+import ExcelJS from "exceljs";
 import { AdapterRegistry, DatabaseAdapter, EmbeddingFailedError } from "@gptdba/core";
+import { COLUMN_HEADERS } from "@gptdba/core";
 import { FakeEmbeddingProvider } from "@gptdba/core/testing";
 import { MariadbAdapter, createDefaultAdapterRegistry } from "@gptdba/adapters";
 import { EmbeddingWorker } from "../../src/embedding/embeddingWorker";
@@ -23,6 +25,8 @@ import { AcceptanceProfile, PROFILES, Provisioned, SHARED_OBJECTS, seg } from ".
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const enc = encodeURIComponent;
+/** Export shapes already seen in this run (one per database); every database must produce the same one. */
+const exportShapes = new Map<string, { header: unknown; orders: string[] }>();
 const PW = "Sup3r-Unique-Db-Password!";
 /** Synonyms for the fake embedding provider: "buyer"/"client" mean the same as customer(s). */
 const CONCEPTS = { buyer: "customer", customers: "customer", customer: "customer", 고객: "customer", 구매자: "customer", orders: "order", order: "order", 주문: "order" };
@@ -595,6 +599,68 @@ describe.each(PROFILES.map((p) => [p.label, p] as const))("cross-database accept
     expect(names(await search("core", "&kind=table"))).toContain("Orders");
     // and nothing from the collection was written into the overlay or vice versa
     expect((await get("/overlays/tags")).body).toMatchObject({ tags: [expect.objectContaining({ tag: "core" })] });
+  });
+
+  // ── 6a. definition export (GPTWEB-24) ────────────────────────────────────────────────────────────────────────
+  it("exports the fixture schema as Markdown and xlsx with the same column set on every database and Korean comments intact", async () => {
+    const scope = `schema=${enc(`schema:${S}`)}&kind=table,view`;
+    const download = async (format: "md" | "xlsx") => {
+      const res = await s.app.inject({ method: "GET", url: `/api/v1/connections/${cid}/export?format=${format}&${scope}`, headers: { cookie, origin: "http://localhost:5173" } });
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(200);
+      return res;
+    };
+
+    const md = (await download("md")).body;
+    expect(md).toContain(`## ${S.replace(/_/g, "\\_")}.Orders`);
+    for (const text of ["주문 헤더", "고객 이름", "Customer master", "팀 설명 주문 원장", "고객 번호 (팀)", "orders_customer_fk", `→ ${S}.customers.id`, "가상 FK | audit trail", "core"]) {
+      expect(md, text).toContain(text);
+    }
+    expect(md).not.toContain("function order_total"); // kind filter: no routines, triggers or sequences
+    expect(md).toContain(`## ${S.replace(/_/g, "\\_")}.customer\\_orders`);
+    // the sibling schema (same table names) is not part of this scope
+    expect(md).not.toContain(`${S}_b.`);
+
+    const xlsx = await download("xlsx");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xlsx.rawPayload as never);
+    expect(wb.worksheets.every((w) => w.name.length <= 31)).toBe(true);
+    const list = wb.getWorksheet("목록")!;
+    // follow the list's own hyperlink to the Orders sheet (the name is shortened when the schema name is long)
+    let target = "";
+    list.eachRow((row) => {
+      const link = row.getCell(row.cellCount).value as { text?: string; hyperlink?: string } | null;
+      if (link && typeof link === "object" && link.text === `${S}.Orders`) {
+        target = link.hyperlink as string;
+      }
+    });
+    const sheetName = /^#'(.*)'!A1$/.exec(target)?.[1]?.replace(/''/g, "'");
+    expect(sheetName, target).toBeDefined();
+    const sheet = wb.getWorksheet(sheetName as string)!;
+    expect(sheet.getCell("A1").value).toBe(`${S}.Orders`);
+
+    const rows: (string | number | null)[][] = [];
+    sheet.eachRow((row) => rows.push((row.values as (string | number | null)[]).slice(1)));
+    const header = rows.findIndex((row) => row[0] === "No");
+    expect(rows[header]).toEqual(COLUMN_HEADERS);
+    const columns = rows.slice(header + 1, rows.findIndex((row, i) => i > header && row.length <= 1) );
+    const names = columns.map((row) => String(row[1]).toLowerCase()).sort();
+    expect(names).toEqual(["createdat", "customerid", "order_no", "status", "tenant_id"]);
+    const customerId = columns.find((row) => String(row[1]).toLowerCase() === "customerid")!;
+    expect(String(customerId[6])).toContain(`→ ${S}.customers.id`);
+    expect(customerId[9]).toBe("고객 번호 (팀)");
+    expect(columns.filter((row) => typeof row[5] === "number").map((row) => [String(row[1]).toLowerCase(), row[5]]).sort()).toEqual([["order_no", 2], ["tenant_id", 1]]);
+    const cells: string[] = [];
+    sheet.eachRow((row) => row.eachCell((cell) => cells.push(String(cell.value))));
+    expect(cells).toContain("주문 헤더");
+    expect(cells).toContain("팀 설명 주문 원장");
+
+    // the databases must agree on the shape: same headers, same table of column names for the shared fixture
+    const shape = { header: rows[header], orders: names };
+    const first = exportShapes.values().next().value;
+    exportShapes.set(profile.key, shape);
+    if (first !== undefined) {
+      expect(shape).toEqual(first);
+    }
   });
 
   // ── 6b. schema changes between two collections (GPTWEB-23) ──────────────────────────────────────────────────────

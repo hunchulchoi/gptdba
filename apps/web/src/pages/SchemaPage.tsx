@@ -6,6 +6,7 @@ import { RELATIONAL_KINDS } from "../lib/levels";
 import { diagramKey, useCreateDiagram, useDiagrams, useUpdateDiagram } from "./erd/erdQueries";
 import { useRouteIds } from "../routeIds";
 import { groupByKind } from "../components/Tree";
+import { ExportButton } from "../components/ExportDialog";
 import { Loading, QueryError } from "../components/QueryError";
 import { kindLabels, messages } from "../i18n/messages";
 import { urls } from "../lib/urls";
@@ -67,6 +68,9 @@ export function SchemaPage() {
         <Link to={urls.connection(cid, col)}>{messages.backToConnection}</Link>
       </p>
       <h1>{name ?? schema}</h1>
+      <p>
+        <ExportButton key={scope} cid={cid} col={col} schemaId={schema} objectIds={picked} />
+      </p>
       {picked.length > 0 ? <PickBar cid={cid} schemaName={name ?? schema} picked={picked} onDone={() => setPicked({ scope, ids: [] })} /> : null}
       {body()}
     </section>

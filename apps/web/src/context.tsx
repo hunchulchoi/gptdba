@@ -1,11 +1,15 @@
 import { createContext, useContext } from "react";
 import type { Api } from "./api/endpoints";
+import type { ExportFn, SaveBlobFn } from "./api/export";
 import type { LayoutFn } from "./lib/erdLayout";
 import type { Tab } from "./lib/tabs";
 
 export interface AppEnv {
   api: Api;
   pollIntervalMs: number;
+  /** GPTWEB-24: definition file download (fetch → blob) and the browser save step (injectable for tests). */
+  exportDefinitions: ExportFn;
+  saveBlob: SaveBlobFn;
   /** ERD canvas: auto layout engine and the debounce before a layout save (injectable for tests). */
   erd: { layout: LayoutFn; saveDebounceMs: number };
 }
