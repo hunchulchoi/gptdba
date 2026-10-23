@@ -20,7 +20,11 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpToolDeps): void
     await app.identifyBearer(request, secret);
     const actor = request.user as AuthUser;
 
-    const server = createMcpServer({ ...deps, log: { error: (f, m) => request.log.error(f, m), warn: (f, m) => request.log.warn(f, m) } }, actor);
+    const server = createMcpServer({ ...deps, log: { error: (f, m) => request.log.error(f, m), warn: (f, m) => request.log.warn(f, m) } }, actor, {
+      tokenPrefix: request.apiToken?.prefix,
+      ip: request.ip,
+      userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
+    });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     reply.raw.once("close", () => {
       void transport.close();

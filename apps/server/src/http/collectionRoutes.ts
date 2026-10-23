@@ -422,6 +422,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       metadata: deps.metadata,
       overlays: deps.overlays,
       permissions: auth.permissions,
+      ...(auth.audit ? { audit: { sink: auth.audit.sink, now: auth.audit.now } } : {}),
       log: { error: (f, m) => app.log.error(f, m), warn: (f, m) => app.log.warn(f, m) },
     });
   }

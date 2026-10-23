@@ -2,10 +2,11 @@ import path from "node:path";
 import { Pool } from "pg";
 import { resolveWebDist } from "./http/staticWeb";
 import { createDefaultAdapterRegistry } from "@gptdba/adapters";
-import { ApiTokenService, EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
+import { ApiTokenService, BatchingAuditSink, EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
 import { loadAuthConfig } from "./http/authConfig";
 import { loggerOptions } from "./http/logging";
 import { CollectionRunner } from "./jobs/collectionRunner";
+import { AuditPurgeJob, loadAuditRetentionDays } from "./jobs/auditPurge";
 import { Collector } from "./jobs/collector";
 import { SearchIndexer } from "./jobs/searchIndexer";
 import { PostgresFavoriteRepository } from "./store/postgres/postgresFavoriteRepository";
@@ -19,6 +20,7 @@ import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepos
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "./store/postgres/postgresPermissionService";
+import { PostgresAuditStore } from "./store/postgres/postgresAuditStore";
 import { PostgresApiTokenStore } from "./store/postgres/postgresApiTokenStore";
 import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "./store/postgres/postgresPasskeyStore";
 import { PostgresSessionStore } from "./store/postgres/postgresSessionStore";
@@ -60,6 +62,8 @@ async function main(): Promise<void> {
   // variable, never its value.
   const vault = new EnvelopeSecretVault(keyRingFromEnv(process.env));
   const authConfig = loadAuthConfig(process.env);
+  // GPTWEB-31: a malformed retention stops the start (never silently keep or drop audit data).
+  const auditRetentionDays = loadAuditRetentionDays(process.env);
   const schema = process.env.GPTDBA_SCHEMA || DEFAULT_APP_SCHEMA;
   if (process.argv.includes("--migrate-on-start")) {
     // Development convenience only; production runs `npm run migrate` as a deploy step.
@@ -81,6 +85,10 @@ async function main(): Promise<void> {
   const metadata = new PostgresMetadataRepository(pool, storeOptions);
   const jobs = new PostgresCollectionJobStore(pool, storeOptions);
   const adapters = createDefaultAdapterRegistry();
+  const auditStore = new PostgresAuditStore(pool, storeOptions);
+  const auditSink = new BatchingAuditSink({ store: auditStore, log: { error: (f, m) => app.log.error(f, m) } });
+  // Daily retention purge, only on the collector-lease holder (next to the other periodic jobs).
+  const auditPurge = new AuditPurgeJob({ store: auditStore, retentionDays: auditRetentionDays, log: { info: (f, m) => app.log.info(f, m), error: (f, m) => app.log.error(f, m) } });
   const logger = loggerOptions({ level: process.env.LOG_LEVEL ?? "info" });
   const overlays = new PostgresOverlayRepository(pool, storeOptions);
   const searchBackend = new PostgresLexicalSearchBackend(pool, { ...storeOptions, batchSize: positiveInt("GPTDBA_SEARCH_INDEX_BATCH", 1000) });
@@ -163,7 +171,7 @@ async function main(): Promise<void> {
   });
   const collector = new Collector({
     lock: new PostgresCollectorLock(pool, { schema }),
-    runner: embeddingWorker ? combineCollectorRunners(runner, { activate: () => embeddingWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "embedding worker could not start")), deactivate: () => embeddingWorker.deactivate(), shutdown: () => embeddingWorker.deactivate() }) : runner,
+    runner: combineCollectorRunners(runner, auditPurge, ...(embeddingWorker ? [{ activate: () => embeddingWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "embedding worker could not start")), deactivate: () => embeddingWorker.deactivate(), shutdown: () => embeddingWorker.deactivate() }] : [])),
     retryMs: positiveInt("GPTDBA_COLLECTOR_RETRY_MS", 15_000),
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
   });
@@ -208,10 +216,12 @@ async function main(): Promise<void> {
       allowedOrigins: authConfig.allowedOrigins,
       cookieSecure: authConfig.cookieSecure,
       onConnectionArchived: (connectionId) => semantic.retire(connectionId),
+      audit: { sink: auditSink, store: auditStore, retentionDays: auditRetentionDays, log: { error: (f, m) => app.log.error(f, m) } },
     },
   });
   app.addHook("onClose", async () => {
     await collector.stop(); // abort running collections and give the lease back before the pool goes away
+    await auditSink.close(); // write queued audit events while the pool is still open
     await pool.end();
   });
   installShutdown(app, { deadlineMs: positiveInt("GPTDBA_SHUTDOWN_WAIT_MS", 8000) + 4000 });

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { AuthUser, MetadataRepository, OverlayRepository, PermissionService, SchemaObjectKind, canonicalUuid } from "@gptdba/core";
+import { AuditSink, AuthUser, GptdbaError, MetadataRepository, OverlayRepository, PermissionService, SchemaObjectKind, canonicalUuid } from "@gptdba/core";
+import { cleanText, outcomeOf } from "../http/auditHooks";
+import { HttpApiError, STATUS_BY_CODE } from "../http/httpError";
 import type { ConnectionService } from "../services/connectionService";
 import type { DependencyService } from "../services/dependencyService";
 import type { DiagramService } from "../services/diagramService";
@@ -27,6 +29,15 @@ export interface McpToolDeps {
   permissions: PermissionService;
   log: { error(fields: object, message: string): void; warn(fields: object, message: string): void };
   version?: string;
+  /** Audit log (GPTWEB-31): one event per tool call. Without it nothing is recorded. */
+  audit?: { sink: AuditSink; now?: () => number };
+}
+
+/** Who is calling, for the audit record of each tool call (the HTTP request that carries it is not recorded). */
+export interface McpCallContext {
+  tokenPrefix?: string;
+  ip?: string;
+  userAgent?: string;
 }
 
 const KINDS = ["table", "view", "procedure", "function", "package", "trigger", "sequence"] as const;
@@ -41,14 +52,45 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
  * The read-only GPTWEB-26 tool set for one authenticated user. Every tool calls the same services as the web API
  * with `actor` = the token's user, so per-connection permissions are identical; nothing here reads row data.
  */
-export function createMcpServer(deps: McpToolDeps, actor: AuthUser): McpServer {
+export function createMcpServer(deps: McpToolDeps, actor: AuthUser, call: McpCallContext = {}): McpServer {
   const server = new McpServer({ name: "gptdba", version: deps.version ?? "0.0.1" }, { instructions: MCP_INSTRUCTIONS });
+
+  /** One audit event per tool call: tool name, connection and object from the arguments, never their other values. */
+  const audit = (name: string, args: Record<string, unknown>, status: number): void => {
+    if (!deps.audit) return;
+    try {
+      const rawCid = typeof args.connectionId === "string" ? cid(args.connectionId) : undefined;
+      const objectIds = Array.isArray(args.objectIds) ? args.objectIds.filter((item): item is string => typeof item === "string").slice(0, 5).join(",") : undefined;
+      const target = typeof args.objectId === "string" ? args.objectId : objectIds || (typeof args.schemaId === "string" ? args.schemaId : undefined);
+      deps.audit.sink.record({
+        at: new Date((deps.audit.now ?? Date.now)()).toISOString(),
+        action: `mcp.${name}`,
+        category: "read",
+        outcome: outcomeOf(status, true),
+        actor: { userId: actor.id, login: actor.login, authMethod: "token", ...(call.tokenPrefix ? { tokenPrefix: cleanText(call.tokenPrefix, 32) } : {}) },
+        ...(rawCid && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(rawCid) ? { connectionId: rawCid } : {}),
+        ...(target ? { target: cleanText(target, 512) } : {}),
+        method: "POST",
+        route: "/mcp",
+        status,
+        ...(call.ip ? { ip: call.ip } : {}),
+        ...(call.userAgent ? { userAgent: cleanText(call.userAgent, 256) } : {}),
+        details: { tool: name, ...(name === "search_objects" && typeof args.query === "string" ? { queryLength: args.query.length } : {}) },
+      });
+    } catch (error) {
+      deps.log.error({ errorName: (error as Error)?.name }, "mcp audit event could not be built");
+    }
+  };
+  const statusOf = (error: unknown): number => (error instanceof HttpApiError ? error.status : error instanceof GptdbaError ? (STATUS_BY_CODE[error.code] ?? 500) : 500);
 
   const tool = <S extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: S, run: (args: z.infer<z.ZodObject<S>>, signal: AbortSignal) => Promise<Record<string, unknown>>) => {
     server.registerTool(name, { title, description, inputSchema, annotations: { title, ...READ_ONLY } }, (async (args: z.infer<z.ZodObject<S>>, extra: { signal: AbortSignal }): Promise<ToolResult> => {
       try {
-        return okResult(await run(args, extra.signal));
+        const result = okResult(await run(args, extra.signal));
+        audit(name, args, 200);
+        return result;
       } catch (error) {
+        audit(name, args, statusOf(error));
         return toolError(error, deps.log);
       }
     }) as never);

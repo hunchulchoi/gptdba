@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Api } from "./api/endpoints";
 import type { Webauthn } from "./api/webauthn";
-import type { ComparisonExportFn, ExportFn, SaveBlobFn } from "./api/export";
+import type { AuditExportFn, ComparisonExportFn, ExportFn, SaveBlobFn } from "./api/export";
 import type { LayoutFn } from "./lib/erdLayout";
 import type { Tab } from "./lib/tabs";
 
@@ -12,6 +12,8 @@ export interface AppEnv {
   exportDefinitions: ExportFn;
   /** GPTWEB-27: comparison result file download. */
   exportComparison: ComparisonExportFn;
+  /** GPTWEB-31: audit log CSV download. */
+  exportAudit: AuditExportFn;
   saveBlob: SaveBlobFn;
   /** GPTWEB-38: WebAuthn ceremonies (injectable for tests). */
   webauthn: Webauthn;

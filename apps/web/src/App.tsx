@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useRef, type ReactNode } from "react";
-import { createComparisonExporter, createExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
+import { createAuditExporter, createComparisonExporter, createExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { browserWebauthn, type Webauthn } from "./api/webauthn";
 import { createApi } from "./api/endpoints";
@@ -32,6 +32,7 @@ import { AdminConnections } from "./pages/admin/AdminConnections";
 import { AdminGate } from "./pages/admin/AdminGate";
 import { ConnectionSettings } from "./pages/admin/ConnectionSettings";
 import { NewConnection } from "./pages/admin/NewConnection";
+import { AuditAdmin } from "./pages/admin/AuditAdmin";
 import { UsersAdmin } from "./pages/admin/UsersAdmin";
 
 export interface AppProps {
@@ -83,7 +84,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
     onClient?.(queryClient);
-    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), exportComparison: createComparisonExporter(fetchImpl), saveBlob: saveBlobImpl, webauthn, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), exportComparison: createComparisonExporter(fetchImpl), exportAudit: createAuditExporter(fetchImpl), saveBlob: saveBlobImpl, webauthn, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
   }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs, saveBlobImpl, webauthn]);
 
   return (
@@ -110,6 +111,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="connections" element={<AdminConnections />} />
               <Route path="connections/new" element={<NewConnection />} />
               <Route path="users" element={<UsersAdmin />} />
+              <Route path="audit" element={<AuditAdmin />} />
             </Route>
             <Route path="/compare" element={<CompareList />} />
             <Route path="/compare/new" element={<CompareForm />} />

@@ -804,3 +804,37 @@ export interface EnvComparisonObjectResponse {
   unchanged?: boolean;
 }
 // Export: GET /comparisons/:id/export?format=xlsx|md&base=&target=&kind=&change= (file, like GPTWEB-24).
+
+// ── GPTWEB-31: audit log ──────────────────────────────────────────────────────────────────────────────────
+
+/** One audit record. Never contains passwords, tokens, secrets or row values — ids, names and field names only. */
+export interface AuditEventDto {
+  /** Monotonic (bigint as string). */
+  id: string;
+  at: string;
+  /** e.g. "auth.login", "auth.login_failed", "object.view", "object.ddl", "object.preview", "overlay.update", "connection.update", "grants.replace", "user.update", "token.create", "export.definitions", "mcp.get_object". */
+  action: string;
+  /** "read" | "write" | "auth" | "admin" */
+  category: "read" | "write" | "auth" | "admin";
+  outcome: "success" | "denied" | "failure";
+  actor: { userId: string | null; login: string | null; authMethod: "password" | "passkey" | "token" | "none"; tokenPrefix?: string };
+  connectionId?: string;
+  /** Object id, user id, comparison id, … — whatever the action is about. */
+  target?: string;
+  method: string;
+  /** Route template, e.g. "/api/v1/connections/:cid/objects/:oid/ddl" (never the raw URL with query values). */
+  route: string;
+  status: number;
+  ip?: string;
+  userAgent?: string;
+  /** Small, value-free extras: changed field names, export format, search query length, MCP tool name, … */
+  details?: Record<string, string | number | boolean | string[]>;
+}
+
+/** `GET /admin/audit?user=&connection=&category=&action=&outcome=&from=&to=&cursor=&limit=` (system admin). Newest first. */
+export interface AuditListResponse {
+  events: AuditEventDto[];
+  nextCursor?: string;
+  /** Records older than this are purged (GPTDBA_AUDIT_RETENTION_DAYS). */
+  retentionDays: number;
+}

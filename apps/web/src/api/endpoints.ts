@@ -8,6 +8,7 @@ import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
+import type { AuditListResponse } from "@gptdba/core";
 import type { PasskeyDto, PasskeyListResponse } from "@gptdba/core";
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import type { Http } from "./http";
@@ -22,9 +23,21 @@ function query(params: Record<string, string | number | undefined>): string {
   return parts.length === 0 ? "" : `?${parts.join("&")}`;
 }
 
+export interface AuditFilters {
+  user?: string;
+  connection?: string;
+  category?: string;
+  action?: string;
+  outcome?: string;
+  from?: string;
+  to?: string;
+}
+
 const base = (cid: string) => `${API}/connections/${enc(cid)}`;
 
 export const paths = {
+  audit: (f: AuditFilters & { cursor?: string; limit?: number } = {}) => `${API}/admin/audit${query({ ...f })}`,
+  auditExport: (f: AuditFilters = {}) => `${API}/admin/audit/export${query({ ...f })}`,
   me: () => `${API}/auth/me`,
   login: () => `${API}/auth/login`,
   logout: () => `${API}/auth/logout`,
@@ -211,6 +224,7 @@ export function createApi(http: Http) {
     deleteComparison: (id: string) => http.delete<void>(paths.comparison(id)),
     comparisonResult: (id: string, opts?: Parameters<typeof paths.comparisonResult>[1]) => http.get<EnvComparisonResultResponse>(paths.comparisonResult(id, opts)),
     comparisonObject: (id: string, oid: string, opts?: Parameters<typeof paths.comparisonObject>[2]) => http.get<EnvComparisonObjectResponse>(paths.comparisonObject(id, oid, opts)),
+    audit: (f?: Parameters<typeof paths.audit>[0]) => http.get<AuditListResponse>(paths.audit(f)),
     users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
     createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
     updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),

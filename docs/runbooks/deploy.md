@@ -73,6 +73,7 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 | `GPTDBA_MIGRATE_ON_START` | | `true` | 서버 시작 전에 마이그레이션 실행(최신이면 변화 없음), 실패 시 컨테이너 시작 안 함. `false`는 최소 권한 구성(§3)에서만 |
 | `OPENAI_API_KEY` | | 없음 | 의미 검색(옵트인). 없으면 꺼짐 |
 | `GPTDBA_SEMANTIC_SEARCH` | | (key 있으면 on) | `off`면 서버 전체 끔 |
+| `GPTDBA_AUDIT_RETENTION_DAYS` | | `365` | 감사 로그 보존 일수(GPTWEB-31). **30 이상의 정수**여야 하며 아니면 서버가 시작을 거부한다. 하루 한 번(collector lease를 가진 인스턴스) 이보다 오래된 기록을 1만 건씩 지운다. 줄이면 다음 정리 때 오래된 기록이 삭제된다(되돌릴 수 없음) |
 | `LOG_LEVEL` | | `info` | |
 | `GPTDBA_VERSION` | | `<package 버전>+<커밋>` | `/api/v1/health`의 `version`. 비워 두면 빌드 시점 커밋이 붙는다 |
 | `GPTDBA_WEB_DIST` | | 이미지 안 `apps/web/dist` | 정적 웹 경로(보통 건드리지 않음) |
@@ -152,3 +153,10 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
   `DATABASE_URL=postgres://…@stage.devfor.link:5432/gptdba?uselibpqcompat=true&sslmode=verify-ca&sslrootcert=$HOME/.config/gptdba/stage-postgres-ca.crt`
   - `uselibpqcompat=true`가 없으면 node-postgres 8.x는 `verify-ca`를 `verify-full`로 취급한다. 그러면 이름이 맞지 않아 접속에 실패한다.
 - `psql`·`pg_dump`에 이 URL을 그대로 주면 `invalid URI query parameter: "uselibpqcompat"` 오류가 난다. 그래서 그 파라미터를 빼고 쓴다: `psql "${DATABASE_URL/uselibpqcompat=true&/}"`. pg_dump·pg_restore 도구(`pgTools.ts`)에는 `sslmode`와 `sslrootcert`가 각각 `PGSSLMODE`와 `PGSSLROOTCERT`로 전달된다.
+
+## 7. 감사 로그 (GPTWEB-31)
+- 기록 대상·보관: 설계 `docs/decisions/gptweb-31-audit-log.md`. 시스템 관리자가 웹의 "감사 로그"(또는 `GET /api/v1/admin/audit`, CSV는 `/admin/audit/export`)에서 검색한다. API 토큰으로는 접근할 수 없다.
+- 보존 기간은 `GPTDBA_AUDIT_RETENTION_DAYS`(§2.4). 정리는 DB 함수 `audit_purge()`만 할 수 있다.
+- **append-only 한계(WORM 아님)**: `audit_log`의 UPDATE·DELETE·TRUNCATE는 DB 트리거가 막는다. 앱 role이 그 테이블의 소유자라서 **소유자는 트리거를 끄거나 지울 수 있다**(`ALTER TABLE … DISABLE TRIGGER`, `DROP TRIGGER`), 같은 role의 세션은 보존 정리용 스위치(`SET gptdba.audit_purge = 'on'`)를 켜고 DELETE할 수도 있다. 즉 앱 코드 버그·SQL 인젝션·실수에는 안전하지만, 앱 role 자체가 탈취된 경우나 DB 관리자에게는 변조를 막지 못한다. 완전한 불변 보관이 필요하면 (1) 감사 테이블을 별도 role 소유로 두고 앱 role에는 INSERT/SELECT와 `audit_purge` 실행 권한만 주거나, (2) 로그를 외부 수집기(SIEM)로 내보낸다. 해시 체인(위조 탐지)과 SIEM 전송은 아직 범위 밖이다.
+- 쓰기는 best effort다. DB 오류가 나면 응답에는 영향이 없고 서버 로그에 `audit write failed`(error)만 남으며 그 묶음은 버려진다. 프로세스가 강제 종료되면 마지막 1초 이내의 기록은 잃을 수 있다(정상 종료 시에는 flush).
+- 로그인 시도가 속도 제한(429)에 걸린 뒤의 요청은 기록하지 않는다(제한에 걸리기 전 실패 시도는 기록된다).

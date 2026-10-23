@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { AuditFilters } from "./api/endpoints";
 import { useEnv } from "./context";
 
 export function useAdapters(enabled = true) {
@@ -56,4 +57,16 @@ export function useMyPasskeys() {
 export function useUserPasskeys(uid: string) {
   const { api } = useEnv();
   return useQuery({ queryKey: ["users", "passkeys", uid], queryFn: () => api.userPasskeys(uid), staleTime: 0 });
+}
+
+/** GPTWEB-31: audit log (system admin), newest first, cursor paging; filters are part of the key. */
+export function useAuditLog(filters: AuditFilters) {
+  const { api } = useEnv();
+  return useInfiniteQuery({
+    queryKey: ["admin", "audit", filters],
+    staleTime: 0,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => api.audit({ ...filters, limit: 100, ...(pageParam ? { cursor: pageParam } : {}) }),
+    getNextPageParam: (last) => last.nextCursor,
+  });
 }

@@ -8,7 +8,7 @@
 # 스택 환경 변수 (Portainer에서 설정, 값은 저장소에 두지 않는다)
 #   필수: DATABASE_URL, GPTDBA_MASTER_KEY, GPTDBA_MASTER_KEY_ID, GPTDBA_ALLOWED_ORIGINS
 #   선택: GPTDBA_SCHEMA, GPTDBA_MIGRATE_ON_START, GPTDBA_TRUST_PROXY, GPTDBA_COOKIE_SECURE,
-#         GPTDBA_REQUIRE_PASSKEY, GPTDBA_WEBAUTHN_RP_ID, GPTDBA_WEBAUTHN_RP_NAME,
+#         GPTDBA_REQUIRE_PASSKEY, GPTDBA_WEBAUTHN_RP_ID, GPTDBA_WEBAUTHN_RP_NAME, GPTDBA_AUDIT_RETENTION_DAYS,
 #         OPENAI_API_KEY, GPTDBA_SEMANTIC_SEARCH, LOG_LEVEL, GPTDBA_VERSION(없으면 "<package 버전>+<커밋>")
 name: gptdba
 
@@ -48,6 +48,8 @@ services:
       # 기본 true = 서버 시작 전에 마이그레이션 실행(이미 최신이면 아무것도 안 함, 실패하면 컨테이너가 시작되지 않음).
       # 앱 role이 스키마 소유자여야 한다. 최소 권한 대안(권한 있는 role로 1회 마이그레이션 후 false)은 docs/runbooks/deploy.md §3
       GPTDBA_MIGRATE_ON_START: ${GPTDBA_MIGRATE_ON_START:-true}
+      # 감사 로그 보존 일수(GPTWEB-31). 최소 30, 잘못된 값이면 서버가 시작을 거부한다. docs/runbooks/deploy.md §2.4·§7
+      GPTDBA_AUDIT_RETENTION_DAYS: ${GPTDBA_AUDIT_RETENTION_DAYS:-365}
       # 의미 검색(선택): OPENAI_API_KEY가 없으면 꺼짐, GPTDBA_SEMANTIC_SEARCH=off면 서버 전체 끔
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GPTDBA_SEMANTIC_SEARCH: ${GPTDBA_SEMANTIC_SEARCH:-}

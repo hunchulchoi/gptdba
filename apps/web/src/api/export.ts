@@ -1,4 +1,5 @@
 import type { DefinitionExportQuery } from "@gptdba/core";
+import { paths, type AuditFilters } from "./endpoints";
 import { ApiRequestError, type FetchLike } from "./http";
 
 export interface ExportedFile {
@@ -86,6 +87,12 @@ export function comparisonExportPath(id: string, q: ComparisonExportQuery): stri
 
 export function createComparisonExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): ComparisonExportFn {
   return (id, query) => download(fetchImpl, comparisonExportPath(id, query), `comparison.${query.format}`);
+}
+
+export type AuditExportFn = (filters: AuditFilters) => Promise<ExportedFile>;
+
+export function createAuditExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): AuditExportFn {
+  return (filters) => download(fetchImpl, paths.auditExport(filters), "audit-log.csv");
 }
 
 /** Browser download of an in-memory file. */

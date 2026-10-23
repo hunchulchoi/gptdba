@@ -8,6 +8,8 @@ import { posix } from "node:path";
 import { CSP, createStaticWeb } from "./http/staticWeb";
 import { registerAdminRoutes } from "./http/adminRoutes";
 import { AuthDeps, registerAuth } from "./http/authRoutes";
+import { registerAuditHooks } from "./http/auditHooks";
+import { registerAuditRoutes } from "./http/auditRoutes";
 import { CollectionApiDeps, registerCollectionRoutes } from "./http/collectionRoutes";
 
 export interface ServerDeps {
@@ -168,8 +170,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   if (deps.auth) {
+    const audit = deps.auth.audit;
+    if (audit) {
+      registerAuditHooks(app, audit);
+      app.addHook("onClose", async () => {
+        await audit.sink.close(); // queued events are written before the process goes away
+      });
+    }
     registerAuth(app, deps.auth);
     registerAdminRoutes(app, deps.auth, { adapters: deps.collections?.adapters });
+    if (audit) {
+      registerAuditRoutes(app, audit);
+    }
     if (deps.collections) {
       registerCollectionRoutes(app, deps.auth, deps.collections);
       app.addHook("onClose", async () => {
