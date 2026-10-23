@@ -40,3 +40,5 @@ export * from "./ports/apiTokens";
 export * from "./services/apiTokenService";
 export * from "./ports/passkeys";
 export * from "./ports/envComparisonRepository";
+export * from "./ports/auditLog";
+export * from "./services/auditSink";

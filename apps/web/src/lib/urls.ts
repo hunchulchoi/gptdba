@@ -18,6 +18,7 @@ export const urls = {
   adminConnections: () => "/admin/connections",
   adminNewConnection: () => "/admin/connections/new",
   adminUsers: () => "/admin/users",
+  adminAudit: () => "/admin/audit",
   account: () => "/account",
   compare: () => "/compare",
   compareNew: () => "/compare/new",

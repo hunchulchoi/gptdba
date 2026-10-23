@@ -3,7 +3,12 @@ import type { Pool } from "pg";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
+  AuditEventDto,
+  AuditQuery,
+  AuditSink,
+  AuditStore,
   AuthUser,
+  BatchingAuditSink,
   ConnectionGrantRepository,
   ConnectionRepository,
   EnvelopeSecretVault,
@@ -22,7 +27,7 @@ import {
   hashPassword,
 } from "@gptdba/core";
 import { DiagramRepository, EnvComparisonRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
-import { InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryEnvComparisonRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { InMemoryAuditStore, InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryEnvComparisonRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
 import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
@@ -39,6 +44,7 @@ import { loggerOptions } from "../../src/http/logging";
 import { PostgresConnectionRepository } from "../../src/store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "../../src/store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "../../src/store/postgres/postgresPermissionService";
+import { PostgresAuditStore } from "../../src/store/postgres/postgresAuditStore";
 import { PostgresApiTokenStore } from "../../src/store/postgres/postgresApiTokenStore";
 import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "../../src/store/postgres/postgresPasskeyStore";
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
@@ -89,6 +95,8 @@ export interface Stack {
   indexer: SearchIndexer;
   /** Semantic search (GPTWEB-18/19): always present; the worker/store exist for PostgreSQL stacks built with `embedding`. */
   semantic?: { service: SemanticService; worker: EmbeddingWorker; store: PostgresEmbeddingStore };
+  /** Audit log (GPTWEB-31): the store the server reads and the sink it writes through. */
+  audit: { store: AuditStore; sink: AuditSink };
   /** How many password verifications reached the AuthProvider (i.e. would have run scrypt). */
   authCalls: { count: number; inFlight: number; peak: number };
   clock: { now: number };
@@ -110,6 +118,8 @@ export interface StackOptions {
   /** Replaces the fake adapter registry (end-to-end tests with the real adapters). */
   adapters?: AdapterRegistry;
   collectorStatus?: () => "active" | "standby";
+  /** GPTWEB-31: audit retention reported by the API (default 365) and the CSV export row cap. */
+  audit?: { retentionDays?: number; maxExportRows?: number };
   /** PostgreSQL stacks: size of the shared pool (default: the test default). */
   poolMax?: number;
   /** How long an overlay write waits for its search refresh (default: the server default). */
@@ -137,6 +147,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
 
   let parts: Pick<Stack, "users" | "sessions" | "connections" | "grants" | "permissions">;
   let tokenStore: ApiTokenStore;
+  let auditStore: AuditStore;
   let passkeyStore: PasskeyStore;
   let challengeStore: WebAuthnChallengeStore;
   let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; comparisons: EnvComparisonRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
@@ -146,6 +157,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     const mem = createInMemoryAccessControl(vault);
     parts = mem;
     tokenStore = new InMemoryApiTokenStore();
+    auditStore = new InMemoryAuditStore();
     const memoryPasskeys = new InMemoryPasskeyStore();
     mem.sessions.bindPasskeys(memoryPasskeys);
     passkeyStore = memoryPasskeys;
@@ -165,6 +177,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       permissions: new PostgresPermissionService(t.pool, schema),
     };
     tokenStore = new PostgresApiTokenStore(t.pool, schema);
+    auditStore = new PostgresAuditStore(t.pool, schema);
     passkeyStore = new PostgresPasskeyStore(t.pool, schema);
     challengeStore = new PostgresWebAuthnChallengeStore(t.pool, schema);
     const metadata = new PostgresMetadataRepository(t.pool, schema);
@@ -216,6 +229,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   const realProvider = new PasswordAuthProvider({ users: parts.users, params: FAST_SCRYPT });
   const sessionService = new SessionService({ store: parts.sessions, users: parts.users, now: () => clock.now, idleTimeoutMs: options.idleTimeoutMs });
   const tokens = new ApiTokenService({ store: tokenStore, users: parts.users, now: () => clock.now });
+  const auditSink = new BatchingAuditSink({ store: auditStore, log: { error: (fields, message) => logs.push(JSON.stringify({ level: 50, ...fields, msg: message })) } });
   const app = buildServer({
     healthCheck: { async check() { return { connected: true, extensions: {} }; } },
     logger: loggerOptions({ level: "info", stream }),
@@ -265,6 +279,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       cookieSecure: options.cookieSecure ?? true,
       rateLimit: { ...options.rateLimit, now: () => clock.now },
       onConnectionArchived: (id) => semanticService.retire(id),
+      audit: { sink: auditSink, store: auditStore, retentionDays: options.audit?.retentionDays ?? 365, maxExportRows: options.audit?.maxExportRows, now: () => clock.now },
     },
   });
   if (!options.skipReady) {
@@ -295,6 +310,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     indexer,
     ...(embeddingWorker && embeddingStore ? { semantic: { service: semanticService, worker: embeddingWorker, store: embeddingStore } } : {}),
     authCalls,
+    audit: { store: auditStore, sink: auditSink },
     clock,
     async cleanup() {
       await embeddingWorker?.deactivate();
@@ -302,6 +318,19 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       await cleanup();
     },
   };
+}
+
+/** Every stored audit event, newest first (queued ones are written first). */
+export async function auditEvents(stack: Stack, query: Partial<Omit<AuditQuery, "limit" | "cursor">> = {}): Promise<AuditEventDto[]> {
+  await stack.audit.sink.flush();
+  const out: AuditEventDto[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await stack.audit.store.list({ ...query, limit: 500, ...(cursor ? { cursor } : {}) });
+    out.push(...page.events);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return out;
 }
 
 let seq = 0;

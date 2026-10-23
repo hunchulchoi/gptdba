@@ -32,6 +32,7 @@ import { bearerFrom, bearerMayCall } from "./tokenScope";
 import { registerTokenRoutes } from "./tokenRoutes";
 import { LoginRateLimiter, LoginRateLimiterOptions } from "./loginRateLimiter";
 import { BusyError, Semaphore } from "./semaphore";
+import type { AuditApiDeps } from "./auditRoutes";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -88,6 +89,8 @@ export interface AuthDeps {
     rpName: string;
     now?: () => number;
   };
+  /** Audit log (GPTWEB-31). Without it nothing is recorded and the audit routes do not exist (only tests of older layers). */
+  audit?: AuditApiDeps;
   /** Called after a connection was archived (best effort), e.g. to delete its embedding vectors. */
   onConnectionArchived?: (connectionId: string) => Promise<void>;
 }
@@ -395,6 +398,7 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
       }
       limiter.reset(loginKey);
       ipLimiter.refund([request.ip]);
+      request.user = user; // the audit record names who logged in
       await startSession(request, reply, user, "password");
       request.log.info({ userId: user.id }, "login ok");
       return { user };

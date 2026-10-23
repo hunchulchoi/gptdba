@@ -120,6 +120,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: PasskeyRouteDe
       // The session is tied to the credential: if the passkey was deleted after it verified (admin reset), issuing fails
       // with the same generic 401 and the attempt stays counted.
       await deps.startSession(request, reply, user, "passkey", passkeyId);
+      request.user = user; // the audit record names who logged in
       deps.loginLimiter.refund([request.ip]);
       request.log.info({ userId: user.id }, "passkey login ok");
       return { user };
