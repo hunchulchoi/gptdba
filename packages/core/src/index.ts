@@ -33,3 +33,4 @@ export * from "./services/passwordAuthProvider";
 export * from "./services/searchService";
 export * from "./services/erdGraph";
 export * from "./domain/schemaDiff";
+export * from "./domain/definitionExport";

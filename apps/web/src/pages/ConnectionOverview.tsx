@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useRouteIds } from "../routeIds";
 import type { CollectionSummaryDto } from "@gptdba/core";
 import { ApiRequestError } from "../api/http";
+import { ExportButton } from "../components/ExportDialog";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { useEnv } from "../context";
 import { adminMessages, messages, phaseLabels } from "../i18n/messages";
@@ -55,6 +56,9 @@ export function ConnectionOverview() {
         <dt>{messages.username}</dt>
         <dd>{connection.username}</dd>
       </dl>
+      <p>
+        <ExportButton key={cid} cid={cid} col={col} />
+      </p>
       <CollectionPanel key={cid} cid={cid} />
       <ChangesCard key={`changes-${cid}`} cid={cid} />
       <FavoritesList cid={cid} col={col} />

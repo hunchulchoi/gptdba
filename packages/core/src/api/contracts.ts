@@ -634,3 +634,24 @@ export interface ObjectDependenciesResponse extends CollectionScoped {
    */
   support: { collected: boolean; catalogKinds: SchemaObjectKind[]; parsedKinds: SchemaObjectKind[] };
 }
+
+// ── GPTWEB-24: table definition export ───────────────────────────────────────────────────────────────────────
+
+export type DefinitionExportFormat = "xlsx" | "md";
+
+/**
+ * Query of `GET /connections/:cid/export`. Scope: `objects` (comma list of object ids) wins over `schema`; neither
+ * = whole connection. Response is the file itself (Content-Disposition attachment, UTF-8 filename*), not JSON.
+ * Over `MAX_EXPORT_OBJECTS` objects or `MAX_EXPORT_COLUMNS` columns → 413 `EXPORT_TOO_LARGE` (narrow the scope).
+ */
+export interface DefinitionExportQuery {
+  format: DefinitionExportFormat;
+  schema?: string;
+  objects?: string;
+  /** Comma list of kinds to include; default every kind. Only tables/views get column detail. */
+  kind?: string;
+  collection?: string;
+}
+
+export const MAX_EXPORT_OBJECTS = 2000;
+export const MAX_EXPORT_COLUMNS = 100000;

@@ -1,5 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
+import { createExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { createApi } from "./api/endpoints";
 import { ApiRequestError, createHttp, type FetchLike } from "./api/http";
@@ -36,12 +37,14 @@ export interface AppProps {
   erdLayout?: LayoutFn;
   /** Debounce before an owner's ERD layout changes are saved (default 1s). */
   layoutSaveDebounceMs?: number;
+  /** Browser save step of an export (default: a[download]); injectable for tests. */
+  saveBlob?: SaveBlobFn;
   /** Test hook: receives the QueryClient (to inspect caches). */
   onClient?: (client: QueryClient) => void;
 }
 
 /** Must be rendered inside a Router (BrowserRouter in main.tsx, MemoryRouter in tests). */
-export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000, onClient }: AppProps) {
+export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLayout, layoutSaveDebounceMs = 1000, onClient, saveBlob: saveBlobImpl = defaultSaveBlob }: AppProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const navigateRef = useRef(navigate);
@@ -65,8 +68,8 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
     onClient?.(queryClient);
-    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
-  }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs]);
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), saveBlob: saveBlobImpl, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
+  }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs, saveBlobImpl]);
 
   return (
     <QueryClientProvider client={client}>

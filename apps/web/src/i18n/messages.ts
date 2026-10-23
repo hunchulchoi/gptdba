@@ -565,3 +565,28 @@ export const changeMessages = {
   } as Record<string, string>,
   keyTypeLabels: { primaryKey: "기본 키", foreignKey: "외래 키", index: "인덱스" } as Record<string, string>,
 };
+
+export const exportMessages = {
+  open: "정의서 내보내기",
+  title: "정의서 내보내기",
+  scope: "범위",
+  scopeConnection: "연결 전체",
+  scopeSchema: "현재 스키마",
+  scopeObjects: (n: number) => `선택한 객체 (${n})`,
+  format: "형식",
+  formatXlsx: "Excel(xlsx)",
+  formatMd: "Markdown",
+  kind: "종류",
+  kindRelational: "테이블·뷰만",
+  kindAll: "전체 종류",
+  submit: "내보내기",
+  pending: "만드는 중…",
+  cancel: "취소",
+  tooLarge: "객체나 열이 너무 많습니다. 스키마나 객체를 골라 범위를 좁혀 주세요.",
+  busy: "다른 내보내기가 진행 중입니다. 잠시 뒤 다시 시도해 주세요.",
+  failed: (reason: string) => `내보내기에 실패했습니다: ${reason}`,
+  objectMenu: "정의서",
+  objectMenuLabel: "이 객체 정의서",
+  excel: "Excel",
+  markdown: "Markdown",
+};

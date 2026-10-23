@@ -11,9 +11,12 @@ import {
   SearchService,
   UnauthenticatedError,
   InvalidArgumentError,
+  DefinitionExportFormat,
+  MAX_EXPORT_OBJECTS,
 } from "@gptdba/core";
 import type { CollectionRunner } from "../jobs/collectionRunner";
 import { CollectionService } from "../services/collectionService";
+import { DefinitionExportService, splitObjectIds } from "../services/definitionExportService";
 import { DependencyService, MAX_DEPENDENCY_DEPTH } from "../services/dependencyService";
 import { MetadataQueryService } from "../services/metadataQueryService";
 import { DEFAULT_CHANGES_LIMIT, MAX_CHANGES_LIMIT, SchemaChangeService } from "../services/schemaChangeService";
@@ -45,6 +48,8 @@ export interface CollectionApiDeps {
   searchRefreshWaitMs?: number;
   /** Largest collection (columns) a changes request compares in memory (default 2,000,000); above it METADATA_TOO_LARGE. */
   maxChangeColumns?: number;
+  /** GPTWEB-24 definition export limits and concurrency (defaults: 2000 objects, 100000 columns, 2 at once, 2 s wait). */
+  exportLimits?: { maxObjects?: number; maxColumns?: number; maxConcurrent?: number; waitMs?: number };
   /** Deadline of a connection test (default 15s). */
   testTimeoutMs?: number;
   /** Deadline of a DDL or preview call to the source database (default 30s). */
@@ -91,6 +96,17 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   });
 
   const dependencies = new DependencyService({ metadata: deps.metadata, permissions: auth.permissions, connections: auth.connections, adapters: deps.adapters });
+  const exports = new DefinitionExportService({
+    metadata: deps.metadata,
+    overlays: deps.overlays,
+    permissions: auth.permissions,
+    connections: auth.connections,
+    adapters: deps.adapters,
+    maxObjects: deps.exportLimits?.maxObjects,
+    maxColumns: deps.exportLimits?.maxColumns,
+    maxConcurrent: deps.exportLimits?.maxConcurrent,
+    waitMs: deps.exportLimits?.waitMs,
+  });
   const changes = new SchemaChangeService({ metadata: deps.metadata, permissions: auth.permissions, maxColumns: deps.maxChangeColumns });
 
   const actor = (request: FastifyRequest): AuthUser => {
@@ -222,6 +238,52 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
         depth: parseInteger((request.query as { depth?: string }).depth, 1, MAX_DEPENDENCY_DEPTH, 1),
         ...collectionOf(request),
       }),
+  );
+
+  // ── definition export (GPTWEB-24) ─────────────────────────────────────
+  const objectIdQuery = { type: "string", minLength: 1, maxLength: 100_000 } as const;
+  app.get(
+    `${API}/export`,
+    {
+      config: { access: "read" },
+      schema: {
+        params: cidParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          required: ["format"],
+          properties: {
+            format: { type: "string", enum: ["xlsx", "md"] },
+            schema: { type: "string", minLength: 1, maxLength: 1024 },
+            objects: { anyOf: [objectIdQuery, { type: "array", items: objectIdQuery, maxItems: MAX_EXPORT_OBJECTS }] },
+            kind: { type: "string", pattern: `^${KIND}(,${KIND})*$` },
+            collection: collectionQuery,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const query = request.query as { format: DefinitionExportFormat; schema?: string; objects?: string | string[]; kind?: string; collection?: string };
+      let objectIds: string[] | undefined;
+      if (query.objects !== undefined) {
+        objectIds = [...new Set((Array.isArray(query.objects) ? query.objects : [query.objects]).flatMap(splitObjectIds))];
+        if (objectIds.length > MAX_EXPORT_OBJECTS || objectIds.some((id) => id.length > 2048)) {
+          throw Object.assign(new Error("Bad query"), { statusCode: 400 });
+        }
+      }
+      const file = await exports.export(actor(request), cid(request), {
+        format: query.format,
+        ...(query.schema === undefined ? {} : { schemaId: query.schema }),
+        ...(objectIds === undefined ? {} : { objectIds }),
+        ...(query.kind === undefined ? {} : { kinds: query.kind.split(",") as SchemaObjectKind[] }),
+        ...collectionOf(request),
+      });
+      return reply
+        .header("Cache-Control", "no-store")
+        .header("Content-Disposition", file.contentDisposition)
+        .type(file.contentType)
+        .send(file.body);
+    },
   );
 
   // ── schema changes between two collections (GPTWEB-23) ───────────────

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { ColumnDto, ForeignKeyMetadata } from "@gptdba/core";
 import { ApiRequestError } from "../api/http";
+import { ObjectExportMenu } from "../components/ObjectExportMenu";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { changeMessages, dependencyMessages, kindLabels, messages, usageLabels } from "../i18n/messages";
 import { RELATIONAL_KINDS, resolveTab, tabsFor, type ObjectTab } from "../lib/levels";
@@ -66,6 +67,7 @@ export function ObjectPage() {
       <div className="title-row">
         <h1>{object.name}</h1>
         <FavoriteStar cid={cid} oid={oid} />
+        {object.kind === "table" || object.kind === "view" ? <ObjectExportMenu cid={cid} oid={oid} col={col} /> : null}
       </div>
       {RELATIONAL_KINDS.includes(object.kind) ? (
         <p>
