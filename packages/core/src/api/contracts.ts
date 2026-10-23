@@ -262,6 +262,11 @@ export interface SearchResponseDto extends CollectionScoped {
    * still pending (results may miss them), `ready`, `failed` = provider error (lexical results only, see `degraded`).
    */
   semantic?: "off" | "partial" | "ready" | "failed";
+  /**
+   * GPTWEB-28: the query is exactly a standard term or word name (고객번호), so its physical name(s) (CUST_NO) were searched
+   * too and merged into `hits`. Only on the first page. Absent when nothing was expanded.
+   */
+  expandedFrom?: { query: string; physical: string[] };
 }
 
 // ── GPTWEB-10: saved diagrams and ERD graphs ───────────────────────────────────────────────────────────────────
@@ -921,3 +926,234 @@ export interface SensitiveDecisionsResultDto {
 }
 // Preview (GPTWEB-29): values of CONFIRMED sensitive columns are masked ("••••") unless the user has the connection
 // `admin` level; PreviewResponse gains `maskedColumns: string[]`.
+
+// ── GPTWEB-28: standard glossary (words / domains / terms) and naming rule checks ────────────────────────────
+
+/** 표준 단어: one business word and its standard abbreviation used in physical names. */
+export interface GlossaryWordDto {
+  id: string;
+  /** 한글명, e.g. "고객". Unique. */
+  name: string;
+  /** 영문 약어, upper case, e.g. "CUST". Unique. */
+  abbreviation: string;
+  englishName?: string;
+  description?: string;
+  /** Non-standard spellings that must be replaced by `abbreviation` (이음동의어/금칙어), upper case, e.g. ["CUS","CSTMR"]. */
+  synonyms: string[];
+  /** Class word (분류어: 번호, 명, 일자, 금액…) — the last word of a term; links to a default domain group. */
+  isClassWord: boolean;
+  version: number;
+}
+
+/** 표준 도메인: allowed physical type for a kind of value. */
+export interface GlossaryDomainDto {
+  id: string;
+  /** e.g. "번호V20". Unique. */
+  name: string;
+  /** 도메인 그룹, e.g. "번호", "명", "일자", "금액". */
+  group: string;
+  /** Normalized type family: "varchar" | "char" | "numeric" | "integer" | "date" | "timestamp" | "text" | … */
+  dataType: string;
+  length?: number;
+  scale?: number;
+  description?: string;
+  version: number;
+}
+
+/** 표준 용어: a business term = words in order, with its column name and domain. */
+export interface GlossaryTermDto {
+  id: string;
+  /** 한글명, e.g. "고객번호". Unique. */
+  name: string;
+  /** Physical column name, upper case, words' abbreviations joined by "_", e.g. "CUST_NO". Unique. */
+  columnName: string;
+  wordIds: string[];
+  domainId?: string;
+  description?: string;
+  version: number;
+}
+
+export interface GlossaryResponse {
+  words: GlossaryWordDto[];
+  domains: GlossaryDomainDto[];
+  terms: GlossaryTermDto[];
+  /** Bumps on any change; naming results are cached per (collection, glossaryVersion). */
+  glossaryVersion: number;
+}
+
+/** `POST /glossary/import?mode=merge|replace&dryRun=true|false` (multipart file .csv or .xlsx; system admin). */
+export interface GlossaryImportResultDto {
+  dryRun: boolean;
+  added: { words: number; domains: number; terms: number };
+  updated: { words: number; domains: number; terms: number };
+  removed: { words: number; domains: number; terms: number };
+  /** Row-level problems; any error aborts a non-dry-run import. */
+  errors: { sheet: "단어" | "도메인" | "용어"; row: number; message: string }[];
+}
+
+export type NamingRule =
+  | "UNKNOWN_WORD" // a name token is not a standard abbreviation
+  | "NON_STANDARD_WORD" // a token is a registered synonym → use the standard abbreviation
+  | "DOMAIN_MISMATCH" // matches a standard term but its type/length differs from the term's domain
+  | "UNREGISTERED_TERM"; // every token is standard but the combination is not a registered term
+
+export interface NamingViolationDto {
+  objectId: string;
+  schemaName: string;
+  objectName: string;
+  columnId: string;
+  columnName: string;
+  dataType: string;
+  rule: NamingRule;
+  severity: "error" | "warning";
+  /** Human-readable detail in Korean, e.g. `"CUS"는 비표준 단어입니다 → "CUST"(고객)`. */
+  message: string;
+  /** Machine-usable hint: standard abbreviation, expected domain, … */
+  suggestion?: string;
+  exception?: { reason: string; approvedBy: { id: string; displayName: string } | null; approvedAt: string };
+}
+
+/** `GET /connections/:cid/naming?status=open|excepted|all&rule=&severity=&schema=&cursor=&limit=` (read). */
+export interface NamingViolationsResponse extends CollectionScoped {
+  glossaryVersion: number;
+  violations: NamingViolationDto[];
+  summary: { columns: number; compliant: number; errors: number; warnings: number; excepted: number };
+  nextCursor?: string;
+}
+
+/** `POST /connections/:cid/naming/exceptions` (connection admin): approve; `DELETE …/exceptions?columnId=&rule=` revokes. */
+export interface NamingExceptionWriteDto {
+  items: { columnId: string; rule: NamingRule; reason: string }[];
+}
+
+/** `GET /connections/:cid/naming/term-columns?term=<한글 용어 또는 단어>` (read): columns matching a standard term. */
+export interface TermColumnsResponse extends CollectionScoped {
+  /** The terms/words the query resolved to, e.g. 고객번호 → CUST_NO. */
+  resolved: { kind: "term" | "word"; name: string; physical: string }[];
+  columns: { objectId: string; schemaName: string; objectName: string; columnId: string; columnName: string; dataType: string }[];
+}
+// Glossary CRUD (system admin writes, any signed-in user reads): GET /glossary; POST/PUT/DELETE /glossary/{words|domains|terms}[/:id]
+// with expectedVersion (409 VERSION_CONFLICT with current); GET /glossary/template.xlsx; GET /glossary/export?format=xlsx|csv.
+// Search (GPTWEB-9): a query matching a term/word name also searches its physical name; SearchResponseDto gains
+// `expandedFrom?: { query: string; physical: string[] }`.
+
+// GPTWEB-28 write bodies (system admin). `expectedVersion` is required on PUT and optional on DELETE (query parameter).
+export interface GlossaryWordWriteDto {
+  name: string;
+  abbreviation: string;
+  englishName?: string;
+  description?: string;
+  synonyms?: string[];
+  isClassWord?: boolean;
+  expectedVersion?: number;
+}
+export interface GlossaryDomainWriteDto {
+  name: string;
+  group?: string;
+  /** A database type name ("varchar2", "number") or a family; stored as the normalized family. */
+  dataType: string;
+  length?: number;
+  scale?: number;
+  description?: string;
+  expectedVersion?: number;
+}
+export interface GlossaryTermWriteDto {
+  name: string;
+  /** Optional: derived from the words' abbreviations when omitted; when given it must equal them joined by "_". */
+  columnName?: string;
+  wordIds: string[];
+  domainId?: string | null;
+  description?: string;
+  expectedVersion?: number;
+}
+
+/** `POST /connections/:cid/naming/exceptions` answer: what was stored, in request order. */
+export interface NamingExceptionResultDto {
+  items: { columnId: string; rule: NamingRule; exception: NonNullable<NamingViolationDto["exception"]> }[];
+}
+
+/**
+ * Every audit action the HTTP rules can record (GPTWEB-31). MCP tool calls are recorded as `mcp.<tool>` in addition.
+ * The server's rule table and the web's label map are typed against this list, so a new action without a Korean
+ * label (or a typo) fails the type check.
+ */
+export const AUDIT_ACTIONS = [
+  "unclassified",
+  "audit.export",
+  "audit.view",
+  "auth.login_failed",
+  "auth.login",
+  "auth.logout",
+  "auth.passkey_login_failed",
+  "auth.passkey_login",
+  "auth.password_change",
+  "collection.cancel",
+  "collection.pin",
+  "collection.start",
+  "collection.unpin",
+  "comparison.create",
+  "comparison.delete",
+  "comparison.export",
+  "comparison.object",
+  "comparison.result",
+  "comparison.update",
+  "connection.archive",
+  "connection.create",
+  "connection.delete",
+  "connection.test",
+  "connection.update",
+  "connection.view",
+  "diagram.create",
+  "diagram.delete",
+  "diagram.graph",
+  "diagram.layout",
+  "diagram.update",
+  "exclusions.update",
+  "export.definitions",
+  "favorite.add",
+  "favorite.remove",
+  "glossary.domain.create",
+  "glossary.domain.delete",
+  "glossary.domain.update",
+  "glossary.export",
+  "glossary.import",
+  "glossary.term.create",
+  "glossary.term.delete",
+  "glossary.term.update",
+  "glossary.word.create",
+  "glossary.word.delete",
+  "glossary.word.update",
+  "grants.replace",
+  "grants.view",
+  "graph.view",
+  "naming.exception_approve",
+  "naming.exception_revoke",
+  "naming.term_columns",
+  "object.ddl",
+  "object.dependencies",
+  "object.preview",
+  "object.view",
+  "overlay.column.delete",
+  "overlay.column.update",
+  "overlay.object.delete",
+  "overlay.object.update",
+  "passkey.admin_reset",
+  "passkey.admin_view",
+  "passkey.register",
+  "passkey.remove",
+  "passkey.rename",
+  "relation.create",
+  "relation.delete",
+  "relation.update",
+  "schema.changes",
+  "schema.object_changes",
+  "search.query",
+  "semantic.retry",
+  "semantic.update",
+  "sensitive.decide",
+  "token.create",
+  "token.revoke",
+  "user.create",
+  "user.update",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];

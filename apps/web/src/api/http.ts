@@ -20,6 +20,8 @@ export interface Http {
   put<T>(path: string, body?: unknown): Promise<T>;
   patch<T>(path: string, body?: unknown): Promise<T>;
   delete<T>(path: string): Promise<T>;
+  /** multipart/form-data upload (the browser sets the boundary; no JSON content-type). */
+  upload<T>(path: string, form: FormData): Promise<T>;
 }
 
 // Web-local guard: core is CJS and is imported for types only.
@@ -32,9 +34,11 @@ function readApiError(value: unknown): { code: string; message: string } | undef
 }
 
 export function createHttp(fetchImpl: FetchLike = (input, init) => fetch(input, init)): Http {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
     const init: RequestInit = { method, credentials: "same-origin", headers: { accept: "application/json" } };
-    if (body !== undefined) {
+    if (form !== undefined) {
+      init.body = form;
+    } else if (body !== undefined) {
       init.body = JSON.stringify(body);
       init.headers = { ...init.headers, "content-type": "application/json" };
     }
@@ -69,5 +73,6 @@ export function createHttp(fetchImpl: FetchLike = (input, init) => fetch(input, 
     put: (path, body) => request("PUT", path, body),
     patch: (path, body) => request("PATCH", path, body),
     delete: (path) => request("DELETE", path),
+    upload: (path, form) => request("POST", path, undefined, form),
   };
 }

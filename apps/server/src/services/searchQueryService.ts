@@ -8,10 +8,14 @@ import {
   PermissionService,
   SchemaObjectKind,
   SearchMode,
+  SearchHit,
   SearchResponseDto,
   SearchService,
   SensitiveCategory,
+  resolveTermQuery,
+  DEFAULT_SEARCH_LIMIT,
 } from "@gptdba/core";
+import type { GlossaryIndexProvider } from "./glossaryIndexProvider";
 import { namesOf, toObjectDto } from "./metadataQueryService";
 
 export const MAX_SEARCH_TEXT = 200;
@@ -35,6 +39,8 @@ export interface SearchQueryDeps {
   overlays?: OverlayRepository;
   /** The collection the index reflects for a connection (null = nothing indexed). */
   indexedCollectionId(connectionId: string): Promise<string | null>;
+  /** GPTWEB-28: a query that is exactly a standard term or word name also searches its physical name. Absent = no expansion. */
+  glossary?: Pick<GlossaryIndexProvider, "current">;
   /** Semantic state of a connection (GPTWEB-19). Absent = semantic search is not available. */
   semantic?: { state(connectionId: string): Promise<"off" | "partial" | "ready"> };
 }
@@ -68,23 +74,39 @@ export class SearchQueryService {
     const indexedCollectionId = await this.deps.indexedCollectionId(connectionId);
     // The semantic leg runs only when the caller did not switch it off and an admin opted this connection in.
     const semanticState = params.semantic === "0" || !this.deps.semantic ? "off" : await this.deps.semantic.state(connectionId);
+    const scope = { connectionIds: [connectionId], ...(params.schema === undefined ? {} : { schemaIds: [params.schema] }), ...(kinds === undefined ? {} : { kinds }) };
+    const limit = params.limit ?? DEFAULT_SEARCH_LIMIT;
+    // First page only: expansion hits come first and the base search gets the rest of the page (see `expand`).
+    const expansion = params.cursor === undefined ? await this.expand(text, scope, limit) : undefined;
+    const keep = Math.min(expansion?.hits.length ?? 0, Math.max(limit - 1, 0));
     const response = await this.deps.search.search({
       text,
       ...(semanticState === "off" ? { modes: ["exact", "partial"] as SearchMode[] } : {}),
-      scope: { connectionIds: [connectionId], ...(params.schema === undefined ? {} : { schemaIds: [params.schema] }), ...(kinds === undefined ? {} : { kinds }) },
-      ...(params.limit === undefined ? {} : { limit: params.limit }),
+      scope,
+      ...(params.limit === undefined && keep === 0 ? {} : { limit: limit - keep }),
       ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
     });
+    let allHits = response.hits;
+    if (expansion) {
+      const kept = expansion.hits.slice(0, keep);
+      const keptIds = new Set(kept.map((hit) => hit.objectId));
+      allHits = [...kept, ...response.hits.filter((hit) => !keptIds.has(hit.objectId))];
+      if (response.nextCursor === undefined) {
+        // The plain query is exhausted (no later page exists), so the expansion hits that did not fit may fill the page.
+        const present = new Set(allHits.map((hit) => hit.objectId));
+        allHits.push(...expansion.hits.slice(keep).filter((hit) => !present.has(hit.objectId)).slice(0, Math.max(limit - allHits.length, 0)));
+      }
+    }
 
     const names = namesOf((await reader.listSchemas({ collectionId: latest.id })).data);
     const found = await Promise.all(
-      response.hits.map(async (hit) => {
+      allHits.map(async (hit) => {
         const object = (await reader.getSchemaObject(hit.objectId, { collectionId: latest.id })).data;
         return object ? { hit, object: toObjectDto(object, names) } : undefined;
       }),
     );
     const hits = found
-      .filter((entry): entry is { hit: (typeof response.hits)[number]; object: ObjectSummaryDto } => entry !== undefined)
+      .filter((entry): entry is { hit: SearchHit; object: ObjectSummaryDto } => entry !== undefined)
       .map(({ hit, object }) => ({ object, score: hit.score, reasons: hit.reasons.map((reason) => ({ mode: reason.mode, detail: reason.detail })) }));
     const sensitive = await this.sensitiveColumns(reader, connectionId, latest.id, hits.map((hit) => hit.object.id));
 
@@ -97,7 +119,43 @@ export class SearchQueryService {
       degraded: response.degraded.map((entry) => ({ mode: entry.mode, code: entry.code })),
       indexedCollectionId,
       semantic: semanticState === "off" ? "off" : response.degraded.some((entry) => entry.mode === "semantic") ? "failed" : semanticState,
+      ...(expansion?.expandedFrom ? { expandedFrom: expansion.expandedFrom } : {}),
     };
+  }
+
+  /**
+   * GPTWEB-28 §5. When the text is exactly a term or word name (고객번호), the physical names (CUST_NO) are searched too
+   * (lexical only: the glossary adds names, not meaning). Candidates are deduped (reasons merged), exact matches first,
+   * then by score, at most `limit`. The first `limit - 1` of them lead the page (so at least one slot stays for the plain
+   * query), and the plain query then runs with `limit - k`: the page never exceeds `limit` and the plain cursor is exact,
+   * nothing is skipped. Plain hits that repeat a leading expansion hit are dropped from this page; a later page may show
+   * such an object again (accepted). When the plain query has no later page, leftover candidates fill the free slots.
+   */
+  private async expand(text: string, scope: Parameters<SearchService["search"]>[0]["scope"], limit: number): Promise<{ hits: SearchHit[]; expandedFrom: { query: string; physical: string[] } } | undefined> {
+    if (!this.deps.glossary) {
+      return undefined;
+    }
+    const { index } = await this.deps.glossary.current();
+    const physical = [...new Set(resolveTermQuery(index, text).map((entry) => entry.physical))].filter((name) => name.toLowerCase() !== text.toLowerCase());
+    if (physical.length === 0) {
+      return undefined;
+    }
+    const merged = new Map<string, SearchHit>();
+    for (const name of physical) {
+      const extra = await this.deps.search.search({ text: name, modes: ["exact", "partial"], scope, limit });
+      for (const hit of extra.hits) {
+        const current = merged.get(hit.objectId);
+        if (!current) {
+          merged.set(hit.objectId, hit);
+        } else {
+          const seen = new Set(current.reasons.map((reason) => `${reason.mode}|${reason.detail}`));
+          merged.set(hit.objectId, { ...current, score: Math.max(current.score, hit.score), reasons: [...current.reasons, ...hit.reasons.filter((reason) => !seen.has(`${reason.mode}|${reason.detail}`))] });
+        }
+      }
+    }
+    const exact = (hit: SearchHit): number => (hit.reasons.some((reason) => reason.mode === "exact") ? 0 : 1);
+    const hits = [...merged.values()].sort((a, b) => exact(a) - exact(b) || b.score - a.score).slice(0, limit);
+    return { hits, expandedFrom: { query: text, physical } };
   }
 
   /** Confirmed sensitive columns (name and category) of the hit objects that exist in the collection. */

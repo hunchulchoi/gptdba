@@ -13,8 +13,8 @@ declare module "fastify" {
   interface FastifyRequest {
     /** Ids only the response knows (a created resource), picked in `onSend` for the audit record. Never the body. */
     auditResponse: { target?: string } | null;
-    /** Counts the handler learned while serving the request (GPTWEB-29: masked preview columns). Numbers only, never values. */
-    auditExtra?: { masked?: number };
+    /** Counts and formats the handler learned while serving the request (GPTWEB-29: masked preview columns; GPTWEB-28: import row count and file format). Numbers and fixed words only, never values. */
+    auditExtra?: { masked?: number; count?: number; format?: string };
   }
 }
 

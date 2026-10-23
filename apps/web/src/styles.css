@@ -216,3 +216,4 @@ tr.chg-row-removed td { background: color-mix(in srgb, var(--danger) 14%, var(--
 .badge-conf-high { color: var(--danger); border-color: var(--danger); }
 .badge-conf-medium { color: var(--muted); }
 td.masked, th.masked { color: var(--muted); background: var(--surface); opacity: 0.6; cursor: help; }
+.naming-mark { color: var(--warn, #b45309); cursor: help; }

@@ -4,7 +4,7 @@ import type { ColumnOverlayWriteDto } from "@gptdba/core";
 import type { SensitiveAwareColumn } from "../../api/sensitiveTypes";
 import { CandidateMark, ConfirmedBadge, failureText } from "../sensitive/sensitiveParts";
 import { useSensitiveDecisions } from "../../sensitiveQueries";
-import { messages } from "../../i18n/messages";
+import { messages, namingMessages } from "../../i18n/messages";
 import { conflictOf, errorText, refreshOverlayData, useSaveColumnOverlay, type ConflictInfo } from "../../overlayQueries";
 import { ConflictPanel, textOf } from "./ConflictPanel";
 
@@ -26,14 +26,26 @@ export function Marks({ c, cid, oid, canEdit }: { c: SensitiveAwareColumn; cid: 
 }
 
 /** One column row; edit-level users get a per-row editor (team description, memo, personal-info and encrypted marks). */
-export function ColumnRow({ cid, oid, c, canEdit }: { cid: string; oid: string; c: SensitiveAwareColumn; canEdit: boolean }) {
+export function NamingMark({ messages: texts }: { messages: readonly string[] }) {
+  const title = texts.join("\n");
+  return (
+    <span className="naming-mark" role="img" aria-label={`${namingMessages.markLabel(texts.length)}: ${texts.join(" / ")}`} title={title}>
+      ⚠
+    </span>
+  );
+}
+
+export function ColumnRow({ cid, oid, c, canEdit, violations = [] }: { cid: string; oid: string; c: SensitiveAwareColumn; canEdit: boolean; violations?: readonly string[] }) {
   const [editing, setEditing] = useState(false);
   return editing ? (
     <ColumnEditRow cid={cid} oid={oid} c={c} onDone={() => setEditing(false)} />
   ) : (
     <tr>
       <td>{c.ordinal}</td>
-      <td>{c.name}</td>
+      <td>
+        {c.name}
+        {violations.length > 0 ? <> <NamingMark messages={violations} /></> : null}
+      </td>
       <td>{c.dataType}</td>
       <td>{c.nullable ? messages.yes : messages.no}</td>
       <td>{c.defaultValue ?? ""}</td>

@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useRef, type ReactNode } from "react";
-import { createAuditExporter, createComparisonExporter, createExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
+import { createAuditExporter, createComparisonExporter, createExporter, createGlossaryExporter, saveBlob as defaultSaveBlob, type SaveBlobFn } from "./api/export";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { browserWebauthn, type Webauthn } from "./api/webauthn";
 import { createApi } from "./api/endpoints";
@@ -16,6 +16,8 @@ import { CompareForm } from "./pages/compare/CompareForm";
 import { CompareList } from "./pages/compare/CompareList";
 import { ComparePage } from "./pages/compare/ComparePage";
 import { ChangesPage } from "./pages/changes/ChangesPage";
+import { GlossaryPage } from "./pages/glossary/GlossaryPage";
+import { NamingPage } from "./pages/naming/NamingPage";
 import { SensitivePage } from "./pages/sensitive/SensitivePage";
 import { PasskeyEnroll } from "./pages/PasskeyEnroll";
 import { useMe } from "./queries";
@@ -85,7 +87,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10_000 } },
     });
     onClient?.(queryClient);
-    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), exportComparison: createComparisonExporter(fetchImpl), exportAudit: createAuditExporter(fetchImpl), saveBlob: saveBlobImpl, webauthn, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
+    return { client: queryClient, env: { api: createApi(createHttp(fetchImpl)), exportDefinitions: createExporter(fetchImpl), exportComparison: createComparisonExporter(fetchImpl), exportAudit: createAuditExporter(fetchImpl), exportGlossary: createGlossaryExporter(fetchImpl), saveBlob: saveBlobImpl, webauthn, pollIntervalMs, erd: { layout: erdLayout, saveDebounceMs: layoutSaveDebounceMs } } };
   }, [fetchImpl, pollIntervalMs, erdLayout, layoutSaveDebounceMs, saveBlobImpl, webauthn]);
 
   return (
@@ -106,6 +108,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />
               <Route path="sensitive" element={<SensitivePage />} />
+              <Route path="naming" element={<NamingPage />} />
               <Route path="changes" element={<ChangesPage />} />
               <Route path="settings" element={<ConnectionSettings />} />
             </Route>
@@ -115,6 +118,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="users" element={<UsersAdmin />} />
               <Route path="audit" element={<AuditAdmin />} />
             </Route>
+            <Route path="/glossary" element={<GlossaryPage />} />
             <Route path="/compare" element={<CompareList />} />
             <Route path="/compare/new" element={<CompareForm />} />
             <Route path="/compare/:id" element={<ComparePage />} />

@@ -112,6 +112,8 @@ export function scenario(s: Scenario = {}): Record<string, Handler> {
     },
     // GPTWEB-11 defaults: nothing favourited/tagged/related, no history.
     [`GET ${base}/favorites`]: () => [200, { objectIds: [] }],
+    // GPTWEB-28 default: empty glossary (naming checks off).
+    [`GET ${base}/naming`]: () => [200, { connectionId: cid, collectionId: COL, glossaryVersion: 0, violations: [], summary: { columns: 0, compliant: 0, errors: 0, warnings: 0, excepted: 0 } }],
     [`GET ${base}/overlays/tags`]: () => [200, { tags: [] }],
     [`GET ${base}/overlays/relations`]: () => [200, { relations: [] }],
     [`GET ${base}/overlays/history`]: () => [200, { entries: [] }],

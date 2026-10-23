@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiRequestError } from "../api/http";
 import { TabsContext, useEnv, useTabs } from "../context";
-import { adminMessages, badgeLabels, compareMessages, messages, sensitiveMessages } from "../i18n/messages";
+import { adminMessages, badgeLabels, compareMessages, glossaryMessages, messages, namingMessages, sensitiveMessages } from "../i18n/messages";
 import { forgetErdState } from "../lib/erdState";
 import { addTab, closeTab, loadTabs, saveTabs, type Tab } from "../lib/tabs";
 import { searchUrl, urls } from "../lib/urls";
@@ -144,6 +144,8 @@ function Header({ cid }: { cid: string | undefined }) {
       {cid ? <SearchBox cid={cid} /> : null}
       {cid ? <Link to={urls.diagrams(cid)}>{messages.diagramsLink}</Link> : null}
       {cid ? <Link to={urls.sensitive(cid)}>{sensitiveMessages.nav}</Link> : null}
+      {cid ? <Link to={urls.naming(cid)}>{namingMessages.nav}</Link> : null}
+      <Link to={urls.glossary()}>{glossaryMessages.nav}</Link>
       <Link to={urls.compare()}>{compareMessages.nav}</Link>
       <span className="spacer" />
       {me?.user.isSystemAdmin ? <Link to={urls.adminConnections()}>{adminMessages.adminLink}</Link> : null}

@@ -16,6 +16,8 @@ import { PostgresCollectionJobStore } from "./store/postgres/postgresCollectionJ
 import { PostgresMetadataRepository } from "./store/postgres/postgresMetadataRepository";
 import { PostgresDiagramRepository } from "./store/postgres/postgresDiagramRepository";
 import { PostgresEnvComparisonRepository } from "./store/postgres/postgresEnvComparisonRepository";
+import { PostgresGlossaryRepository } from "./store/postgres/postgresGlossaryRepository";
+import { PostgresNamingExceptionRepository } from "./store/postgres/postgresNamingExceptionRepository";
 import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepository";
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
@@ -191,6 +193,8 @@ async function main(): Promise<void> {
       overlays,
       diagrams: new PostgresDiagramRepository(pool, storeOptions),
       comparisons: new PostgresEnvComparisonRepository(pool, storeOptions),
+      glossary: new PostgresGlossaryRepository(pool, storeOptions),
+      namingExceptions: new PostgresNamingExceptionRepository(pool, storeOptions),
       favorites: new PostgresFavoriteRepository(pool, storeOptions),
       searchRefreshWaitMs: positiveInt("GPTDBA_SEARCH_REFRESH_WAIT_MS", 2000),
       refreshSearchObjects: (connectionId, objectIds) =>

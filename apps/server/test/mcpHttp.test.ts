@@ -189,6 +189,21 @@ describe.each(kinds)("MCP endpoint (%s)", (kind) => {
       expect(empty.structuredContent.hits).toEqual([]);
     });
 
+    it("search_objects shares the term expansion and its limit bound (GPTWEB-28)", async () => {
+      await s.glossary.createWord({ name: "첫째", abbreviation: "T" });
+      try {
+        const client = await connect(secret);
+        const res = await call(client, "search_objects", { connectionId: cid, query: "첫째", limit: 2 });
+        expect(res.isError).toBeFalsy();
+        expect(res.structuredContent.expandedFrom).toEqual({ query: "첫째", physical: ["T"] });
+        expect(res.structuredContent.hits.length).toBeLessThanOrEqual(2);
+        expect(res.structuredContent.hits.length).toBeGreaterThan(0);
+      } finally {
+        const word = (await s.glossary.snapshot()).words.find((w) => w.abbreviation === "T");
+        if (word) await s.glossary.deleteWord(word.id);
+      }
+    });
+
     it("get_relationships, get_dependencies, get_ddl and get_schema_changes", async () => {
       const client = await connect(secret);
       const rel = await call(client, "get_relationships", { connectionId: cid, objectIds: ["table:public.t1"], depth: 1 });
