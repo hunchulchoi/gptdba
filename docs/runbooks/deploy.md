@@ -59,7 +59,8 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 `compose.deploy.yaml`이 읽는 스택 변수. 값은 Portainer에만 두고 저장소에 커밋하지 않는다.
 | 변수 | 필수 | 기본 | 설명 |
 |---|---|---|---|
-| `DATABASE_URL` | 예 | | 앱 저장소 접속 문자열(`postgres://gptdba_app:…@postgres:5432/gptdba`). 호스트 이름은 `postgres_default` 네트워크의 컨테이너 이름 |
+| `DATABASE_URL` | 예 | | 앱 저장소 접속 문자열(`postgres://gptdba_app:…@postgres:5432/gptdba`). 호스트 이름은 `postgres_default` 네트워크의 컨테이너 이름. **TLS 필수**: `?sslmode=verify-full&sslrootcert=/tmp/gptdba-db-ca.crt` (인증서 SAN에 `postgres`가 있어 이름까지 검증) |
+| `GPTDBA_DATABASE_SSL_CA` | TLS 시 예 | | 앱 DB 서버 인증서(PEM 또는 PEM의 한 줄 base64 — Portainer에는 base64 권장, 공개 정보). 시작 시 `/tmp/gptdba-db-ca.crt`로 써서 `DATABASE_URL`의 `sslrootcert`가 가리킨다. stage PG는 자체 서명(CN=postgres, 2036-10-19 만료) → 서버 인증서를 바꾸면 이 값도 바꾼다. 받는 법: `openssl s_client -starttls postgres -connect stage.devfor.link:5432 -showcerts` |
 | `GPTDBA_MASTER_KEY` | 예 | | base64 32바이트 |
 | `GPTDBA_MASTER_KEY_ID` | 예 | | 키 id |
 | `GPTDBA_ALLOWED_ORIGINS` | 예 | | CSRF 허용 Origin. 같은 origin 서빙이므로 `https://gptdba.devfor.link` (경로 없이) |
@@ -127,3 +128,11 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 - 단일 호스트·단일 인스턴스 전제(수집기는 advisory lease, 로그인 제한은 메모리).
 - Oracle은 실서버 검증 전.
 - 이미지 빌드는 호스트 CPU/메모리를 쓴다(`npm ci` + vite 빌드). 빌드 중에는 운영 컨테이너가 영향을 받을 수 있다.
+
+## TLS (앱 DB)
+
+- 운영은 `sslmode=verify-full`로 접속한다. 인증서 체인과 이름(`postgres`)을 모두 검증한다. CA는 `GPTDBA_DATABASE_SSL_CA`로 넘긴다.
+- 로컬 개발에서는 `stage.devfor.link`가 인증서 SAN에 없다. 그래서 node-postgres를 libpq 호환 모드로 두고 이름 검증 없이 체인만 검증한다. 인증서는 `~/.config/gptdba/stage-postgres-ca.crt`에 저장해 두었다.
+  `DATABASE_URL=postgres://…@stage.devfor.link:5432/gptdba?uselibpqcompat=true&sslmode=verify-ca&sslrootcert=$HOME/.config/gptdba/stage-postgres-ca.crt`
+  - `uselibpqcompat=true`가 없으면 node-postgres 8.x는 `verify-ca`를 `verify-full`로 취급한다. 그러면 이름이 맞지 않아 접속에 실패한다.
+- pg_dump·pg_restore 도구(`pgTools.ts`)에는 `sslmode`와 `sslrootcert`가 각각 `PGSSLMODE`와 `PGSSLROOTCERT`로 전달된다.

@@ -12,6 +12,17 @@ if [ -z "${GPTDBA_VERSION:-}" ]; then
   export GPTDBA_VERSION
 fi
 
+# TLS to the app store: the database's CA certificate (public) arrives in GPTDBA_DATABASE_SSL_CA, as PEM or as the
+# one-line base64 of the PEM (safer in env editors), and is written to the file DATABASE_URL names:
+# ...?sslmode=verify-full&sslrootcert=/tmp/gptdba-db-ca.crt (docs/runbooks/deploy.md).
+if [ -n "${GPTDBA_DATABASE_SSL_CA:-}" ]; then
+  case "$GPTDBA_DATABASE_SSL_CA" in
+    *"-----BEGIN"*) printf '%s\n' "$GPTDBA_DATABASE_SSL_CA" > /tmp/gptdba-db-ca.crt ;;
+    *) printf '%s' "$GPTDBA_DATABASE_SSL_CA" | base64 -d > /tmp/gptdba-db-ca.crt ;;
+  esac
+  chmod 0644 /tmp/gptdba-db-ca.crt
+fi
+
 if [ "${GPTDBA_MIGRATE_ON_START:-false}" = "true" ]; then
   echo "gptdba: running migrations (GPTDBA_MIGRATE_ON_START=true)"
   # Fails fast: with `set -e` a refused or failed migration stops the container before the server starts.
