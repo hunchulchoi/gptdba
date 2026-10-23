@@ -16,6 +16,7 @@ export type GptdbaErrorCode =
   | "FORBIDDEN"
   | "UNAUTHENTICATED"
   | "CONFLICT"
+  | "TOKEN_LIMIT"
   | "COLLECTION_IN_PROGRESS"
   | "SHUTTING_DOWN"
   | "QUEUE_FULL"
@@ -318,6 +319,14 @@ export class ConflictError extends GptdbaError {
   readonly code = "CONFLICT" as const;
   constructor(message: string) {
     super(message);
+  }
+}
+
+/** The user already holds the maximum number of active API tokens (GPTWEB-26). */
+export class TokenLimitError extends GptdbaError {
+  readonly code = "TOKEN_LIMIT" as const;
+  constructor(readonly limit: number) {
+    super(`Too many active API tokens (maximum ${limit}). Revoke one first.`);
   }
 }
 

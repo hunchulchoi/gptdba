@@ -24,3 +24,22 @@ export class VersionConflictApiError extends HttpApiError {
     this.name = "VersionConflictApiError";
   }
 }
+
+/** HTTP status for typed domain errors. Codes not listed here are server errors. */
+export const STATUS_BY_CODE: Record<string, number> = {
+  NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  UNAUTHENTICATED: 401,
+  PERMISSION_DENIED: 403,
+  CONFLICT: 409,
+  TOKEN_LIMIT: 409,
+  VERSION_CONFLICT: 409,
+  INVALID_ARGUMENT: 422,
+  METADATA_TOO_LARGE: 422,
+  UNSUPPORTED_CAPABILITY: 422,
+  UNKNOWN_ADAPTER: 422,
+  COLLECTION_IN_PROGRESS: 409,
+  SHUTTING_DOWN: 503,
+  QUEUE_FULL: 429,
+  COLLECTOR_UNAVAILABLE: 503,
+};

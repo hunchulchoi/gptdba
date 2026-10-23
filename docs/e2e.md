@@ -10,7 +10,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 
 - `test:workspaces`에는 포함되지 않는다(`apps/e2e`의 스크립트 이름이 `e2e`라 `npm test --workspaces`가 건너뜀).
 - 빌드를 건너뛰고 스펙 하나만: `cd apps/e2e && ../../node_modules/.bin/playwright test specs/05` (단, 서버·웹을 고쳤다면 먼저 `npm run build -w @gptdba/server -w @gptdba/web`. 스위트는 `dist/`를 그대로 실행한다).
-- 소요: 테스트 약 2분(스펙 11개, 테스트 73개) + 빌드 약 20초. 설정(스키마·서버·fixture·첫 수집)은 약 10초.
+- 소요: 테스트 약 2분(스펙 12개, 테스트 77개) + 빌드 약 20초. 설정(스키마·서버·fixture·첫 수집)은 약 10초.
 
 ### 필요한 환경 변수 (`.env`에 있으면 자동 사용, 이미 설정된 값은 덮어쓰지 않음)
 
@@ -53,6 +53,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 | `09-changes` | (GPTWEB-23) MariaDB fixture에 실제 DDL(열 추가·타입 변경) → UI에서 재수집 → 개요 "지난 수집 이후 변경" 카드(추가 0 · 삭제 0 · 변경 2) → 변경 화면(목록·탭 "변경: 연결명") → 객체 상세(추가 열, 타입 이전 → 이후) → 필터 URL·뒤로 가기 → 객체 "변경" 탭 |
 | `10-dependencies` | (GPTWEB-25) MariaDB fixture에 뷰의 뷰를 추가하고 UI로 재수집 → 표 객체 페이지 "의존성" 탭 "이 객체를 사용하는 객체"에 뷰가 "추정" 배지와 함께(MariaDB는 정의 파싱) · 깊이 2에서 뷰의 뷰가 "경유 customer_orders"로 · 뷰 링크 → 뷰의 "이 객체가 사용하는 객체"에 표(들) · 표+뷰 다이어그램에서 "의존성" 토글을 켜면 의존성 간선(`.erd-edge-dependency`) 1개 · PostgreSQL `pos_scm`: 표를 쓰는 뷰가 "추정" 없이(catalog) 나오고 뷰에서 표로 되돌아감 |
 | `11-export` | (GPTWEB-24) 연결 개요 "정의서 내보내기" 대화상자에서 Excel → 다운로드 파일명이 `.xlsx`로 끝나고 연결 이름 포함 · exceljs로 파싱: "목록" 시트, `customers` 시트에 열 이름(id·name·email)과 한글 DB 주석("고객 이름") 보존 · 객체 페이지 "정의서" 메뉴 → Markdown 다운로드(`.md`, 표 제목·열 행·한글 주석) · 화면에서 저장한 팀 설명이 Markdown과 연결 전체 Excel 양쪽에 나타남 (exceljs는 서버 워크스페이스의 4.4.0을 루트 node_modules에서 가져옴) |
+| `12-mcp` | (GPTWEB-26) 계정 화면에서 토큰 `e2e-mcp`(90일) 생성 → 한 번만 보이는 대화상자에서 원문(`gptdba_pat_…`) 읽기 → 닫으면 페이지 HTML·저장소·URL·새로고침 후에도 원문 없음, 목록에 "사용 중"·"사용 안 함" · MCP SDK 클라이언트(`StreamableHTTPClientTransport`, 서버 `/mcp`, Bearer 헤더)로 도구 9개 확인, `list_connections`에 editor가 읽을 수 있는 fixture 연결, `search_objects`로 `customers` 검색, `get_object` 열(id·name·email), 모든 결과에 fixture 연결 비밀번호 없음 · REST Bearer: 읽기 라우트 200, `/preview` 403 `TOKEN_SCOPE`, POST 403 `TOKEN_SCOPE` · UI에서 폐기 → 다음 MCP 호출·REST 401 (`@modelcontextprotocol/sdk`는 서버 워크스페이스 의존성을 루트 node_modules에서 가져옴; API 서버 주소로 직접 호출) |
 
 서버 쪽(vitest, `apps/server/test`)에서 이번에 보강한 것: 가짜 제공자 훅(`fakeEmbeddingHook`), 임베딩 워커의 **모델·차원 일관성**(제공자가 선언한 차원과 다른 길이/개수의 벡터를 돌려주면 저장하지 않고 `DIMENSION_MISMATCH`로 종결 — 아래 §3), 마이그레이션 **실패 후 복구**(`migrate.test.ts`). 이미 있던 것: 마이그레이션 중간 실패 롤백(`migrate.test.ts`), 변경된 문서의 낡은 벡터 제외·삭제된 문서 제외(`vectorSearchBackendContract`), overlay 편집 시 해당 객체만 재임베딩(`embeddingWorker`, `semanticHttp`), DB 수준 차원 CHECK(`postgresStore`), 임베딩 장애 시 문자열 검색 대체(`semanticHttp`), 권한 필터 누출(`crossDb.acceptance`, `semanticHttp`).
 

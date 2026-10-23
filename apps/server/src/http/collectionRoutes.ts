@@ -25,6 +25,9 @@ import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../serv
 import type { AuthDeps } from "./authRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
+import { registerMcpRoutes } from "./mcpRoutes";
+import { ConnectionService } from "../services/connectionService";
+import { DiagramService } from "../services/diagramService";
 import { registerSemanticRoutes } from "./semanticRoutes";
 import type { SemanticService } from "../services/semanticService";
 
@@ -399,6 +402,24 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
 
   if (deps.semantic) {
     registerSemanticRoutes(app, deps.semantic);
+  }
+
+  // Read-only MCP endpoint (GPTWEB-26): wraps the very service instances above, so limits (source-call concurrency,
+  // export) and permission checks are shared with the web API.
+  if (auth.apiTokens) {
+    registerMcpRoutes(app, {
+      connections: new ConnectionService(auth),
+      reads,
+      source,
+      dependencies,
+      changes,
+      ...(search ? { search } : {}),
+      ...(deps.diagrams ? { diagrams: new DiagramService({ diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions, users: auth.users }) } : {}),
+      metadata: deps.metadata,
+      overlays: deps.overlays,
+      permissions: auth.permissions,
+      log: { error: (f, m) => app.log.error(f, m), warn: (f, m) => app.log.warn(f, m) },
+    });
   }
 
   if (deps.diagrams) {

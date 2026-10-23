@@ -2,7 +2,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { resolveWebDist } from "./http/staticWeb";
 import { createDefaultAdapterRegistry } from "@gptdba/adapters";
-import { EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
+import { ApiTokenService, EnvelopeSecretVault, PasswordAuthProvider, SearchService, SessionService, keyRingFromEnv } from "@gptdba/core";
 import { loadAuthConfig } from "./http/authConfig";
 import { loggerOptions } from "./http/logging";
 import { CollectionRunner } from "./jobs/collectionRunner";
@@ -18,6 +18,7 @@ import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepos
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "./store/postgres/postgresPermissionService";
+import { PostgresApiTokenStore } from "./store/postgres/postgresApiTokenStore";
 import { PostgresSessionStore } from "./store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "./store/postgres/postgresUserRepository";
 import { EmbeddingWorker } from "./embedding/embeddingWorker";
@@ -195,6 +196,7 @@ async function main(): Promise<void> {
     auth: {
       authProvider: new PasswordAuthProvider({ users }),
       sessions: new SessionService({ store: new PostgresSessionStore(pool, storeOptions), users, idleTimeoutMs: authConfig.idleTimeoutMs, absoluteTimeoutMs: authConfig.absoluteTimeoutMs }),
+      apiTokens: new ApiTokenService({ store: new PostgresApiTokenStore(pool, storeOptions), users }),
       users,
       permissions,
       connections,

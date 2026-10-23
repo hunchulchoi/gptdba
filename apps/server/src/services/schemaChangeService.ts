@@ -230,12 +230,11 @@ export class SchemaChangeService {
     const seenForeignKeys = new Set<string>();
     for (let start = 0; start < relational.length; start += LOAD_BATCH) {
       const ids = relational.slice(start, start + LOAD_BATCH);
-      const [columns, primary, foreign, indexes] = await Promise.all([
-        reader.getColumns(ids, opts),
-        reader.getPrimaryKeys(ids, opts),
-        reader.getForeignKeys(ids, opts),
-        reader.getIndexes(ids, opts),
-      ]);
+      // Sequential: a snapshot reader is one pg client, which must not run overlapping queries.
+      const columns = await reader.getColumns(ids, opts);
+      const primary = await reader.getPrimaryKeys(ids, opts);
+      const foreign = await reader.getForeignKeys(ids, opts);
+      const indexes = await reader.getIndexes(ids, opts);
       for (const list of Object.values(columns.data)) {
         snapshot.columns.push(...list);
       }

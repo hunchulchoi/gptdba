@@ -39,3 +39,9 @@ export function useSemanticStatus(cid: string) {
     },
   });
 }
+
+/** GPTWEB-26: the signed-in user's API tokens (metadata only; the secret never enters the cache). */
+export function useMyTokens() {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["me", "tokens"], queryFn: () => api.myTokens(), staleTime: 0 });
+}

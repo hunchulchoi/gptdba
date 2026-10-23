@@ -1,6 +1,6 @@
 import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
 import { GptdbaError, PermissionDeniedError, getDiagnostic } from "@gptdba/core";
-import { HttpApiError, VersionConflictApiError } from "./http/httpError";
+import { HttpApiError, STATUS_BY_CODE, VersionConflictApiError } from "./http/httpError";
 import type { ApiError, HealthResponse, HealthSchemaStatus } from "@gptdba/core";
 import type { HealthProbe } from "./healthProbe";
 import type { SchemaVersionCheck } from "./schemaVersionCheck";
@@ -33,24 +33,6 @@ export interface ServerDeps {
   /** Build identifier reported on /health (`GPTDBA_VERSION`). */
   version?: string;
 }
-
-/** HTTP status for typed domain errors. Codes not listed here are server errors. */
-const STATUS_BY_CODE: Record<string, number> = {
-  NOT_FOUND: 404,
-  FORBIDDEN: 403,
-  UNAUTHENTICATED: 401,
-  PERMISSION_DENIED: 403,
-  CONFLICT: 409,
-  VERSION_CONFLICT: 409,
-  INVALID_ARGUMENT: 422,
-  METADATA_TOO_LARGE: 422,
-  UNSUPPORTED_CAPABILITY: 422,
-  UNKNOWN_ADAPTER: 422,
-  COLLECTION_IN_PROGRESS: 409,
-  SHUTTING_DOWN: 503,
-  QUEUE_FULL: 429,
-  COLLECTOR_UNAVAILABLE: 503,
-};
 
 const HEALTH_PATH = "/api/v1/health";
 

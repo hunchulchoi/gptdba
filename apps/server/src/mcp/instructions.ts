@@ -1,0 +1,6 @@
+export const MCP_INSTRUCTIONS = `GPTDBA is the team's database metadata hub. It serves collected metadata (schemas, tables, views, columns, keys, indexes, dependencies, schema changes) of the team's Oracle, PostgreSQL and MariaDB databases. It never returns row data or credentials.
+
+Model: connection -> schema -> object (table, view, procedure, function, package, trigger, sequence). Ids are opaque strings: copy them from earlier results.
+Typical flow: list_connections -> search_objects (or list_schemas / list_objects) -> get_object. Then get_relationships (foreign keys, including virtual FKs the team declared), get_dependencies (what a view/routine uses and who uses an object), get_ddl (live definition from the source database) or get_schema_changes (what changed between two collections).
+
+Team descriptions, notes, tags and personal-data flags (the "overlay") are curated by people and take precedence over the comment collected from the database ("effectiveComment"). Dependencies with origin "parsed" are guessed from definition text and may be incomplete or wrong; "catalog" ones come from the database. Metadata is a snapshot: check collectionId and finishedAt before relying on it. Every tool is read-only and respects your own permissions: a connection you cannot read behaves as if it did not exist.`;

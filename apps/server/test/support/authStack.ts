@@ -10,6 +10,8 @@ import {
   PasswordAuthProvider,
   PermissionService,
   SecretVault,
+  ApiTokenService,
+  ApiTokenStore,
   SessionService,
   SessionStore,
   UserRecord,
@@ -18,7 +20,7 @@ import {
   hashPassword,
 } from "@gptdba/core";
 import { DiagramRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
-import { InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
 import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
@@ -34,6 +36,7 @@ import { loggerOptions } from "../../src/http/logging";
 import { PostgresConnectionRepository } from "../../src/store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "../../src/store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "../../src/store/postgres/postgresPermissionService";
+import { PostgresApiTokenStore } from "../../src/store/postgres/postgresApiTokenStore";
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "../../src/store/postgres/postgresUserRepository";
 import { migratedSchema } from "./pgTestDb";
@@ -57,6 +60,9 @@ export interface Stack {
   permissions: PermissionService;
   vault: SecretVault;
   sessionService: SessionService;
+  /** Personal API tokens (GPTWEB-26): the service the server uses and its store. */
+  tokens: ApiTokenService;
+  tokenStore: ApiTokenStore;
   logs: string[];
   fake: FakeAdapter;
   runner: CollectionRunner;
@@ -119,12 +125,14 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   });
 
   let parts: Pick<Stack, "users" | "sessions" | "connections" | "grants" | "permissions">;
+  let tokenStore: ApiTokenStore;
   let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
   let pg: { pool: Pool; schema: string } | undefined;
   if (kind === "memory") {
     const mem = createInMemoryAccessControl(vault);
     parts = mem;
+    tokenStore = new InMemoryApiTokenStore();
     const metadata = new InMemoryMetadataRepository();
     store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), favorites: new InMemoryFavoriteRepository() };
   } else {
@@ -139,6 +147,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       grants: new PostgresGrantRepository(t.pool, schema),
       permissions: new PostgresPermissionService(t.pool, schema),
     };
+    tokenStore = new PostgresApiTokenStore(t.pool, schema);
     const metadata = new PostgresMetadataRepository(t.pool, schema);
     store = {
       metadata,
@@ -186,6 +195,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   const authCalls = { count: 0, inFlight: 0, peak: 0 };
   const realProvider = new PasswordAuthProvider({ users: parts.users, params: FAST_SCRYPT });
   const sessionService = new SessionService({ store: parts.sessions, users: parts.users, now: () => clock.now, idleTimeoutMs: options.idleTimeoutMs });
+  const tokens = new ApiTokenService({ store: tokenStore, users: parts.users, now: () => clock.now });
   const app = buildServer({
     healthCheck: { async check() { return { connected: true, extensions: {} }; } },
     logger: loggerOptions({ level: "info", stream }),
@@ -224,6 +234,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       maxConcurrentHashes: options.maxConcurrentHashes,
       passwordParams: FAST_SCRYPT,
       sessions: sessionService,
+      apiTokens: tokens,
       users: parts.users,
       permissions: parts.permissions,
       connections: parts.connections,
@@ -243,6 +254,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     ...parts,
     vault,
     sessionService,
+    tokens,
+    tokenStore,
     logs,
     fake,
     runner,
