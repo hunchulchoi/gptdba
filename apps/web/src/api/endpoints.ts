@@ -3,6 +3,7 @@ import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto }
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
 import type { ColumnOverlayDto, ColumnOverlayWriteDto, FavoritesResponse, HistoryResponse, ObjectOverlayDto, ObjectOverlayWriteDto, RelationDto, RelationsResponse, RelationWriteDto, TaggedObjectsResponse, TagsResponse } from "@gptdba/core";
 import type { ObjectChangesResponse, SchemaChangesResponse } from "@gptdba/core";
+import type { EnvComparisonDto, EnvComparisonListResponse, EnvComparisonObjectResponse, EnvComparisonResultResponse, EnvComparisonWriteDto } from "@gptdba/core";
 import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
@@ -86,6 +87,12 @@ export const paths = {
   // GPTWEB-25: what an object uses and what uses it
   dependencies: (cid: string, oid: string, opts: { depth?: number; collection?: string } = {}) => `${base(cid)}/objects/${enc(oid)}/dependencies${query({ depth: opts.depth, collection: opts.collection })}`,
   objectChanges: (cid: string, oid: string, opts: { from?: string; to?: string } = {}) => `${base(cid)}/changes/objects/${enc(oid)}${query({ from: opts.from, to: opts.to })}`,
+  // GPTWEB-27: comparison between environments
+  comparisons: () => `${API}/comparisons`,
+  comparison: (id: string) => `${API}/comparisons/${enc(id)}`,
+  comparisonResult: (id: string, opts: { base?: string; target?: string; kind?: string; change?: string; cursor?: string; limit?: number } = {}) =>
+    `${API}/comparisons/${enc(id)}/result${query({ base: opts.base, target: opts.target, kind: opts.kind, change: opts.change, cursor: opts.cursor, limit: opts.limit })}`,
+  comparisonObject: (id: string, oid: string, opts: { base?: string; target?: string } = {}) => `${API}/comparisons/${enc(id)}/result/objects/${enc(oid)}${query({ base: opts.base, target: opts.target })}`,
 };
 
 /** Fields the web uses from `/auth/me` and `/connections`; the server sends more. */
@@ -198,6 +205,12 @@ export function createApi(http: Http) {
     dependencies: (cid: string, oid: string, opts?: Parameters<typeof paths.dependencies>[2]) => http.get<ObjectDependenciesResponse>(paths.dependencies(cid, oid, opts)),
     changes: (cid: string, opts?: Parameters<typeof paths.changes>[1]) => http.get<SchemaChangesResponse>(paths.changes(cid, opts)),
     objectChanges: (cid: string, oid: string, opts?: Parameters<typeof paths.objectChanges>[2]) => http.get<ObjectChangesResponse>(paths.objectChanges(cid, oid, opts)),
+    comparisons: () => http.get<EnvComparisonListResponse>(paths.comparisons()),
+    createComparison: (body: EnvComparisonWriteDto) => http.post<EnvComparisonDto>(paths.comparisons(), body),
+    updateComparison: (id: string, body: EnvComparisonWriteDto) => http.put<EnvComparisonDto>(paths.comparison(id), body),
+    deleteComparison: (id: string) => http.delete<void>(paths.comparison(id)),
+    comparisonResult: (id: string, opts?: Parameters<typeof paths.comparisonResult>[1]) => http.get<EnvComparisonResultResponse>(paths.comparisonResult(id, opts)),
+    comparisonObject: (id: string, oid: string, opts?: Parameters<typeof paths.comparisonObject>[2]) => http.get<EnvComparisonObjectResponse>(paths.comparisonObject(id, oid, opts)),
     users: (opts?: { q?: string; limit?: number }) => http.get<UsersResponse>(paths.users(opts)),
     createUser: (body: UserCreateDto) => http.post<UserAdminDto>(paths.users(), body),
     updateUser: (uid: string, body: UserUpdateDto) => http.patch<UserAdminDto>(paths.user(uid), body),

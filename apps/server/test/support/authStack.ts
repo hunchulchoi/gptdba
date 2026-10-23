@@ -21,8 +21,8 @@ import {
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
-import { DiagramRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
-import { InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
+import { DiagramRepository, EnvComparisonRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
+import { InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryEnvComparisonRepository, InMemoryFavoriteRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
 import { FakeAdapter } from "./fakeAdapter";
 import { SearchIndexStore, SearchIndexer } from "../../src/jobs/searchIndexer";
@@ -31,6 +31,7 @@ import { MemorySearchIndex } from "./memorySearchIndex";
 import { PostgresCollectionJobStore } from "../../src/store/postgres/postgresCollectionJobStore";
 import { PostgresMetadataRepository } from "../../src/store/postgres/postgresMetadataRepository";
 import { PostgresDiagramRepository } from "../../src/store/postgres/postgresDiagramRepository";
+import { PostgresEnvComparisonRepository } from "../../src/store/postgres/postgresEnvComparisonRepository";
 import { PostgresFavoriteRepository } from "../../src/store/postgres/postgresFavoriteRepository";
 import { PostgresOverlayRepository } from "../../src/store/postgres/postgresOverlayRepository";
 import { buildServer } from "../../src/server";
@@ -79,6 +80,8 @@ export interface Stack {
   jobs: CollectionJobStore;
   overlays: OverlayRepository;
   diagrams: DiagramRepository;
+  /** Saved environment comparisons (GPTWEB-27). */
+  comparisons: EnvComparisonRepository;
   favorites: FavoriteRepository;
   /** Search index of the stack (GPTWEB-9): store, indexer, and the backend the route queries. */
   searchStore: SearchIndexStore;
@@ -136,7 +139,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   let tokenStore: ApiTokenStore;
   let passkeyStore: PasskeyStore;
   let challengeStore: WebAuthnChallengeStore;
-  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
+  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; comparisons: EnvComparisonRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
   let pg: { pool: Pool; schema: string } | undefined;
   if (kind === "memory") {
@@ -148,7 +151,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     passkeyStore = memoryPasskeys;
     challengeStore = new InMemoryWebAuthnChallengeStore();
     const metadata = new InMemoryMetadataRepository();
-    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), favorites: new InMemoryFavoriteRepository() };
+    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), comparisons: new InMemoryEnvComparisonRepository(), favorites: new InMemoryFavoriteRepository() };
   } else {
     const t = await migratedSchema(options.poolMax === undefined ? {} : { max: options.poolMax });
     const schema = { schema: t.schema };
@@ -170,6 +173,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       jobs: new PostgresCollectionJobStore(t.pool, schema),
       overlays: new PostgresOverlayRepository(t.pool, schema),
       diagrams: new PostgresDiagramRepository(t.pool, schema),
+      comparisons: new PostgresEnvComparisonRepository(t.pool, schema),
       favorites: new PostgresFavoriteRepository(t.pool, schema),
       retention: (id: string) => metadata.pruneCollections(id),
     };
@@ -222,6 +226,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       metadata: store.metadata,
       overlays: store.overlays,
       diagrams: store.diagrams,
+      comparisons: store.comparisons,
       favorites: store.favorites,
       refreshSearchObjects: (connectionId, objectIds) =>
         indexer.refreshObjects(connectionId, objectIds).then(() => {
@@ -283,6 +288,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     jobs: store.jobs,
     overlays: store.overlays,
     diagrams: store.diagrams,
+    comparisons: store.comparisons,
     favorites: store.favorites,
     searchStore,
     searchBackend,

@@ -91,7 +91,7 @@ export function splitObjectIds(value: string): string[] {
 }
 
 /** Header-safe file name part: no control characters, quotes, separators or path characters; at most 80 characters. */
-function safeFilePart(value: string): string {
+export function safeFilePart(value: string): string {
   const cleaned = Array.from(value.replace(/[\u0000-\u001F\u007F"<>:/\\|?*;,%]+/g, "_").trim())
     .slice(0, 80)
     .join("");

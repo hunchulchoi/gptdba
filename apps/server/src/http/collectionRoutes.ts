@@ -4,6 +4,7 @@ import {
   AuthUser,
   CollectionJobStore,
   DiagramRepository,
+  EnvComparisonRepository,
   FavoriteRepository,
   MetadataRepository,
   OverlayRepository,
@@ -23,6 +24,7 @@ import { DEFAULT_CHANGES_LIMIT, MAX_CHANGES_LIMIT, SchemaChangeService } from ".
 import { SearchQueryService } from "../services/searchQueryService";
 import { DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT, SourceService } from "../services/sourceService";
 import type { AuthDeps } from "./authRoutes";
+import { registerComparisonRoutes } from "./comparisonRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
 import { registerMcpRoutes } from "./mcpRoutes";
@@ -43,6 +45,8 @@ export interface CollectionApiDeps {
   semantic?: SemanticService;
   /** Saved diagrams (GPTWEB-10). Without it the diagram and graph routes are not registered. */
   diagrams?: DiagramRepository;
+  /** Saved environment comparisons (GPTWEB-27). Without it the /comparisons routes are not registered. */
+  comparisons?: EnvComparisonRepository;
   /** Personal favorites (GPTWEB-11). Without it the overlay editing routes are not registered. */
   favorites?: FavoriteRepository;
   /** Refreshes the search documents of objects whose overlay changed (GPTWEB-11 §2.2); failures are only logged. */
@@ -424,6 +428,10 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
 
   if (deps.diagrams) {
     registerDiagramRoutes(app, auth, { diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays });
+  }
+
+  if (deps.comparisons) {
+    registerComparisonRoutes(app, auth, { comparisons: deps.comparisons, metadata: deps.metadata, maxColumns: deps.maxChangeColumns, exportLimits: deps.exportLimits });
   }
 
   if (deps.favorites) {

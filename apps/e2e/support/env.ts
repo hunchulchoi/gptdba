@@ -84,6 +84,8 @@ export interface E2eState {
   pg: { host: string; port: number; username: string; password: string; database: string };
   /** GPTWEB-38: the second stack (passkeys required) while the 13-passkey spec runs; cleaned up like the main one. */
   passkey?: { schema: string; apiProc?: ProcId; webProc?: ProcId };
+  /** GPTWEB-27: the second MariaDB database (`gptdba_test_e2e_<hex>_prod`) the 14-compare spec creates; dropped like the main one. */
+  compare?: { database: string };
 }
 
 export function readState(): E2eState {

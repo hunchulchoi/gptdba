@@ -1,10 +1,21 @@
-import type { ChangeKind, FieldChangeDto, ObjectChangesResponse } from "@gptdba/core";
+import type { ChangeKind, ColumnChangeDto, FieldChangeDto, KeyChangeDto, ObjectChangeSummaryDto } from "@gptdba/core";
 import { changeMessages as t } from "../../i18n/messages";
 
 export const changeLabels: Record<ChangeKind, string> = { added: t.added, removed: t.removed, changed: t.changed };
 
-export function ChangeBadge({ change }: { change: ChangeKind }) {
-  return <span className={`badge chg chg-${change}`}>{changeLabels[change]}</span>;
+export type ChangeLabels = Record<ChangeKind, string>;
+
+export function ChangeBadge({ change, labels = changeLabels }: { change: ChangeKind; labels?: ChangeLabels }) {
+  return <span className={`badge chg chg-${change}`}>{labels[change]}</span>;
+}
+
+/** What the detail panel needs; GPTWEB-23 (between collections) and GPTWEB-27 (between environments) both satisfy it. */
+export interface ChangeDetailData {
+  object: ObjectChangeSummaryDto;
+  objectFields: FieldChangeDto[];
+  columns: ColumnChangeDto[];
+  keys: KeyChangeDto[];
+  unchanged?: boolean;
 }
 
 const fieldLabel = (f: string) => t.fieldLabels[f] ?? f;
@@ -30,7 +41,7 @@ function FieldList({ fields }: { fields: FieldChangeDto[] }) {
 }
 
 /** Field-level detail of one object between two collections: object fields, columns, keys and indexes. */
-export function ChangeDetail({ data }: { data: ObjectChangesResponse }) {
+export function ChangeDetail({ data, labels = changeLabels }: { data: ChangeDetailData; labels?: ChangeLabels }) {
   if (data.unchanged) {
     // `object.change` is meaningless here: never badge it.
     return (
@@ -44,7 +55,7 @@ export function ChangeDetail({ data }: { data: ObjectChangesResponse }) {
   return (
     <div className="chg-detail" data-testid="change-detail">
       <h2>
-        {data.object.name} <ChangeBadge change={data.object.change} />
+        {data.object.name} <ChangeBadge change={data.object.change} labels={labels} />
       </h2>
       {empty ? <p className="state muted">{t.noDetail}</p> : null}
       {data.objectFields.length > 0 ? (
@@ -69,7 +80,7 @@ export function ChangeDetail({ data }: { data: ObjectChangesResponse }) {
                 <tr key={c.name} className={`chg-row-${c.change}`}>
                   <td>{c.name}</td>
                   <td>
-                    <ChangeBadge change={c.change} />
+                    <ChangeBadge change={c.change} labels={labels} />
                   </td>
                   <td>{c.change === "changed" ? <FieldList fields={c.fields} /> : null}</td>
                 </tr>
@@ -96,7 +107,7 @@ export function ChangeDetail({ data }: { data: ObjectChangesResponse }) {
                   <td>{t.keyTypeLabels[k.type] ?? k.type}</td>
                   <td>{k.name}</td>
                   <td>
-                    <ChangeBadge change={k.change} />
+                    <ChangeBadge change={k.change} labels={labels} />
                   </td>
                   <td>
                     {k.change === "changed" ? (

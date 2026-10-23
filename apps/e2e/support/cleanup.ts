@@ -83,6 +83,38 @@ async function dropMariaDatabases(database: string): Promise<void> {
   }
 }
 
+/** Drops the GPTWEB-27 comparison target database (and its `_b` sibling the fixture statements create). Name-guarded. */
+async function dropCompareDatabase(database: string): Promise<void> {
+  const url = process.env.GPTDBA_TEST_MARIADB_ADMIN_URL;
+  if (!url || !/^gptdba_test_e2e_[0-9a-f]+_prod$/.test(database)) {
+    return;
+  }
+  const source = parseUrl(url, 3306);
+  const connection = await createMariadbConnection({ host: source.host, port: source.port, user: source.username, password: source.password, ...(source.ssl ? { ssl: true } : {}) });
+  try {
+    for (const name of [database, `${database}_b`]) {
+      await connection.query(`DROP DATABASE IF EXISTS \`${name}\``);
+    }
+  } finally {
+    await connection.end();
+  }
+}
+
+/** Drops the 14-compare database recorded in state.json. Safe to run twice; keeps the entry on failure. */
+export async function cleanupCompareDatabase(): Promise<void> {
+  loadDotEnv();
+  if (!existsSync(STATE_FILE)) {
+    return;
+  }
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { compare?: { database: string } };
+  if (!state.compare) {
+    return;
+  }
+  await dropCompareDatabase(state.compare.database);
+  delete state.compare;
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+}
+
 /** Stops the GPTWEB-38 passkey stack (if any) and drops its schema. Safe to run twice; keeps the entry on failure. */
 export async function cleanupPasskeyStack(): Promise<void> {
   loadDotEnv();
@@ -111,6 +143,7 @@ export async function cleanupFromState(): Promise<void> {
   await stop(state.apiProc);
   const failures: unknown[] = [];
   await cleanupPasskeyStack().catch((e) => failures.push(e));
+  await cleanupCompareDatabase().catch((e) => failures.push(e));
   if (state.schema) {
     await dropSchema(state.schema).catch((e) => failures.push(e));
   }

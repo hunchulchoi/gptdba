@@ -1,30 +1,14 @@
 import { Link, useSearchParams } from "react-router";
-import type { CollectionRefDto, CollectionSummaryDto } from "@gptdba/core";
 import { Loading, QueryError, isStatus } from "../../components/QueryError";
-import { changeMessages as t, kindLabels } from "../../i18n/messages";
-import { KIND_ORDER } from "../../lib/levels";
+import { changeMessages as t } from "../../i18n/messages";
 import { urls } from "../../lib/urls";
 import { UUID, useChanges, useConnection, useObjectChanges, usePublishedCollections, useRegisterTab } from "../../queries";
 import { useRouteIds } from "../../routeIds";
-import { ChangeBadge, ChangeDetail } from "./ChangeDetail";
+import { ChangeDetail } from "./ChangeDetail";
+import { ChangeFilters, ChangeObjectList, Picker, collectionOptions } from "./ChangeParts";
 import { ChangesNotes } from "./ChangesNotes";
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ko-KR") : "");
 const norm = (raw: string | null) => (raw ? raw.toLowerCase() : undefined);
-
-interface Option {
-  id: string;
-  label: string;
-}
-
-/** Published collections as picker options; a collection outside the loaded history (e.g. via URL) is still selectable. */
-function options(published: CollectionSummaryDto[] | undefined, ref: CollectionRefDto | undefined): Option[] {
-  const list = (published ?? []).map((c) => ({ id: c.id, label: t.collectionOption(when(c.finishedAt ?? c.publishedAt), c.counts?.objects) }));
-  if (ref && !list.some((o) => o.id === ref.id)) {
-    list.push({ id: ref.id, label: t.collectionOption(when(ref.finishedAt), undefined) });
-  }
-  return list;
-}
 
 export function ChangesPage() {
   const { cid = "" } = useRouteIds();
@@ -77,47 +61,21 @@ export function ChangesPage() {
     body = (
       <>
         {reversed ? <p role="status" className="banner">{t.reversed}</p> : null}
-        <section aria-label={t.summaryLabel} className="chg-summary">
-          <p>
-            {t.summary(s.added, s.removed, s.changed)}
-            {change || kinds.length > 0 ? <span className="muted"> ({t.summaryUnfiltered})</span> : null}
-          </p>
-          <div role="group" aria-label={t.filterChange} className="chips">
-            {(["added", "removed", "changed"] as const).map((c) => (
-              <button key={c} type="button" className="chip" aria-pressed={change === c} onClick={() => update({ change: change === c ? undefined : c, object: undefined })}>
-                {t[c]} {s[c]}
-              </button>
-            ))}
-          </div>
-          <div role="group" aria-label={t.filterKind} className="chips">
-            {KIND_ORDER.map((k) => (
-              <button key={k} type="button" className="chip" aria-pressed={kinds.includes(k)} onClick={() => toggleKind(k)}>
-                {kindLabels[k]}
-              </button>
-            ))}
-          </div>
-          <p className="muted">{t.unchanged(s.unchanged)}</p>
-        </section>
+        <ChangeFilters
+          label={t.summaryLabel}
+          summary={s}
+          change={change}
+          kinds={kinds}
+          filtered={Boolean(change) || kinds.length > 0}
+          headline={t.summary(s.added, s.removed, s.changed)}
+          unchangedText={t.unchanged(s.unchanged)}
+          onChange={(c) => update({ change: change === c ? undefined : c, object: undefined })}
+          onKind={toggleKind}
+        />
         <div className="chg-layout">
           <section aria-label={t.list} className="chg-list">
             {objects.length === 0 ? <p className="state muted">{t.noMatch}</p> : null}
-            <ul className="plain">
-              {objects.map((o) => (
-                <li key={o.objectId} className={o.objectId === object ? "chg-item selected" : "chg-item"}>
-                  <Link to={urls.changes(cid, { from, to, kind, change, object: o.objectId })} aria-current={o.objectId === object ? "true" : undefined}>
-                    <span className="badge">{kindLabels[o.kind] ?? o.kind}</span> {o.schemaName}.{o.name}
-                  </Link>{" "}
-                  <ChangeBadge change={o.change} />
-                  {o.change === "changed" ? (
-                    <span className="muted chg-counts">
-                      {" "}
-                      {o.columns.added + o.columns.removed + o.columns.changed > 0 ? <span>{t.columnsCount(o.columns.added, o.columns.removed, o.columns.changed)}</span> : null}{" "}
-                      {o.keys.added + o.keys.removed + o.keys.changed > 0 ? <span>{t.keysCount(o.keys.added, o.keys.removed, o.keys.changed)}</span> : null}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <ChangeObjectList objects={objects} selected={object} hrefFor={(id) => urls.changes(cid, { from, to, kind, change, object: id })} />
             {changes.hasNextPage ? (
               <button type="button" onClick={() => void changes.fetchNextPage()} disabled={changes.isFetchingNextPage}>
                 {t.more}
@@ -139,28 +97,12 @@ export function ChangesPage() {
       </p>
       <h1>{t.pageTitle}</h1>
       <div role="group" aria-label={t.pickersLabel} className="chg-pickers">
-        <Picker label={t.from} value={from ?? head?.from.id} opts={options(published.data, head?.from)} onChange={(v) => update({ from: v, to: to ?? head?.to.id, object: undefined })} />
-        <Picker label={t.to} value={to ?? head?.to.id} opts={options(published.data, head?.to)} onChange={(v) => update({ from: from ?? head?.from.id, to: v, object: undefined })} />
+        <Picker label={t.from} value={from ?? head?.from.id} opts={collectionOptions(published.data, head?.from)} onChange={(v) => update({ from: v, to: to ?? head?.to.id, object: undefined })} />
+        <Picker label={t.to} value={to ?? head?.to.id} opts={collectionOptions(published.data, head?.to)} onChange={(v) => update({ from: from ?? head?.from.id, to: v, object: undefined })} />
       </div>
       {body}
       <ChangesNotes />
     </section>
-  );
-}
-
-function Picker({ label, value, opts, onChange }: { label: string; value: string | undefined; opts: Option[]; onChange: (v: string) => void }) {
-  return (
-    <label>
-      {label}{" "}
-      <select value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
-        {value === undefined ? <option value="" /> : null}
-        {opts.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
