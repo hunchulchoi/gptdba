@@ -16,7 +16,7 @@ export class PgToolError extends Error {
   }
 }
 
-/** Environment for a libpq tool: PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE/PGSSLMODE from `url`; `DATABASE_URL` removed. */
+/** Environment for a libpq tool: PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE/PGSSLMODE/PGSSLROOTCERT from `url`; `DATABASE_URL` removed. */
 export function pgToolEnv(url: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   let parsed: URL;
   try {
@@ -33,6 +33,8 @@ export function pgToolEnv(url: string, base: NodeJS.ProcessEnv = process.env): N
   env.PGDATABASE = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
   const ssl = parsed.searchParams.get("sslmode");
   if (ssl) env.PGSSLMODE = ssl;
+  const rootCert = parsed.searchParams.get("sslrootcert");
+  if (rootCert) env.PGSSLROOTCERT = rootCert;
   return env;
 }
 

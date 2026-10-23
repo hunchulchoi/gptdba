@@ -21,6 +21,13 @@ describe("pg tool command builder", () => {
     expect(pgRestoreArgs("f", "appdb")).toEqual(["--exit-on-error", "--no-owner", "--no-privileges", "-d", "appdb", "f"]);
   });
 
+  it("carries TLS verification settings (sslrootcert) to libpq tools", () => {
+    const env = pgToolEnv("postgresql://u:p@postgres:5432/db?sslmode=verify-full&sslrootcert=/tmp/gptdba-db-ca.crt", { PGSSLROOTCERT: "/stale" });
+    expect(env).toMatchObject({ PGSSLMODE: "verify-full", PGSSLROOTCERT: "/tmp/gptdba-db-ca.crt" });
+    // node-postgres only switch; libpq has no such parameter
+    expect(pgToolEnv("postgresql://u:p@h/db?uselibpqcompat=true&sslmode=verify-ca", {}).PGSSLMODE).toBe("verify-ca");
+  });
+
   it("rejects an unparsable URL without echoing it", () => {
     expect(() => pgToolEnv("not a url with secret pw", {})).toThrow(/invalid DATABASE_URL/);
     try {
