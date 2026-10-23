@@ -504,6 +504,41 @@ export const dependencyMessages = {
   erdLegend: "의존성 간선",
 };
 
+/** GPTWEB-32: source evidence of an object. */
+export const evidenceMessages = {
+  title: "소스 근거",
+  none: "소스 근거를 아직 만들지 않았습니다",
+  extract: "근거 추출",
+  reextract: "다시 추출",
+  extracting: "추출 중...",
+  extractedAt: "추출 시각",
+  stale: "오래됨",
+  staleTitle: "이전 수집 또는 이전 추출기 버전에서 만든 근거입니다. 다시 추출하세요",
+  status: {
+    complete: "완료",
+    partial: "부분",
+    truncated: "잘림",
+    no_source: "소스 없음",
+    unsupported: "미지원",
+    permission_denied: "권한 부족",
+    failed: "실패",
+  } as Record<string, string>,
+  busy: "원본 DB가 바쁩니다. 잠시 후 다시 시도하세요",
+  failed: "근거를 추출하지 못했습니다. 잠시 후 다시 시도하세요",
+  unit: "단위",
+  lines: (a: number, b: number) => (a === b ? `${a}줄` : `${a}-${b}줄`),
+  line: (n: number) => `${n}줄`,
+  references: "참조 객체",
+  statements: "문장",
+  comments: "주석",
+  estimated: "추정",
+  estimatedTitle: "소스 텍스트에서 찾았으며 DB 카탈로그로 확인되지 않았습니다",
+  dynamicSql: "동적 SQL — 이 줄의 참조는 확정할 수 없습니다",
+  unitTruncated: "이 단위는 한도 때문에 일부만 담았습니다",
+  redactions: (n: number) => `정제한 값 ${n}개`,
+  noUnits: "표시할 단위가 없습니다",
+};
+
 /** GPTWEB-23: schema changes between two collections. */
 export const changeMessages = {
   cardTitle: "지난 수집 이후 변경",
@@ -853,6 +888,7 @@ export const auditMessages = {
     "semantic.retry": "의미 검색 재시도",
     "export.definitions": "정의서 내보내기",
     "sensitive.decide": "민감정보 결정",
+    "evidence.extract": "소스 근거 추출",
     "audit.view": "감사 로그 조회",
     "audit.export": "감사 로그 내보내기",
       "glossary.import": "용어 사전 가져오기",

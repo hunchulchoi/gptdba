@@ -106,6 +106,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/diagrams`]: "skip",
   [`GET ${CID}/diagrams/:did`]: "skip",
   [`GET ${CID}/sensitive`]: "skip", // metadata-only list of candidates and decisions (decisions are recorded)
+  [`GET ${CID}/objects/:oid/evidence`]: "skip", // redacted evidence stored earlier; creating it (POST) is recorded
   [`GET ${CID}/overlays/relations`]: "skip",
   [`GET ${CID}/overlays/history`]: "skip",
   [`GET ${CID}/overlays/tags`]: "skip",
@@ -215,6 +216,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`PUT ${CID}/overlays/columns/:columnId`]: write("overlay.column.update", { target: param("columnId"), details: fieldsOf(["comment", "note", "personalInfo", "encrypted"]) }),
   [`DELETE ${CID}/overlays/columns/:columnId`]: write("overlay.column.delete", { target: param("columnId") }),
   [`POST ${CID}/sensitive/decisions`]: write("sensitive.decide"),
+  [`POST ${CID}/objects/:oid/evidence`]: write("evidence.extract", { target: param("oid") }), // reads the source database
   [`POST ${CID}/naming/exceptions`]: admin("naming.exception_approve", {
     details: (ctx) => {
       const items = bodyObject(ctx).items;

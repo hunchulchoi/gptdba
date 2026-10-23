@@ -1,3 +1,4 @@
+import type { SourceEvidenceResponse } from "@gptdba/core";
 import type { DiagramDefinition, DiagramLayout, LayoutPatch } from "@gptdba/core";
 import type { DiagramDto, DiagramListResponse, GraphQueryDto, GraphResponseDto } from "@gptdba/core";
 import type { CollectionListResponse, ColumnsResponse, DdlResponse, IndexesResponse, KeysResponse, ObjectDetailResponse, ObjectsResponse, SchemasResponse, SearchResponseDto, StartCollectionResponse } from "@gptdba/core";
@@ -115,6 +116,8 @@ export const paths = {
   // GPTWEB-25: what an object uses and what uses it
   dependencies: (cid: string, oid: string, opts: { depth?: number; collection?: string } = {}) => `${base(cid)}/objects/${enc(oid)}/dependencies${query({ depth: opts.depth, collection: opts.collection })}`,
   objectChanges: (cid: string, oid: string, opts: { from?: string; to?: string } = {}) => `${base(cid)}/changes/objects/${enc(oid)}${query({ from: opts.from, to: opts.to })}`,
+  // GPTWEB-32: source evidence
+  evidence: (cid: string, oid: string) => `${base(cid)}/objects/${enc(oid)}/evidence`,
   // GPTWEB-29: sensitive column candidates and decisions; GPTWEB-5: row preview
   sensitive: (cid: string, opts: { status?: string; schema?: string; category?: string; cursor?: string; limit?: number } = {}) =>
     `${base(cid)}/sensitive${query({ status: opts.status, schema: opts.schema, category: opts.category, cursor: opts.cursor, limit: opts.limit })}`,
@@ -247,6 +250,8 @@ export function createApi(http: Http) {
     dependencies: (cid: string, oid: string, opts?: Parameters<typeof paths.dependencies>[2]) => http.get<ObjectDependenciesResponse>(paths.dependencies(cid, oid, opts)),
     changes: (cid: string, opts?: Parameters<typeof paths.changes>[1]) => http.get<SchemaChangesResponse>(paths.changes(cid, opts)),
     objectChanges: (cid: string, oid: string, opts?: Parameters<typeof paths.objectChanges>[2]) => http.get<ObjectChangesResponse>(paths.objectChanges(cid, oid, opts)),
+    evidence: (cid: string, oid: string) => http.get<SourceEvidenceResponse>(paths.evidence(cid, oid)),
+    extractEvidence: (cid: string, oid: string) => http.post<SourceEvidenceResponse>(paths.evidence(cid, oid)),
     sensitive: (cid: string, opts?: Parameters<typeof paths.sensitive>[1]) => http.get<SensitiveColumnsResponse>(paths.sensitive(cid, opts)),
     writeSensitiveDecisions: (cid: string, body: SensitiveDecisionsWriteDto) => http.post<SensitiveDecisionsResultDto>(paths.sensitiveDecisions(cid), body),
     preview: (cid: string, oid: string, opts?: Parameters<typeof paths.preview>[2]) => http.get<PreviewResponse>(paths.preview(cid, oid, opts)),

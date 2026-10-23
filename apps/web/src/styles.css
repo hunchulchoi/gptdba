@@ -217,3 +217,9 @@ tr.chg-row-removed td { background: color-mix(in srgb, var(--danger) 14%, var(--
 .badge-conf-medium { color: var(--muted); }
 td.masked, th.masked { color: var(--muted); background: var(--surface); opacity: 0.6; cursor: help; }
 .naming-mark { color: var(--warn, #b45309); cursor: help; }
+
+/* GPTWEB-32: source evidence */
+.evidence-unit { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+.evidence-snippet { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.evidence-warn { color: var(--danger); }
+.badge-stale { color: var(--danger); border-color: var(--danger); }

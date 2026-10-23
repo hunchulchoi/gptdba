@@ -11,6 +11,7 @@ import {
   MetadataRepository,
   OverlayRepository,
   SchemaObjectKind,
+  SourceEvidenceRepository,
   SearchService,
   UnauthenticatedError,
   InvalidArgumentError,
@@ -30,6 +31,8 @@ import { registerComparisonRoutes } from "./comparisonRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
 import { registerSensitiveRoutes } from "./sensitiveRoutes";
+import { registerEvidenceRoutes } from "./evidenceRoutes";
+import { EvidenceService } from "../services/evidenceService";
 import { registerGlossaryRoutes } from "./glossaryRoutes";
 import { registerNamingRoutes } from "./namingRoutes";
 import { GlossaryIndexProvider } from "../services/glossaryIndexProvider";
@@ -59,6 +62,8 @@ export interface CollectionApiDeps {
   namingExceptions?: NamingExceptionRepository;
   /** (collection, glossary version) naming results kept in memory (default 8). */
   namingCacheSize?: number;
+  /** Redacted source / dependency evidence (GPTWEB-32). Without it the evidence routes are not registered. */
+  evidence?: SourceEvidenceRepository;
   /** Personal favorites (GPTWEB-11). Without it the overlay editing routes are not registered. */
   favorites?: FavoriteRepository;
   /** Refreshes the search documents of objects whose overlay changed (GPTWEB-11 §2.2); failures are only logged. */
@@ -454,6 +459,10 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   }
 
   registerSensitiveRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays });
+
+  if (deps.evidence) {
+    registerEvidenceRoutes(app, new EvidenceService({ connections: auth.connections, permissions: auth.permissions, adapters: deps.adapters, metadata: deps.metadata, evidence: deps.evidence, source }));
+  }
 
   if (deps.glossary) {
     registerGlossaryRoutes(app, auth, { glossary: deps.glossary });

@@ -18,6 +18,8 @@ import { PostgresDiagramRepository } from "./store/postgres/postgresDiagramRepos
 import { PostgresEnvComparisonRepository } from "./store/postgres/postgresEnvComparisonRepository";
 import { PostgresGlossaryRepository } from "./store/postgres/postgresGlossaryRepository";
 import { PostgresNamingExceptionRepository } from "./store/postgres/postgresNamingExceptionRepository";
+import { PostgresSourceEvidenceRepository } from "./store/postgres/postgresSourceEvidenceRepository";
+import { createCollectionRetention } from "./jobs/collectionRetention";
 import { PostgresOverlayRepository } from "./store/postgres/postgresOverlayRepository";
 import { PostgresConnectionRepository } from "./store/postgres/postgresConnectionRepository";
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
@@ -93,6 +95,7 @@ async function main(): Promise<void> {
   const auditPurge = new AuditPurgeJob({ store: auditStore, retentionDays: auditRetentionDays, log: { info: (f, m) => app.log.info(f, m), error: (f, m) => app.log.error(f, m) } });
   const logger = loggerOptions({ level: process.env.LOG_LEVEL ?? "info" });
   const overlays = new PostgresOverlayRepository(pool, storeOptions);
+  const sourceEvidence = new PostgresSourceEvidenceRepository(pool, storeOptions);
   const searchBackend = new PostgresLexicalSearchBackend(pool, { ...storeOptions, batchSize: positiveInt("GPTDBA_SEARCH_INDEX_BATCH", 1000) });
   const searchIndexer = new SearchIndexer({
     metadata,
@@ -145,7 +148,8 @@ async function main(): Promise<void> {
         () => false,
       );
     },
-    retention: (connectionId) => metadata.pruneCollections(connectionId),
+    // Prunes old collections, then drops source evidence of objects that left the latest one (GPTWEB-32).
+    retention: createCollectionRetention({ prune: (connectionId) => metadata.pruneCollections(connectionId), metadata, evidence: sourceEvidence }),
     // After every publish, on activation and on each sweep: re-index connections whose index is behind.
     indexSearch: async (connectionId, signal) => {
       const result = await searchIndexer.reindex(connectionId, { signal });
@@ -195,6 +199,7 @@ async function main(): Promise<void> {
       comparisons: new PostgresEnvComparisonRepository(pool, storeOptions),
       glossary: new PostgresGlossaryRepository(pool, storeOptions),
       namingExceptions: new PostgresNamingExceptionRepository(pool, storeOptions),
+      evidence: sourceEvidence,
       favorites: new PostgresFavoriteRepository(pool, storeOptions),
       searchRefreshWaitMs: positiveInt("GPTDBA_SEARCH_REFRESH_WAIT_MS", 2000),
       refreshSearchObjects: (connectionId, objectIds) =>

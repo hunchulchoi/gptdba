@@ -27,3 +27,5 @@ export * from "./inMemoryGlossaryRepository";
 export * from "./contracts/glossaryContract";
 export * from "./inMemoryNamingExceptionRepository";
 export * from "./contracts/namingExceptionContract";
+export * from "./inMemorySourceEvidenceRepository";
+export * from "./contracts/sourceEvidenceContract";
