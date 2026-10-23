@@ -36,3 +36,4 @@ export * from "./domain/schemaDiff";
 export * from "./domain/definitionExport";
 export * from "./ports/apiTokens";
 export * from "./services/apiTokenService";
+export * from "./ports/passkeys";

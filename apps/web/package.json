@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@gptdba/core": "0.0.1",
+    "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "^5.104.5",
     "@xyflow/react": "^12.12.0",
     "elkjs": "^0.11.1",

@@ -19,6 +19,7 @@ import { PostgresConnectionRepository } from "./store/postgres/postgresConnectio
 import { PostgresGrantRepository } from "./store/postgres/postgresGrantRepository";
 import { PostgresPermissionService } from "./store/postgres/postgresPermissionService";
 import { PostgresApiTokenStore } from "./store/postgres/postgresApiTokenStore";
+import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "./store/postgres/postgresPasskeyStore";
 import { PostgresSessionStore } from "./store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "./store/postgres/postgresUserRepository";
 import { EmbeddingWorker } from "./embedding/embeddingWorker";
@@ -197,6 +198,7 @@ async function main(): Promise<void> {
       authProvider: new PasswordAuthProvider({ users }),
       sessions: new SessionService({ store: new PostgresSessionStore(pool, storeOptions), users, idleTimeoutMs: authConfig.idleTimeoutMs, absoluteTimeoutMs: authConfig.absoluteTimeoutMs }),
       apiTokens: new ApiTokenService({ store: new PostgresApiTokenStore(pool, storeOptions), users }),
+      passkeys: { store: new PostgresPasskeyStore(pool, storeOptions), challenges: new PostgresWebAuthnChallengeStore(pool, storeOptions), requirePasskey: authConfig.requirePasskey, rpId: authConfig.rpId, rpName: authConfig.rpName },
       users,
       permissions,
       connections,
@@ -213,6 +215,7 @@ async function main(): Promise<void> {
   installShutdown(app, { deadlineMs: positiveInt("GPTDBA_SHUTDOWN_WAIT_MS", 8000) + 4000 });
   await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
   app.log.info(`gptdba server listening on :${port}`);
+  app.log.info({ rpId: authConfig.rpId, requirePasskey: authConfig.requirePasskey }, "passkey login configured");
   // Takes the collector lease (and abandons a dead holder's leftovers) or stays standby and keeps retrying.
   await collector.start();
   app.log.info({ collector: collector.status }, "collector status");

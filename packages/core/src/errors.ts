@@ -17,6 +17,12 @@ export type GptdbaErrorCode =
   | "UNAUTHENTICATED"
   | "CONFLICT"
   | "TOKEN_LIMIT"
+  | "PASSKEY_LIMIT"
+  | "LAST_PASSKEY"
+  | "PASSKEY_REQUIRED"
+  | "PASSKEY_ENROLLMENT_REQUIRED"
+  | "PASSKEY_SESSION_REQUIRED"
+  | "PASSKEY_VERIFICATION_FAILED"
   | "COLLECTION_IN_PROGRESS"
   | "SHUTTING_DOWN"
   | "QUEUE_FULL"
@@ -331,6 +337,54 @@ export class TokenLimitError extends GptdbaError {
 }
 
 /** A collection is already pending/running for the connection (one active run per connection). */
+/** The user already holds the maximum number of passkeys (GPTWEB-38). */
+export class PasskeyLimitError extends GptdbaError {
+  readonly code = "PASSKEY_LIMIT" as const;
+  constructor(readonly limit: number) {
+    super(`Too many passkeys (maximum ${limit}). Remove one first.`);
+  }
+}
+
+/** The last passkey of an account cannot be removed by its owner: the account would be locked out (GPTWEB-38). */
+export class LastPasskeyError extends GptdbaError {
+  readonly code = "LAST_PASSKEY" as const;
+  constructor() {
+    super("The last passkey cannot be removed");
+  }
+}
+
+/** Password login of an account that has a passkey. Only ever raised after the password was verified (GPTWEB-38). */
+export class PasskeyRequiredError extends GptdbaError {
+  readonly code = "PASSKEY_REQUIRED" as const;
+  constructor() {
+    super("This account can only sign in with a passkey");
+  }
+}
+
+/** The session came from a password login of a user without a passkey: only passkey enrollment is allowed (GPTWEB-38). */
+export class PasskeyEnrollmentRequiredError extends GptdbaError {
+  readonly code = "PASSKEY_ENROLLMENT_REQUIRED" as const;
+  constructor() {
+    super("Register a passkey first");
+  }
+}
+
+/** The action needs a session that was created with a passkey (GPTWEB-38). */
+export class PasskeySessionRequiredError extends GptdbaError {
+  readonly code = "PASSKEY_SESSION_REQUIRED" as const;
+  constructor() {
+    super("Sign in with a passkey to do this");
+  }
+}
+
+/** A registration response that did not verify (bad origin, RP ID, challenge, user verification, ...). Fixed text on purpose. */
+export class PasskeyVerificationError extends GptdbaError {
+  readonly code = "PASSKEY_VERIFICATION_FAILED" as const;
+  constructor() {
+    super("Passkey could not be verified");
+  }
+}
+
 export class CollectionInProgressError extends GptdbaError {
   readonly code = "COLLECTION_IN_PROGRESS" as const;
   constructor(readonly collectionId?: string) {

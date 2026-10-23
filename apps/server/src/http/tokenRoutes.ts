@@ -22,7 +22,7 @@ const tokenDto = {
  * Personal API token management (GPTWEB-26 §1). Cookie session only: `bearerMayCall` denies `/me/tokens*` for
  * tokens, so a stolen token can neither mint a longer-lived one nor revoke the owner's tokens.
  */
-export function registerTokenRoutes(app: FastifyInstance, tokens: ApiTokenService, actor: (request: FastifyRequest) => AuthUser): void {
+export function registerTokenRoutes(app: FastifyInstance, tokens: ApiTokenService, actor: (request: FastifyRequest) => AuthUser, policy: { assertMayCreate?: (request: FastifyRequest) => void } = {}): void {
   app.get(`${API}/me/tokens`, { schema: { response: { 200: { type: "object", properties: { tokens: { type: "array", items: tokenDto } } } } } }, async (request) => ({
     tokens: await tokens.list(actor(request).id),
   }));
@@ -41,6 +41,7 @@ export function registerTokenRoutes(app: FastifyInstance, tokens: ApiTokenServic
       },
     },
     async (request, reply) => {
+      policy.assertMayCreate?.(request); // GPTWEB-38: with passkeys required, only passkey sessions mint tokens
       const created = await tokens.create(actor(request).id, request.body as ApiTokenCreateDto);
       return reply.code(201).header("cache-control", "no-store").send(created);
     },

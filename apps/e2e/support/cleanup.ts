@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client as PgClient } from "pg";
 import { createConnection as createMariadbConnection } from "mariadb";
@@ -83,6 +83,23 @@ async function dropMariaDatabases(database: string): Promise<void> {
   }
 }
 
+/** Stops the GPTWEB-38 passkey stack (if any) and drops its schema. Safe to run twice; keeps the entry on failure. */
+export async function cleanupPasskeyStack(): Promise<void> {
+  loadDotEnv();
+  if (!existsSync(STATE_FILE)) {
+    return;
+  }
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { passkey?: { schema: string; apiProc?: ProcId; webProc?: ProcId } };
+  if (!state.passkey) {
+    return;
+  }
+  await stop(state.passkey.webProc);
+  await stop(state.passkey.apiProc);
+  await dropSchema(state.passkey.schema);
+  delete state.passkey;
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+}
+
 /** Stops the servers it started (by recorded PID only) and drops the throwaway schema and databases. Safe to run twice. */
 export async function cleanupFromState(): Promise<void> {
   loadDotEnv();
@@ -93,6 +110,7 @@ export async function cleanupFromState(): Promise<void> {
   await stop(state.webProc);
   await stop(state.apiProc);
   const failures: unknown[] = [];
+  await cleanupPasskeyStack().catch((e) => failures.push(e));
   if (state.schema) {
     await dropSchema(state.schema).catch((e) => failures.push(e));
   }

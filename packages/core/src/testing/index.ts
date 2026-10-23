@@ -17,3 +17,5 @@ export * from "./inMemoryVectorSearchBackend";
 export * from "./contracts/vectorSearchBackendContract";
 export * from "./inMemoryApiTokenStore";
 export * from "./contracts/apiTokenContract";
+export * from "./inMemoryPasskeyStore";
+export * from "./contracts/passkeyContract";

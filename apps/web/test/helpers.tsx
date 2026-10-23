@@ -96,6 +96,8 @@ export function scenario(s: Scenario = {}): Record<string, Handler> {
         connections: [{ connectionId: cid, level: s.level ?? "read", canPreview: false }],
       },
     ],
+    "GET /api/v1/auth/passkeys": () => [200, { passkeys: [] }],
+    "GET /api/v1/admin/users/u2/passkeys": () => [200, { passkeys: [] }],
     "GET /api/v1/connections": () => [
       200,
       { connections: [{ id: cid, name: "운영 DB", adapterId: "postgres", host: "db.local", port: 5432, databaseName: "app", username: "ro", options: {}, hasPassword: true, createdBy: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }] },
@@ -150,10 +152,10 @@ function Probe() {
 /** Deterministic stand-in for ELK: one column per node. */
 export const gridLayout: LayoutFn = async ({ nodes }) => Object.fromEntries(nodes.map((n, i) => [n.id, { x: i * 300, y: 0 }]));
 
-export function renderApp(entry: string, fake: FakeFetch, props: { pollIntervalMs?: number; erdLayout?: LayoutFn; layoutSaveDebounceMs?: number; onClient?: (c: import("@tanstack/react-query").QueryClient) => void; saveBlob?: (blob: Blob, filename: string) => void } = {}) {
+export function renderApp(entry: string, fake: FakeFetch, props: { pollIntervalMs?: number; erdLayout?: LayoutFn; layoutSaveDebounceMs?: number; onClient?: (c: import("@tanstack/react-query").QueryClient) => void; saveBlob?: (blob: Blob, filename: string) => void; webauthn?: import("../src/api/webauthn").Webauthn } = {}) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <App fetch={fake} pollIntervalMs={props.pollIntervalMs ?? 20} erdLayout={props.erdLayout ?? gridLayout} layoutSaveDebounceMs={props.layoutSaveDebounceMs ?? 30} onClient={props.onClient} saveBlob={props.saveBlob} />
+      <App fetch={fake} pollIntervalMs={props.pollIntervalMs ?? 20} erdLayout={props.erdLayout ?? gridLayout} layoutSaveDebounceMs={props.layoutSaveDebounceMs ?? 30} onClient={props.onClient} saveBlob={props.saveBlob} webauthn={props.webauthn} />
       <Probe />
     </MemoryRouter>,
   );

@@ -82,6 +82,8 @@ export interface E2eState {
   /** Fixture source credentials, so specs can create connections through the UI and break/fix passwords. */
   maria: { host: string; port: number; username: string; password: string; database: string };
   pg: { host: string; port: number; username: string; password: string; database: string };
+  /** GPTWEB-38: the second stack (passkeys required) while the 13-passkey spec runs; cleaned up like the main one. */
+  passkey?: { schema: string; apiProc?: ProcId; webProc?: ProcId };
 }
 
 export function readState(): E2eState {

@@ -115,6 +115,9 @@ export interface AuthProvider {
 }
 
 // ── sessions ────────────────────────────────────────────────────────────
+/** How a session was authenticated (GPTWEB-38). Existing sessions are "password". */
+export type SessionAuthMethod = "password" | "passkey";
+
 export interface SessionRecord {
   /** Hex SHA-256 of the cookie token. The token itself is never stored. */
   tokenHash: string;
@@ -123,17 +126,31 @@ export interface SessionRecord {
   lastSeenAt: string;
   expiresAt: string;
   revokedAt: string | null;
+  authMethod: SessionAuthMethod;
+  /**
+   * GPTWEB-38: the passkey (PasskeyRecord.id) this session was created with. Deleting that passkey deletes the session
+   * (cascade), and issuing a session for a passkey that is already gone fails with UnauthenticatedError.
+   */
+  passkeyCredentialId?: string | null;
   ip?: string | null;
   userAgent?: string | null;
 }
 
 export interface SessionStore {
-  insert(session: Omit<SessionRecord, "revokedAt"> & { revokedAt?: string | null }): Promise<void>;
+  insert(session: Omit<SessionRecord, "revokedAt" | "authMethod"> & { revokedAt?: string | null; authMethod?: SessionAuthMethod }): Promise<void>;
   find(tokenHash: string): Promise<SessionRecord | null>;
   touch(tokenHash: string, at: string): Promise<void>;
   revoke(tokenHash: string, at: string): Promise<void>;
   /** `exceptTokenHash` keeps one session alive (the caller's own after a password change). */
   revokeAllForUser(userId: string, at: string, exceptTokenHash?: string): Promise<void>;
+  /**
+   * Passkey registration (GPTWEB-38), atomically: marks the live session `tokenHash` of `userId` as "passkey" and
+   * revokes every other live PASSWORD session of that user (sessions that spread before the passkey existed).
+   * Returns false (and changes nothing) when that session is not live or belongs to someone else, or when
+   * `passkeyCredentialId` (the passkey just registered) no longer exists. A session without a credential link gets
+   * tied to `passkeyCredentialId`; one that already has a link keeps it.
+   */
+  promoteToPasskey(tokenHash: string, userId: string, at: string, passkeyCredentialId?: string | null): Promise<boolean>;
   /** Deletes sessions that expired before `before`; returns how many. */
   deleteExpired(before: string): Promise<number>;
 }

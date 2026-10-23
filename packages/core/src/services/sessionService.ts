@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { AuthUser, SessionRecord, SessionStore, UserRepository } from "../ports/accessControl";
+import type { AuthUser, SessionAuthMethod, SessionRecord, SessionStore, UserRepository } from "../ports/accessControl";
 import { toAuthUser } from "../ports/accessControl";
 
 export const DEFAULT_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
@@ -47,7 +47,7 @@ export class SessionService {
     this.now = options.now ?? Date.now;
   }
 
-  async issue(userId: string, meta: { ip?: string | null; userAgent?: string | null } = {}): Promise<IssuedSession> {
+  async issue(userId: string, meta: { ip?: string | null; userAgent?: string | null; authMethod?: SessionAuthMethod; passkeyCredentialId?: string | null } = {}): Promise<IssuedSession> {
     const token = randomBytes(32).toString("base64url");
     const at = this.now();
     const expiresAt = new Date(at + this.absoluteTimeoutMs).toISOString();
@@ -59,6 +59,8 @@ export class SessionService {
       expiresAt,
       ip: meta.ip ?? null,
       userAgent: meta.userAgent?.slice(0, 256) ?? null,
+      authMethod: meta.authMethod ?? "password",
+      passkeyCredentialId: meta.passkeyCredentialId ?? null,
     });
     return { token, expiresAt };
   }
@@ -94,6 +96,14 @@ export class SessionService {
     if (typeof token === "string" && TOKEN_PATTERN.test(token)) {
       await this.options.store.revoke(hashSessionToken(token), new Date(this.now()).toISOString());
     }
+  }
+
+  /** Passkey registration (GPTWEB-38): this session becomes a passkey session, the user's other password sessions end. */
+  async promoteToPasskey(token: string, userId: string, passkeyCredentialId?: string | null): Promise<boolean> {
+    if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) {
+      return false;
+    }
+    return this.options.store.promoteToPasskey(hashSessionToken(token), userId, new Date(this.now()).toISOString(), passkeyCredentialId);
   }
 
   async revokeAllForUser(userId: string): Promise<void> {

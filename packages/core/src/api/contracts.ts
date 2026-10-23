@@ -691,3 +691,48 @@ export interface ApiTokenListResponse {
 
 export const MAX_API_TOKENS_PER_USER = 20;
 export const API_TOKEN_PREFIX = "gptdba_pat_";
+
+// ── GPTWEB-38: passkeys (WebAuthn) ──────────────────────────────────────────────────────────────────────────
+
+/** A registered passkey as shown to its owner or an admin. Public key and credential id are never returned. */
+export interface PasskeyDto {
+  id: string;
+  name: string;
+  /** "multiDevice" = synced passkey (phone/password manager); "singleDevice" = bound to one authenticator. */
+  deviceType: "singleDevice" | "multiDevice";
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt?: string;
+}
+
+export interface PasskeyListResponse {
+  passkeys: PasskeyDto[];
+}
+
+/**
+ * Extra fields of `GET /auth/me` (GPTWEB-38). `passkeyEnrollmentRequired` = this session came from a password
+ * login of a user with no passkey while `GPTDBA_REQUIRE_PASSKEY` is on: only passkey registration, `/auth/me` and
+ * logout work until a passkey is registered.
+ */
+export interface AuthSessionInfo {
+  authMethod: "password" | "passkey";
+  passkeyEnrollmentRequired: boolean;
+  passkeyCount: number;
+}
+
+/**
+ * Routes. Options bodies/answers are the `@simplewebauthn` JSON types (PublicKeyCredentialCreationOptionsJSON /
+ * RequestOptionsJSON, RegistrationResponseJSON / AuthenticationResponseJSON), passed through untouched.
+ * - POST /auth/passkeys/register/options → options (session; enrollment session allowed)
+ * - POST /auth/passkeys/register/verify { response, name? } → 201 PasskeyDto
+ * - POST /auth/passkeys/login/options → options (public; discoverable, no allowCredentials)
+ * - POST /auth/passkeys/login/verify { response } → same body as password login (sets the session cookie)
+ * - GET /auth/passkeys → PasskeyListResponse;  PATCH /auth/passkeys/:id { name };  DELETE /auth/passkeys/:id (409 LAST_PASSKEY)
+ * - GET /admin/users/:uid/passkeys → PasskeyListResponse;  DELETE /admin/users/:uid/passkeys (all; ends the user's sessions)
+ * Password login of a user who has a passkey: 401 PASSKEY_REQUIRED (only after the password verified).
+ * Any other /api route from an enrollment session: 403 PASSKEY_ENROLLMENT_REQUIRED.
+ */
+export const MAX_PASSKEYS_PER_USER = 10;
+export interface PasskeyRenameDto {
+  name: string;
+}

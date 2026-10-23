@@ -18,7 +18,7 @@ async function signInAsNewUser(browser: Browser, password = PASSWORD): Promise<P
   await page.goto("/login");
   await page.getByLabel("아이디").fill(LOGIN);
   await fillSecret(page.getByLabel("비밀번호"), password);
-  await page.getByRole("button", { name: "로그인" }).click();
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
   return page;
 }
 

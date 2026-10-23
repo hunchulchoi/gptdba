@@ -25,4 +25,25 @@ describe("loadAuthConfig", () => {
   it("rejects malformed origins", () => {
     expect(() => loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "not a url" })).toThrow(/GPTDBA_ALLOWED_ORIGINS/);
   });
+
+  describe("passkeys (GPTWEB-38)", () => {
+    it("defaults: not required, RP ID = host of the first origin (no port), RP name GPTDBA", () => {
+      expect(loadAuthConfig({})).toMatchObject({ requirePasskey: false, rpId: "localhost", rpName: "GPTDBA" });
+      expect(loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "https://gptdba.devfor.link, https://other.example" })).toMatchObject({ rpId: "gptdba.devfor.link" });
+      expect(loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "http://localhost:8787" }).rpId).toBe("localhost");
+    });
+
+    it("reads overrides", () => {
+      const config = loadAuthConfig({ GPTDBA_REQUIRE_PASSKEY: "true", GPTDBA_ALLOWED_ORIGINS: "https://a.devfor.link", GPTDBA_WEBAUTHN_RP_ID: "devfor.link", GPTDBA_WEBAUTHN_RP_NAME: "Team DB" });
+      expect(config).toMatchObject({ requirePasskey: true, rpId: "devfor.link", rpName: "Team DB" });
+      expect(loadAuthConfig({ GPTDBA_REQUIRE_PASSKEY: "false" }).requirePasskey).toBe(false);
+    });
+
+    it("refuses a malformed switch, and an RP ID that is not the host or a parent domain of every allowed origin", () => {
+      expect(() => loadAuthConfig({ GPTDBA_REQUIRE_PASSKEY: "yes" })).toThrow(/GPTDBA_REQUIRE_PASSKEY/);
+      expect(() => loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "https://a.example", GPTDBA_WEBAUTHN_RP_ID: "b.example" })).toThrow(/GPTDBA_WEBAUTHN_RP_ID/);
+      expect(() => loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "https://evilexample.com", GPTDBA_WEBAUTHN_RP_ID: "example.com" })).toThrow(/GPTDBA_WEBAUTHN_RP_ID/);
+      expect(() => loadAuthConfig({ GPTDBA_ALLOWED_ORIGINS: "https://a.example", GPTDBA_WEBAUTHN_RP_ID: "https://a.example" })).toThrow(/GPTDBA_WEBAUTHN_RP_ID/);
+    });
+  });
 });

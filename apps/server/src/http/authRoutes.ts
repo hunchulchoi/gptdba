@@ -8,13 +8,22 @@ import {
   ConnectionGrantRepository,
   ConnectionRepository,
   ForbiddenError,
+  AuthSessionInfo,
+  PasskeyEnrollmentRequiredError,
+  PasskeyRequiredError,
+  PasskeySessionRequiredError,
+  PasskeyStore,
   PermissionNeed,
   PermissionService,
   ScryptParams,
+  SessionAuthMethod,
   SessionService,
   UnauthenticatedError,
   UserRepository,
+  WebAuthnChallengeStore,
 } from "@gptdba/core";
+import { PasskeyService } from "../services/passkeyService";
+import { registerPasskeyRoutes } from "./passkeyRoutes";
 import { ConnectionService } from "../services/connectionService";
 import { parseCookies, serializeCookie } from "./cookies";
 import { isSameOriginRequest } from "./csrf";
@@ -35,6 +44,8 @@ declare module "fastify" {
     access: ConnectionAccess | null;
     /** Set when the request authenticated with a personal API token (GPTWEB-26) instead of a session cookie. */
     apiToken: { id: string; prefix: string } | null;
+    /** Cookie-session requests only (GPTWEB-38): how the session was authenticated and whether it is enrollment-only. */
+    sessionAuth: { authMethod: SessionAuthMethod; enrollmentRequired: boolean } | null;
   }
   interface FastifyInstance {
     /** Every registered `/connections/:cid/...` route with its required right (used by tests to prove coverage). */
@@ -64,12 +75,36 @@ export interface AuthDeps {
   maxConcurrentHashes?: number;
   /** scrypt parameters for passwords hashed by the admin API (tests lower them). Default: core defaults. */
   passwordParams?: ScryptParams;
+  /**
+   * Passkeys (GPTWEB-38). Without it there are no passkey routes, no enrollment and password login is unchanged
+   * (only tests of the older layers leave it out; the server always sets it).
+   */
+  passkeys?: {
+    store: PasskeyStore;
+    challenges: WebAuthnChallengeStore;
+    /** Password logins of users without a passkey become enrollment-only sessions. */
+    requirePasskey: boolean;
+    rpId: string;
+    rpName: string;
+    now?: () => number;
+  };
   /** Called after a connection was archived (best effort), e.g. to delete its embedding vectors. */
   onConnectionArchived?: (connectionId: string) => Promise<void>;
 }
 
 const API = "/api/v1";
-const PUBLIC_PATHS = new Set([`${API}/health`, `${API}/auth/login`]);
+const PUBLIC_PATHS = new Set([`${API}/health`, `${API}/auth/login`, `${API}/auth/passkeys/login/options`, `${API}/auth/passkeys/login/verify`]);
+/**
+ * The ONLY routes an enrollment session (password login, no passkey yet, passkeys required) may call (GPTWEB-38 §2).
+ * Matched on the registered route template; everything else, including unknown paths, is denied.
+ */
+const ENROLLMENT_ROUTES = new Set([
+  `POST ${API}/auth/passkeys/register/options`,
+  `POST ${API}/auth/passkeys/register/verify`,
+  `GET ${API}/auth/me`,
+  `HEAD ${API}/auth/me`,
+  `POST ${API}/auth/logout`,
+]);
 const UUID_SCHEMA = { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" } as const;
 
 const accessSchema = { type: "object", properties: { level: { type: "string" }, canPreview: { type: "boolean" } } } as const;
@@ -129,6 +164,7 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
   app.decorateRequest("apiToken", null);
   app.decorateRequest("user", null);
   app.decorateRequest("sessionToken", null);
+  app.decorateRequest("sessionAuth", null);
   app.decorateRequest("access", null);
 
   // Fail closed: a connection route without a declared right would be reachable by anyone with a session.
@@ -200,6 +236,22 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     await assertConnectionAccess(request, (request.user as AuthUser).id);
   };
 
+  /**
+   * Session policy (GPTWEB-38). A password session of a user who has a passkey must not exist (registration revokes
+   * them): if one shows up anyway it is ended here. A password session without a passkey is an enrollment session
+   * when passkeys are required. Passkey sessions need no lookup.
+   */
+  const sessionAuthOf = async (authMethod: SessionAuthMethod, userId: string, token: string): Promise<{ authMethod: SessionAuthMethod; enrollmentRequired: boolean }> => {
+    if (!deps.passkeys || authMethod === "passkey") {
+      return { authMethod, enrollmentRequired: false };
+    }
+    if ((await deps.passkeys.store.countForUser(userId)) > 0) {
+      await deps.sessions.revoke(token);
+      throw new UnauthenticatedError();
+    }
+    return { authMethod, enrollmentRequired: deps.passkeys.requirePasskey };
+  };
+
   app.addHook("onRequest", async (request) => {
     const path = request.url.split("?")[0];
     if (!path.startsWith("/api/")) {
@@ -225,6 +277,11 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     }
     request.user = resolved.user;
     request.sessionToken = token;
+    request.sessionAuth = await sessionAuthOf(resolved.session.authMethod, resolved.user.id, token);
+    // Fail closed, before any route-specific authorization: an enrollment session reaches nothing but this list.
+    if (request.sessionAuth.enrollmentRequired && !ENROLLMENT_ROUTES.has(`${request.method} ${request.routeOptions.url ?? ""}`)) {
+      throw new PasskeyEnrollmentRequiredError();
+    }
     await assertConnectionAccess(request, resolved.user.id);
   });
 
@@ -238,10 +295,57 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
   };
 
   if (deps.apiTokens) {
-    registerTokenRoutes(app, deps.apiTokens, actor);
+    registerTokenRoutes(app, deps.apiTokens, actor, {
+      // With passkeys required, only a session that was created with a passkey may mint a token (GPTWEB-38 §3).
+      assertMayCreate: (request) => {
+        if (deps.passkeys?.requirePasskey && request.sessionAuth?.authMethod !== "passkey") {
+          throw new PasskeySessionRequiredError();
+        }
+      },
+    });
   }
 
   const setSessionCookie = (reply: FastifyReply, token: string, maxAgeSeconds: number) => reply.header("set-cookie", serializeCookie(cookieName, token, { ...cookieOptions, maxAgeSeconds }));
+
+  /** A new login always gets a new token; the one the browser presented (if any) is revoked. */
+  const startSession = async (request: FastifyRequest, reply: FastifyReply, user: AuthUser, authMethod: SessionAuthMethod, passkeyCredentialId?: string): Promise<void> => {
+    const previous = parseCookies(request.headers.cookie)[cookieName];
+    if (previous) {
+      await deps.sessions.revoke(previous);
+    }
+    const issued = await deps.sessions.issue(user.id, { ip: request.ip, userAgent: request.headers["user-agent"], authMethod, passkeyCredentialId });
+    setSessionCookie(reply, issued.token, Math.floor(deps.sessions.absoluteTimeoutMs / 1000));
+  };
+  const tooManyAttempts = (reply: FastifyReply, wait: number) => reply.code(429).header("retry-after", String(Math.max(1, wait))).send({ code: "RATE_LIMITED", message: "Too many attempts. Try again later." });
+
+  const passkeyService = deps.passkeys
+    ? new PasskeyService({
+        passkeys: deps.passkeys.store,
+        challenges: deps.passkeys.challenges,
+        users: deps.users,
+        sessions: deps.sessions,
+        rpId: deps.passkeys.rpId,
+        rpName: deps.passkeys.rpName,
+        origins: deps.allowedOrigins,
+        now: deps.passkeys.now,
+        onVerificationFailure: (kind, reason) => app.log.warn({ kind, reason: reason.slice(0, 200) }, "passkey verification failed"),
+      })
+    : undefined;
+  if (passkeyService) {
+    const baseFailures = deps.rateLimit?.maxFailures ?? 5;
+    registerPasskeyRoutes(app, {
+      service: passkeyService,
+      sessions: deps.sessions,
+      cookieName,
+      // Per IP, like the password login's per-IP counter (but its own budget: a password spray must not lock out passkey logins).
+      loginLimiter: new LoginRateLimiter({ ...deps.rateLimit, maxFailures: baseFailures * 6 }),
+      // Option requests only create a short-lived row; generous (offices share one IP) but bounded.
+      optionsLimiter: new LoginRateLimiter({ ...deps.rateLimit, maxFailures: baseFailures * 40 }),
+      actor,
+      startSession,
+      tooMany: tooManyAttempts,
+    });
+  }
 
   // ── auth ──────────────────────────────────────────────────────────────
   app.post(
@@ -282,15 +386,16 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
         request.log.info({ ip: request.ip }, "login failed"); // the reservation stays counted
         throw new UnauthenticatedError("Invalid login or password");
       }
+      // Only AFTER the password verified: an account with a passkey signs in with it alone (GPTWEB-38). The answer
+      // is the same work (scrypt) as a wrong password and is only given to someone who knows the password; the
+      // attempt stays counted against the limits.
+      if (deps.passkeys && (await deps.passkeys.store.countForUser(user.id)) > 0) {
+        request.log.info({ userId: user.id }, "password login refused: passkey required");
+        throw new PasskeyRequiredError();
+      }
       limiter.reset(loginKey);
       ipLimiter.refund([request.ip]);
-      // A new login always gets a new token; the one the browser presented (if any) is revoked.
-      const previous = parseCookies(request.headers.cookie)[cookieName];
-      if (previous) {
-        await deps.sessions.revoke(previous);
-      }
-      const issued = await deps.sessions.issue(user.id, { ip: request.ip, userAgent: request.headers["user-agent"] });
-      setSessionCookie(reply, issued.token, Math.floor(deps.sessions.absoluteTimeoutMs / 1000));
+      await startSession(request, reply, user, "password");
       request.log.info({ userId: user.id }, "login ok");
       return { user };
     },
@@ -306,10 +411,29 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
 
   app.get(
     `${API}/auth/me`,
-    { schema: { response: { 200: { type: "object", properties: { user: userDto, connections: { type: "array", items: { type: "object", properties: { connectionId: { type: "string" }, level: { type: "string" }, canPreview: { type: "boolean" } } } } } } } } },
+    {
+      schema: {
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              user: userDto,
+              connections: { type: "array", items: { type: "object", properties: { connectionId: { type: "string" }, level: { type: "string" }, canPreview: { type: "boolean" } } } },
+              authMethod: { type: "string" },
+              passkeyEnrollmentRequired: { type: "boolean" },
+              passkeyCount: { type: "integer" },
+            },
+          },
+        },
+      },
+    },
     async (request) => {
       const user = actor(request);
-      return { user, connections: await deps.permissions.listAccess(user.id) };
+      // An API token is not a login: it reports the plain defaults (and never an enrollment requirement).
+      const auth = request.sessionAuth ?? { authMethod: "password" as const, enrollmentRequired: false };
+      const info: AuthSessionInfo = { authMethod: auth.authMethod, passkeyEnrollmentRequired: auth.enrollmentRequired, passkeyCount: deps.passkeys ? await deps.passkeys.store.countForUser(user.id) : 0 };
+      // An enrollment session may do nothing but enroll: it is not told what the account can see.
+      return { user, connections: auth.enrollmentRequired ? [] : await deps.permissions.listAccess(user.id), ...info };
     },
   );
 
