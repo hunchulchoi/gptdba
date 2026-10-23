@@ -19,3 +19,5 @@ export * from "./inMemoryApiTokenStore";
 export * from "./contracts/apiTokenContract";
 export * from "./inMemoryPasskeyStore";
 export * from "./contracts/passkeyContract";
+export * from "./inMemoryEnvComparisonRepository";
+export * from "./contracts/envComparisonContract";

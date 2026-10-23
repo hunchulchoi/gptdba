@@ -736,3 +736,71 @@ export const MAX_PASSKEYS_PER_USER = 10;
 export interface PasskeyRenameDto {
   name: string;
 }
+
+// ── GPTWEB-27: comparison between environments (dev / stg / prod) ────────────────────────────────────────────
+
+/** Base schema name ↔ target schema name. An empty list = compare schemas with the same name. */
+export interface SchemaMappingDto {
+  base: string;
+  target: string;
+}
+
+/** A saved comparison. Visible to users who can read BOTH connections; editable by its creator or a system admin. */
+export interface EnvComparisonDto {
+  id: string;
+  name: string;
+  baseConnectionId: string;
+  targetConnectionId: string;
+  /** When non-empty, ONLY the mapped schemas are compared. */
+  schemaMap: SchemaMappingDto[];
+  /**
+   * Defaults false: `includeComments` ignores collected object/column comments; `includeColumnOrder` ignores column
+   * positions (a column added later in one environment would otherwise mark every following column as changed).
+   */
+  options: { includeComments: boolean; includeColumnOrder: boolean };
+  createdBy: { id: string; displayName: string } | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+/** Body of POST /comparisons and PUT /comparisons/:id (`expectedVersion` on PUT; 409 VERSION_CONFLICT with `current`). */
+export interface EnvComparisonWriteDto {
+  name: string;
+  baseConnectionId: string;
+  targetConnectionId: string;
+  schemaMap: SchemaMappingDto[];
+  options?: { includeComments?: boolean; includeColumnOrder?: boolean };
+  expectedVersion?: number;
+}
+
+export interface EnvComparisonListResponse {
+  comparisons: EnvComparisonDto[];
+}
+
+/**
+ * `GET /comparisons/:id/result?base=&target=&kind=&change=&cursor=&limit=` — `base`/`target` pick collections of
+ * each connection (default latest published). Change kinds read from the base's point of view:
+ * `added` = only in target, `removed` = only in base, `changed` = differs. Object ids/names are the BASE side's
+ * for removed/changed objects and the TARGET side's for added ones; `schemaName` is shown as "base → target"
+ * when the mapping renames it. Reuses the GPTWEB-23 DTO shapes.
+ */
+export interface EnvComparisonResultResponse {
+  comparisonId: string;
+  base: { connectionId: string; collection: CollectionRefDto };
+  target: { connectionId: string; collection: CollectionRefDto };
+  summary: { added: number; removed: number; changed: number; unchanged: number };
+  objects: ObjectChangeSummaryDto[];
+  nextCursor?: string;
+}
+
+/** `GET /comparisons/:id/result/objects/:oid?base=&target=` — `oid` as listed in the result. */
+export interface EnvComparisonObjectResponse {
+  comparisonId: string;
+  object: ObjectChangeSummaryDto;
+  objectFields: FieldChangeDto[];
+  columns: ColumnChangeDto[];
+  keys: KeyChangeDto[];
+  unchanged?: boolean;
+}
+// Export: GET /comparisons/:id/export?format=xlsx|md&base=&target=&kind=&change= (file, like GPTWEB-24).

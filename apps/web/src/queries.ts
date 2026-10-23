@@ -266,3 +266,52 @@ export function useDependencies(cid: string, oid: string, col: string | undefine
   const { api } = useEnv();
   return useQuery({ queryKey: dataKey(cid, col, "dependencies", oid, depth), enabled, queryFn: () => api.dependencies(cid, oid, { depth, ...(col ? { collection: col } : {}) }) });
 }
+
+// ── GPTWEB-27: comparison between environments ──────────────────────────────────────────────────────────────
+
+export const COMPARE_PAGE_SIZE = 100;
+const compareKey = (...rest: unknown[]) => ["comparisons", ...rest];
+
+export interface CompareQuery {
+  base?: string;
+  target?: string;
+  kind?: string;
+  change?: string;
+}
+
+export function useComparisons() {
+  const { api } = useEnv();
+  return useQuery({ queryKey: compareKey("list"), queryFn: () => api.comparisons() });
+}
+
+export function useComparisonResult(id: string, q: CompareQuery, enabled = true) {
+  const { api } = useEnv();
+  interface Param {
+    cursor: string;
+    base: string;
+    target: string;
+  }
+  return useInfiniteQuery({
+    queryKey: compareKey("result", id, q.base ?? null, q.target ?? null, q.kind ?? null, q.change ?? null),
+    enabled,
+    initialPageParam: undefined as Param | undefined,
+    // Later pages pin the pair page 1 resolved (same rule as GPTWEB-23).
+    queryFn: ({ pageParam }) => api.comparisonResult(id, { ...q, ...(pageParam ? { base: pageParam.base, target: pageParam.target, cursor: pageParam.cursor } : {}), limit: COMPARE_PAGE_SIZE }),
+    getNextPageParam: (last): Param | undefined => (last.nextCursor ? { cursor: last.nextCursor, base: last.base.collection.id, target: last.target.collection.id } : undefined),
+  });
+}
+
+export function useComparisonObject(id: string, oid: string | undefined, q: { base?: string; target?: string }, enabled = true) {
+  const { api } = useEnv();
+  return useQuery({
+    queryKey: compareKey("object", id, oid, q.base ?? null, q.target ?? null),
+    enabled: enabled && oid !== undefined,
+    queryFn: () => api.comparisonObject(id, oid as string, q),
+  });
+}
+
+/** Schema names of a connection's latest published collection, for the mapping pickers. */
+export function useSchemaNames(cid: string) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: ["conn", cid, "schemaNames"], enabled: cid !== "", queryFn: async () => (await api.schemas(cid)).schemas.map((x) => x.name) });
+}

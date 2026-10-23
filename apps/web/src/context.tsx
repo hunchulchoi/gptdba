@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Api } from "./api/endpoints";
 import type { Webauthn } from "./api/webauthn";
-import type { ExportFn, SaveBlobFn } from "./api/export";
+import type { ComparisonExportFn, ExportFn, SaveBlobFn } from "./api/export";
 import type { LayoutFn } from "./lib/erdLayout";
 import type { Tab } from "./lib/tabs";
 
@@ -10,6 +10,8 @@ export interface AppEnv {
   pollIntervalMs: number;
   /** GPTWEB-24: definition file download (fetch → blob) and the browser save step (injectable for tests). */
   exportDefinitions: ExportFn;
+  /** GPTWEB-27: comparison result file download. */
+  exportComparison: ComparisonExportFn;
   saveBlob: SaveBlobFn;
   /** GPTWEB-38: WebAuthn ceremonies (injectable for tests). */
   webauthn: Webauthn;

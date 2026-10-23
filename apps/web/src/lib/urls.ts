@@ -19,6 +19,18 @@ export const urls = {
   adminNewConnection: () => "/admin/connections/new",
   adminUsers: () => "/admin/users",
   account: () => "/account",
+  compare: () => "/compare",
+  compareNew: () => "/compare/new",
+  compareEdit: (id: string) => `/compare/${enc(id)}/edit`,
+  /** Comparison result; the collection pair stays in the URL once chosen. */
+  comparison: (id: string, o: { base?: string; target?: string; kind?: string; change?: string; object?: string } = {}) => {
+    const params = new URLSearchParams();
+    for (const k of ["base", "target", "kind", "change", "object"] as const) {
+      if (o[k]) params.set(k, o[k] as string);
+    }
+    const q = params.toString();
+    return `/compare/${enc(id)}${q ? `?${q}` : ""}`;
+  },
   settings: (cid: string, tab?: string) => `/c/${enc(cid)}/settings${tab ? `?tab=${tab}` : ""}`,
   login: (next?: string) => (next ? `/login?next=${enc(next)}` : "/login"),
   connection: (cid: string, col?: string | null) => withCollection(`/c/${enc(cid)}`, col),

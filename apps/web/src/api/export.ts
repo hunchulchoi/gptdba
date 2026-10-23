@@ -39,27 +39,53 @@ export function exportPath(cid: string, q: DefinitionExportQuery): string {
   return `/api/v1/connections/${enc(cid)}/export?${parts.join("&")}`;
 }
 
-export function createExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): ExportFn {
-  return async (cid, query) => {
-    let response: Response;
+async function download(fetchImpl: FetchLike, path: string, fallbackName: string): Promise<ExportedFile> {
+  let response: Response;
+  try {
+    response = await fetchImpl(path, { method: "GET", credentials: "same-origin" });
+  } catch {
+    throw new ApiRequestError(0, "NETWORK", "Network error");
+  }
+  if (!response.ok) {
+    let parsed: unknown;
     try {
-      response = await fetchImpl(exportPath(cid, query), { method: "GET", credentials: "same-origin" });
+      parsed = await response.json();
     } catch {
-      throw new ApiRequestError(0, "NETWORK", "Network error");
+      parsed = undefined;
     }
-    if (!response.ok) {
-      let parsed: unknown;
-      try {
-        parsed = await response.json();
-      } catch {
-        parsed = undefined;
-      }
-      const v = (typeof parsed === "object" && parsed !== null ? parsed : {}) as { code?: unknown; message?: unknown };
-      throw new ApiRequestError(response.status, typeof v.code === "string" ? v.code : `HTTP_${response.status}`, typeof v.message === "string" ? v.message : `HTTP ${response.status}`, parsed);
-    }
-    const blob = await response.blob();
-    return { blob, filename: parseContentDisposition(response.headers.get("content-disposition")) ?? `definitions.${query.format}` };
-  };
+    const v = (typeof parsed === "object" && parsed !== null ? parsed : {}) as { code?: unknown; message?: unknown };
+    throw new ApiRequestError(response.status, typeof v.code === "string" ? v.code : `HTTP_${response.status}`, typeof v.message === "string" ? v.message : `HTTP ${response.status}`, parsed);
+  }
+  const blob = await response.blob();
+  return { blob, filename: parseContentDisposition(response.headers.get("content-disposition")) ?? fallbackName };
+}
+
+export function createExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): ExportFn {
+  return (cid, query) => download(fetchImpl, exportPath(cid, query), `definitions.${query.format}`);
+}
+
+/** GPTWEB-27: the same query keys the result page uses (`base`/`target` collections, `kind`, `change`). */
+export interface ComparisonExportQuery {
+  format: "xlsx" | "md";
+  base?: string;
+  target?: string;
+  kind?: string;
+  change?: string;
+}
+
+export type ComparisonExportFn = (comparisonId: string, query: ComparisonExportQuery) => Promise<ExportedFile>;
+
+export function comparisonExportPath(id: string, q: ComparisonExportQuery): string {
+  const parts: string[] = [`format=${enc(q.format)}`];
+  for (const key of ["base", "target", "kind", "change"] as const) {
+    const v = q[key];
+    if (v !== undefined && v !== "") parts.push(`${key}=${enc(v)}`);
+  }
+  return `/api/v1/comparisons/${enc(id)}/export?${parts.join("&")}`;
+}
+
+export function createComparisonExporter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): ComparisonExportFn {
+  return (id, query) => download(fetchImpl, comparisonExportPath(id, query), `comparison.${query.format}`);
 }
 
 /** Browser download of an in-memory file. */
