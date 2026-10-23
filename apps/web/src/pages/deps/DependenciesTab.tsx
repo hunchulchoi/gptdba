@@ -4,6 +4,7 @@ import { Loading, QueryError } from "../../components/QueryError";
 import { dependencyMessages as t, kindLabels } from "../../i18n/messages";
 import { urls } from "../../lib/urls";
 import { useDependencies } from "../../queries";
+import { EvidenceSection } from "./EvidenceSection";
 
 const DEPTHS = [1, 2, 3] as const;
 
@@ -50,6 +51,7 @@ export function DependenciesTab({ cid, oid, kind, col }: { cid: string; oid: str
         {support.collected ? <DepList items={q.data.usedBy} cid={cid} col={col} names={names} /> : null}
         {q.data.truncated ? <p className="state muted">{t.truncated}</p> : null}
       </section>
+      <EvidenceSection cid={cid} oid={oid} col={col} />
     </div>
   );
 }

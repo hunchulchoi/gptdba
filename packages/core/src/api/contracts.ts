@@ -1108,6 +1108,7 @@ export const AUDIT_ACTIONS = [
   "diagram.graph",
   "diagram.layout",
   "diagram.update",
+  "evidence.extract",
   "exclusions.update",
   "export.definitions",
   "favorite.add",
@@ -1157,3 +1158,67 @@ export const AUDIT_ACTIONS = [
   "user.update",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+// ── GPTWEB-32: source / dependency evidence for later classification ─────────
+
+/** What the extraction could say about an object's source (docs/decisions/gptweb-32-source-evidence.md §2). */
+export type EvidenceStatus = "complete" | "partial" | "truncated" | "no_source" | "unsupported" | "permission_denied" | "failed";
+export const EVIDENCE_STATUSES: readonly EvidenceStatus[] = ["complete", "partial", "truncated", "no_source", "unsupported", "permission_denied", "failed"];
+
+export interface EvidenceReferenceDto {
+  objectId: string;
+  /** `catalog` = the database's own dependency record; `parsed` = found by scanning the source text. */
+  origin: "catalog" | "parsed";
+  /** True for a parsed mention not confirmed by the catalog. */
+  estimated: boolean;
+  /** 1-based lines where the source mentions it (at most 5; empty for a catalog-only reference). */
+  lines: number[];
+}
+
+export type EvidenceStatementKind = "select" | "insert" | "update" | "delete" | "merge" | "call" | "other";
+
+export interface EvidenceStatementDto {
+  kind: EvidenceStatementKind;
+  line: number;
+  /** Redacted start of the statement (string literals, secrets and personal data removed). */
+  snippet: string;
+  objectIds: string[];
+}
+
+export interface EvidenceUnitDto {
+  /** The object's name, or the routine name inside a package. */
+  name: string;
+  startLine: number;
+  endLine: number;
+  references: EvidenceReferenceDto[];
+  statements: EvidenceStatementDto[];
+  comments: { line: number; text: string }[];
+  /** Lines with dynamic SQL; names inside the dynamic text are not counted as references. */
+  dynamicSqlLines: number[];
+  /** A statement / comment / line limit cut this unit short. */
+  truncated: boolean;
+}
+
+export interface SourceEvidenceDto {
+  objectId: string;
+  extractorVersion: number;
+  /** sha256 (hex) of the source text the evidence was made from. Absent when there was no source. */
+  sourceHash?: string;
+  sourceBytes?: number;
+  status: EvidenceStatus;
+  /** Stable code (for example `PERMISSION_DENIED`, `TIMEOUT`) when the status is `permission_denied` or `failed`. */
+  errorCode?: string;
+  references: EvidenceReferenceDto[];
+  units: EvidenceUnitDto[];
+  /** How many literals and sensitive patterns were removed from the stored text. */
+  redactions: number;
+}
+
+export interface SourceEvidenceResponse {
+  /** Absent until evidence was extracted for the object. */
+  evidence?: SourceEvidenceDto;
+  /** The evidence is from an older collection or an older extractor version. */
+  stale: boolean;
+  extractedAt?: string;
+  collectionId?: string;
+}

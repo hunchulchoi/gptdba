@@ -26,7 +26,10 @@ import {
   createKeyRing,
   hashPassword,
 } from "@gptdba/core";
-import { GlossaryRepository, NamingExceptionRepository } from "@gptdba/core";
+import { GlossaryRepository, NamingExceptionRepository, SourceEvidenceRepository } from "@gptdba/core";
+import { InMemorySourceEvidenceRepository } from "@gptdba/core/testing";
+import { PostgresSourceEvidenceRepository } from "../../src/store/postgres/postgresSourceEvidenceRepository";
+import { createCollectionRetention } from "../../src/jobs/collectionRetention";
 import { DiagramRepository, EnvComparisonRepository, FavoriteRepository, AdapterRegistry, CollectionJobStore, MetadataRepository, OverlayRepository, SearchBackend, SearchService } from "@gptdba/core";
 import { InMemoryAuditStore, InMemoryPasskeyStore, InMemoryWebAuthnChallengeStore, InMemoryApiTokenStore, InMemoryCollectionJobStore, InMemoryDiagramRepository, InMemoryEnvComparisonRepository, InMemoryFavoriteRepository, InMemoryGlossaryRepository, InMemoryNamingExceptionRepository, InMemoryMetadataRepository, InMemoryOverlayRepository, createInMemoryAccessControl } from "@gptdba/core/testing";
 import { CollectionRunner, CollectionRunnerOptions } from "../../src/jobs/collectionRunner";
@@ -94,6 +97,8 @@ export interface Stack {
   /** Team glossary and approved naming exceptions (GPTWEB-28). */
   glossary: GlossaryRepository;
   namingExceptions: NamingExceptionRepository;
+  /** Redacted source / dependency evidence (GPTWEB-32). */
+  evidence: SourceEvidenceRepository;
   favorites: FavoriteRepository;
   /** Search index of the stack (GPTWEB-9): store, indexer, and the backend the route queries. */
   searchStore: SearchIndexStore;
@@ -156,7 +161,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
   let auditStore: AuditStore;
   let passkeyStore: PasskeyStore;
   let challengeStore: WebAuthnChallengeStore;
-  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; comparisons: EnvComparisonRepository; glossary: GlossaryRepository; namingExceptions: NamingExceptionRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
+  let store: { metadata: MetadataRepository; jobs: CollectionJobStore; overlays: OverlayRepository; diagrams: DiagramRepository; comparisons: EnvComparisonRepository; glossary: GlossaryRepository; namingExceptions: NamingExceptionRepository; evidence: SourceEvidenceRepository; favorites: FavoriteRepository; retention?: (id: string) => Promise<unknown> };
   let cleanup = async () => {};
   let pg: { pool: Pool; schema: string } | undefined;
   if (kind === "memory") {
@@ -169,7 +174,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     passkeyStore = memoryPasskeys;
     challengeStore = new InMemoryWebAuthnChallengeStore();
     const metadata = new InMemoryMetadataRepository();
-    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), comparisons: new InMemoryEnvComparisonRepository(), glossary: new InMemoryGlossaryRepository(), namingExceptions: new InMemoryNamingExceptionRepository(), favorites: new InMemoryFavoriteRepository() };
+    store = { metadata, jobs: new InMemoryCollectionJobStore(metadata), overlays: new InMemoryOverlayRepository(), diagrams: new InMemoryDiagramRepository(), comparisons: new InMemoryEnvComparisonRepository(), glossary: new InMemoryGlossaryRepository(), namingExceptions: new InMemoryNamingExceptionRepository(), evidence: new InMemorySourceEvidenceRepository(), favorites: new InMemoryFavoriteRepository() };
   } else {
     const t = await migratedSchema(options.poolMax === undefined ? {} : { max: options.poolMax });
     const schema = { schema: t.schema };
@@ -195,6 +200,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       comparisons: new PostgresEnvComparisonRepository(t.pool, schema),
       glossary: new PostgresGlossaryRepository(t.pool, schema),
       namingExceptions: new PostgresNamingExceptionRepository(t.pool, schema),
+      evidence: new PostgresSourceEvidenceRepository(t.pool, schema),
       favorites: new PostgresFavoriteRepository(t.pool, schema),
       retention: (id: string) => metadata.pruneCollections(id),
     };
@@ -224,7 +230,8 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     metadata: store.metadata,
     adapters: registry,
     connections: parts.connections,
-    retention: store.retention,
+    // Same composition as main.ts: prune old collections, then drop evidence of objects that left the latest one.
+    retention: createCollectionRetention({ prune: store.retention, metadata: store.metadata, evidence: store.evidence }),
     indexSearch: (id, signal) =>
       indexer.reindex(id, { signal }).then((result) => {
         embeddingWorker?.trigger(id);
@@ -251,6 +258,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       comparisons: store.comparisons,
       glossary: store.glossary,
       namingExceptions: store.namingExceptions,
+      evidence: store.evidence,
       favorites: store.favorites,
       refreshSearchObjects: (connectionId, objectIds) =>
         indexer.refreshObjects(connectionId, objectIds).then(() => {
@@ -316,6 +324,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     comparisons: store.comparisons,
     glossary: store.glossary,
     namingExceptions: store.namingExceptions,
+    evidence: store.evidence,
     favorites: store.favorites,
     searchStore,
     searchBackend,

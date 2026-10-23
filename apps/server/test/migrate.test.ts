@@ -60,7 +60,7 @@ describe.skipIf(!hasTestDatabase)("migration runner (PostgreSQL)", () => {
     const t = await fresh();
     const [a, b] = await Promise.all([runMigrations(t.pool, { schema: t.schema }), runMigrations(t.pool, { schema: t.schema })]);
 
-    expect([...a.applied, ...b.applied].sort()).toEqual(Array.from({ length: expectedSchemaVersion() }, (_, i) => i + 1));
+    expect([...a.applied, ...b.applied].sort((x, y) => x - y)).toEqual(Array.from({ length: expectedSchemaVersion() }, (_, i) => i + 1));
     const rows = await t.pool.query(`select count(*)::int as n from "${t.schema}".schema_migrations`);
     expect(rows.rows[0].n).toBe(expectedSchemaVersion());
   });
@@ -212,7 +212,7 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
         "api_tokens", "audit_log", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
         "connections", "diagrams", "embedding_models", "embeddings", "env_comparisons", "foreign_keys", "glossary_domains", "glossary_meta", "glossary_terms", "glossary_words", "indexes", "naming_exceptions", "object_dependencies", "object_overlays",
         "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "search_index_state", "sessions",
-        "user_favorites", "users", "virtual_relations", "webauthn_challenges", "webauthn_credentials",
+        "source_evidence", "user_favorites", "users", "virtual_relations", "webauthn_challenges", "webauthn_credentials",
       ].sort(),
     );
   });
@@ -308,5 +308,43 @@ describe.skipIf(!hasTestDatabase)("migration 0009: glossary and naming exception
     expect((await q("select approved_by from $S.naming_exceptions")).rows).toEqual([{ approved_by: null }]);
     await q("delete from $S.connections where id = $1", [conn]);
     expect((await q("select count(*)::int as n from $S.naming_exceptions")).rows).toEqual([{ n: 0 }]);
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("migration 0010: source evidence (GPTWEB-32)", () => {
+  let t: TestSchema;
+  beforeAll(async () => {
+    t = await migratedSchema();
+  });
+  afterAll(async () => {
+    await t?.drop();
+  });
+  const q = (sql: string, values: unknown[] = []) => t.pool.query(sql.replaceAll("$S", `"${t.schema}"`), values);
+  const insert = "insert into $S.source_evidence (connection_id, object_id, collection_id, status, source_hash, extractor_version, evidence, extracted_by) values ($1, $2, gen_random_uuid(), $3, $4, $5, $6::jsonb, $7)";
+
+  it("is the latest schema version", async () => {
+    expect((await q("select max(version)::int as v from $S.schema_migrations")).rows).toEqual([{ v: 10 }]);
+  });
+
+  it("is unique per (connection, object), validates status, hash and version, and cascades with the connection", async () => {
+    const conn = (await q("insert into $S.connections (name, adapter_id, host, port, database_name, username) values ('e', 'postgres', 'h', 5432, 'd', 'u') returning id")).rows[0].id;
+    const hash = "b".repeat(64);
+    await q(insert, [conn, "view:a.v", "complete", hash, 1, "{}", null]);
+    await expect(q(insert, [conn, "view:a.v", "complete", hash, 1, "{}", null])).rejects.toMatchObject({ code: "23505" });
+    await expect(q(insert, [conn, "view:a.w", "maybe", hash, 1, "{}", null])).rejects.toMatchObject({ code: "23514" });
+    await expect(q(insert, [conn, "view:a.w", "complete", "xyz", 1, "{}", null])).rejects.toMatchObject({ code: "23514" });
+    await expect(q(insert, [conn, "view:a.w", "complete", hash, 0, "{}", null])).rejects.toMatchObject({ code: "23514" });
+    await expect(q(insert, [conn, "view:a.w", "complete", hash, 1, "[]", null])).rejects.toMatchObject({ code: "23514" });
+    await q(insert, [conn, "table:a.t", "no_source", null, 1, "{}", null]);
+    await q("delete from $S.connections where id = $1", [conn]);
+    expect((await q("select count(*)::int as n from $S.source_evidence")).rows).toEqual([{ n: 0 }]);
+  });
+
+  it("keeps the evidence when its author is deleted", async () => {
+    const conn = (await q("insert into $S.connections (name, adapter_id, host, port, database_name, username) values ('e2', 'postgres', 'h', 5432, 'd', 'u') returning id")).rows[0].id;
+    const user = (await q("insert into $S.users (login, display_name) values ('extractor', 'E') returning id")).rows[0].id;
+    await q(insert, [conn, "view:a.v", "complete", null, 1, "{}", user]);
+    await q("delete from $S.users where id = $1", [user]);
+    expect((await q("select extracted_by from $S.source_evidence where connection_id = $1", [conn])).rows).toEqual([{ extracted_by: null }]);
   });
 });

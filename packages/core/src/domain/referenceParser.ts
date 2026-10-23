@@ -13,6 +13,24 @@ export interface ReferenceCandidate {
 /** `(text, defaultSchemaName, selfId) => object ids`, deduped, in order of first mention. */
 export type ReferenceResolver = (text: string, defaultSchemaName: string, selfId?: string) => string[];
 
+/**
+ * Optional observers of one scan (GPTWEB-32). Offsets are UTF-16 indexes into the scanned text. The scanner is the
+ * only lexer: callers that need positions, comments or keywords use these hooks instead of re-implementing it.
+ */
+export interface ReferenceScanHooks {
+  /** One resolved mention; an overloaded routine reports each overload at the same offset. Every mention is reported (the resolver dedupes). */
+  onReference?(objectId: string, offset: number): void;
+  /** An unquoted identifier or keyword that starts a (possibly dotted) name, in its original spelling. */
+  onWord?(word: string, offset: number): void;
+  /** A comment, `[start, end)` including its markers. */
+  onComment?(start: number, end: number): void;
+  /** `;`, `(` or `)` outside comments and strings. */
+  onPunctuation?(char: ";" | "(" | ")", offset: number): void;
+}
+
+/** `createReferenceResolver` with hooks: reports positions instead of returning ids. */
+export type ReferenceScanner = (text: string, defaultSchemaName: string, selfId: string | undefined, hooks: ReferenceScanHooks) => void;
+
 const SEP = "\u0000";
 
 const isIdentStart = (code: number): boolean =>
@@ -27,6 +45,16 @@ const isDigit = (code: number): boolean => code >= 48 && code <= 57;
  * schemas (several overloads of one routine in one schema all count). `alias.column` falls back to resolving `alias`.
  */
 export function createReferenceResolver(candidates: readonly ReferenceCandidate[], dialect: ReferenceDialect): ReferenceResolver {
+  const scan = createReferenceScanner(candidates, dialect);
+  return (text, defaultSchemaName, selfId) => {
+    const found = new Set<string>();
+    scan(text, defaultSchemaName, selfId, { onReference: (id) => void found.add(id) });
+    return [...found];
+  };
+}
+
+/** The position-reporting form of `createReferenceResolver` (same rules, same single pass). */
+export function createReferenceScanner(candidates: readonly ReferenceCandidate[], dialect: ReferenceDialect): ReferenceScanner {
   const fold = (value: string): string => (dialect === "mariadb" ? value.toLowerCase() : value);
   const byQualified = new Map<string, ReferenceCandidate[]>();
   const byName = new Map<string, ReferenceCandidate[]>();
@@ -73,9 +101,8 @@ export function createReferenceResolver(candidates: readonly ReferenceCandidate[
   const dollarQuotes = dialect === "postgres";
   const nestedBlockComments = dialect === "postgres";
 
-  return (text, defaultSchemaName, selfId) => {
+  return (text, defaultSchemaName, selfId, hooks) => {
     const defaultSchemaKey = fold(defaultSchemaName);
-    const found = new Set<string>();
     const n = text.length;
     let i = 0;
 
@@ -172,6 +199,7 @@ export function createReferenceResolver(candidates: readonly ReferenceCandidate[
       const code = text.charCodeAt(i);
       const commentTo = commentEnd(i);
       if (commentTo >= 0) {
+        hooks.onComment?.(i, commentTo);
         i = commentTo;
       } else if (ch === "'" || (ch === '"' && !doubleQuoteIsIdentifier)) {
         skipString(ch, backslashEscapes);
@@ -191,7 +219,12 @@ export function createReferenceResolver(candidates: readonly ReferenceCandidate[
         while (i < n && (isIdentStart(text.charCodeAt(i)) || isDigit(text.charCodeAt(i)) || text[i] === ".")) i++;
       } else if (identifierStartsAt(i)) {
         const parts: string[] = [];
+        const chainStart = i;
+        const quotedStart = ch === '"' || ch === "`";
         let part = readIdentifier();
+        if (!quotedStart && hooks.onWord) {
+          hooks.onWord(text.slice(chainStart, i), chainStart);
+        }
         while (part !== undefined) {
           parts.push(part);
           const dot = skipTrivia(i);
@@ -205,15 +238,17 @@ export function createReferenceResolver(candidates: readonly ReferenceCandidate[
         }
         if (parts.length > 0) {
           for (const match of resolveChain(parts, defaultSchemaKey)) {
-            if (match.id !== selfId) found.add(match.id);
+            if (match.id !== selfId) hooks.onReference?.(match.id, chainStart);
           }
         }
       } else {
+        if ((ch === ";" || ch === "(" || ch === ")") && hooks.onPunctuation) {
+          hooks.onPunctuation(ch, i);
+        }
         i++;
       }
       if (i <= before) i = before + 1; // defensive: the scan must always make progress
     }
-    return [...found];
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createReferenceResolver, extractReferencedObjects, ReferenceCandidate } from "../src";
+import { createReferenceResolver, createReferenceScanner, extractReferencedObjects, ReferenceCandidate } from "../src";
 
 const c = (schemaName: string, name: string, kind: ReferenceCandidate["kind"], id = `${kind}:${schemaName}.${name}`): ReferenceCandidate => ({ id, schemaName, name, kind });
 
@@ -160,5 +160,50 @@ describe("reference parser hardening", () => {
     expect(maria("SELECT 1 -- customers\n FROM orders", "public", "x")).toEqual(["table:public.orders"]);
     expect(maria("SELECT 1 --", "public", "x")).toEqual([]);
     expect(pg("SELECT 10--1 FROM orders;", "public", "x")).toEqual([]);
+  });
+});
+
+describe("createReferenceScanner (positions, GPTWEB-32)", () => {
+  const candidates = [c("public", "orders", "table"), c("public", "customers", "table"), c("app", "f", "function", "function:app.f(integer)"), c("app", "f", "function", "function:app.f(text)")];
+
+  it("reports every mention with the offset where its name starts", () => {
+    const scan = createReferenceScanner(candidates, "postgres");
+    const text = "select * from orders o\n join public.customers c on true\n where x in (select 1 from orders)";
+    const seen: [string, number][] = [];
+    scan(text, "public", "self", { onReference: (id, offset) => seen.push([id, offset]) });
+    expect(seen).toEqual([
+      ["table:public.orders", text.indexOf("orders")],
+      ["table:public.customers", text.indexOf("public.customers")],
+      ["table:public.orders", text.lastIndexOf("orders")],
+    ]);
+  });
+
+  it("reports each overload of one routine at the same offset", () => {
+    const scan = createReferenceScanner(candidates, "postgres");
+    const seen: [string, number][] = [];
+    scan("select app.f(1)", "public", undefined, { onReference: (id, offset) => seen.push([id, offset]) });
+    expect(seen.map(([id]) => id).sort()).toEqual(["function:app.f(integer)", "function:app.f(text)"]);
+    expect(new Set(seen.map(([, offset]) => offset))).toEqual(new Set([7]));
+  });
+
+  it("reports words, comments and punctuation but not what sits inside strings", () => {
+    const scan = createReferenceScanner(candidates, "oracle");
+    const text = "BEGIN -- note orders\n  x := 'select ; ( orders';\n /* c */ foo(1); END;";
+    const words: string[] = [];
+    const comments: string[] = [];
+    const punct: string[] = [];
+    scan(text, "PUBLIC", undefined, {
+      onWord: (word) => words.push(word),
+      onComment: (start, end) => comments.push(text.slice(start, end)),
+      onPunctuation: (ch, offset) => punct.push(`${ch}${offset}`),
+    });
+    expect(words).toEqual(["BEGIN", "x", "foo", "END"]);
+    expect(comments).toEqual(["-- note orders", "/* c */"]);
+    expect(punct.map((p) => p[0])).toEqual([";", "(", ")", ";", ";"]);
+  });
+
+  it("keeps createReferenceResolver results identical (deduped, first mention order)", () => {
+    const resolve = createReferenceResolver(candidates, "postgres");
+    expect(resolve("select * from orders, customers, orders", "public")).toEqual(["table:public.orders", "table:public.customers"]);
   });
 });

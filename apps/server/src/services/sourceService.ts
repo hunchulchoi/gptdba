@@ -7,6 +7,7 @@ import {
   DdlResponse,
   MetadataRepository,
   NotFoundError,
+  ObjectRef,
   OverlayRepository,
   OperationCancelledError,
   OperationTimeoutError,
@@ -111,12 +112,21 @@ export class SourceService {
     await this.deps.permissions.assert(actor.id, connectionId, "read");
     const { ref, kind, resolvedCollectionId } = await this.resolve(connectionId, objectId, collectionId);
     const { record, adapter, password } = await this.open(actor, connectionId, "read");
-    assertSourceSupported(adapter, kind);
+    const ddl = await this.readSource({ record, adapter, password }, ref, signal);
+    return { connectionId, collectionId: resolvedCollectionId, objectId, kind, ddl };
+  }
+
+  /**
+   * The source text of one object from the source database, for callers that already checked the right and opened the
+   * connection (GPTWEB-32 evidence extraction). Same concurrency gate, deadline and error translation as `getDdl`.
+   */
+  async readSource(target: { record: ConnectionRecord; adapter: DatabaseAdapter; password: string | null }, ref: ObjectRef, signal?: AbortSignal): Promise<string> {
+    const { record, adapter, password } = target;
+    assertSourceSupported(adapter, ref.objectKind);
     const timeoutMs = this.deps.sourceTimeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
-    const ddl = await this.call(() =>
+    return this.call(() =>
       withOperationContext({ signal, timeoutMs }, (inner) => adapter.getObjectSource!(specFor(record), credentialsFor(record, password), ref, { signal: inner, timeoutMs }), "getObjectSource"),
     );
-    return { connectionId, collectionId: resolvedCollectionId, objectId, kind, ddl };
   }
 
   async preview(actor: AuthUser, connectionId: string, objectId: string, limit: number, collectionId?: string, signal?: AbortSignal): Promise<PreviewResponse> {

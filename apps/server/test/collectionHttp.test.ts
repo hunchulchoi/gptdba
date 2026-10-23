@@ -47,6 +47,7 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       const detail = await request(s, "GET", `/connections/${cid}/collections/${res.body.collectionId}`, { cookie: rootCookie });
       return detail.body.status === "succeeded" || detail.body.status === "failed";
     });
+    await s.runner.idle(); // the connection stays busy until retention (incl. evidence cleanup) is done
     return res.body.collectionId as string;
   }
   const reset = () => {
