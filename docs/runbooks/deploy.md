@@ -102,6 +102,12 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
    curl -s -A deploy-check -H 'Accept: application/json' https://gptdba.devfor.link/api/v1/health
    ```
    `status: "ok"`, `schema.ok: true`, `version`이 `<package 버전>+<커밋 8자리>`이고 커밋이 배포한 것과 같은지 본다. Sablier가 대기 페이지를 주면 몇 초 뒤 다시 확인한다.
+   - 주의 (v0.4.0에서 발생): 웹훅이 오면 Portainer가 재배포는 했지만 **이전 main 커밋**을 그대로 빌드한 적이 있다. 스택 `GitConfig.ConfigHash`가 6f1a40f로 남아 있었다. 그래서 스택 정보의 커밋을 먼저 확인한다.
+     ```bash
+     curl -s -H "X-API-Key: $PORTAINER_ACCESS_TOKEN" "$PORTAINER_URL/api/stacks/58" | jq -r .GitConfig.ConfigHash
+     ```
+     값이 main HEAD와 다르면 스택 웹훅(`POST $PORTAINER_URL/api/stacks/webhooks/<id>`)을 한 번 더 호출한다.
+   - 현재 `version`은 `+unknown`으로 나온다. 빌드 컨텍스트에 `.git`이 없기 때문이다. 그래서 커밋 확인은 위의 `ConfigHash`로 하고, 마이그레이션이 있는 배포는 `schema.current`로도 확인한다.
 5. 빌드 실패 시 Portainer의 스택 화면 로그에 나온다. 이전 컨테이너는 새 빌드가 성공해야 교체되므로 빌드 실패로는 서비스가 끊기지 않는다.
 6. 확인할 것: 첫 배포에서 Portainer가 `build:`를 `docker compose up --build`로 실행하는지(Portainer 2.45). 안 되면 스택 편집 화면에서 "Re-pull image and redeploy" 또는 `docker compose build`를 호스트에서 한 번 실행한다.
 
