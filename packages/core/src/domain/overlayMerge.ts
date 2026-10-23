@@ -8,7 +8,10 @@ import {
   TableUsageStatus,
   UsageStatusSource,
   normalizeTags,
+  SensitiveStatus,
 } from "./semanticOverlay";
+import type { SensitiveCategory } from "../api/contracts";
+import { isSensitiveCategory } from "./sensitiveDetection";
 import { SchemaObjectKind } from "./types";
 
 /** The stored fields of an object overlay without version or timestamp. Shared by every OverlayRepository backend. */
@@ -28,6 +31,16 @@ export interface ColumnOverlayState {
   note?: string;
   personalInfo: boolean;
   encrypted: boolean;
+  sensitiveStatus?: SensitiveStatus;
+  sensitiveCategory?: SensitiveCategory;
+  sensitiveDecidedBy?: string;
+  sensitiveDecidedAt?: string;
+}
+
+/** Who and when for a sensitive decision made by this write. */
+export interface SensitiveDecisionContext {
+  userId?: string;
+  at: string;
 }
 
 export interface RelationState {
@@ -91,13 +104,42 @@ export function mergeObjectOverlay(existing: ObjectOverlayState | undefined, inp
   });
 }
 
-export function mergeColumnOverlay(existing: ColumnOverlayState | undefined, input: ColumnMetadataInput, objectId: string): ColumnOverlayState {
+export function mergeColumnOverlay(existing: ColumnOverlayState | undefined, input: ColumnMetadataInput, objectId: string, decision: SensitiveDecisionContext = { at: new Date().toISOString() }): ColumnOverlayState {
+  if (input.sensitive != null) {
+    if (input.sensitive.status !== "confirmed" && input.sensitive.status !== "dismissed") {
+      throw new InvalidArgumentError("sensitive status must be confirmed or dismissed");
+    }
+    if (!isSensitiveCategory(input.sensitive.category)) {
+      throw new InvalidArgumentError("Unknown sensitive category");
+    }
+  }
+
+  // The decision is the single truth; the legacy personalInfo flag is a read-only mirror of it. A general write never
+  // creates, changes or clears a decision: only `input.sensitive` does (the decisions endpoint, the legacy importer).
+  let status = existing?.sensitiveStatus;
+  let category = existing?.sensitiveCategory;
+  let decidedBy = existing?.sensitiveDecidedBy;
+  let decidedAt = existing?.sensitiveDecidedAt;
+  const next: { status: SensitiveStatus; category: SensitiveCategory } | null | undefined = input.sensitive;
+  if (next === null) {
+    status = category = decidedBy = decidedAt = undefined;
+  } else if (next !== undefined && (next.status !== status || next.category !== category)) {
+    status = next.status;
+    category = next.category;
+    decidedBy = decision.userId;
+    decidedAt = decision.at;
+  }
+
   return withDefined({
     objectId,
     comment: mergeText(existing?.comment, input.comment),
     note: mergeText(existing?.note, input.note),
-    personalInfo: input.personalInfo ?? existing?.personalInfo ?? false,
+    personalInfo: status === "confirmed",
     encrypted: input.encrypted ?? existing?.encrypted ?? false,
+    sensitiveStatus: status,
+    sensitiveCategory: category,
+    sensitiveDecidedBy: decidedBy,
+    sensitiveDecidedAt: decidedAt,
   });
 }
 

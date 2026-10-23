@@ -7,6 +7,7 @@ import {
   DdlResponse,
   MetadataRepository,
   NotFoundError,
+  OverlayRepository,
   OperationCancelledError,
   OperationTimeoutError,
   PermissionDeniedError,
@@ -34,12 +35,18 @@ export const DEFAULT_SOURCE_TIMEOUT_MS = 30_000;
 export const DEFAULT_PREVIEW_LIMIT = 20;
 /** The adapters cap previews at 100 rows; the API does not promise more. */
 export const MAX_PREVIEW_LIMIT = 100;
+/** What a confirmed sensitive cell shows instead of its value. */
+export const MASK = "••••";
+/** How far up the dependency chain of a view the confirmed columns are collected. */
+const MAX_MASK_DEPENDENCY_DEPTH = 3;
 
 export interface SourceServiceDeps {
   connections: Pick<ConnectionRepository, "get" | "openPassword">;
   permissions: PermissionService;
   adapters: AdapterRegistry;
   metadata: MetadataRepository;
+  /** Confirmed sensitive columns are masked in previews (GPTWEB-29). */
+  overlays: OverlayRepository;
   testTimeoutMs?: number;
   sourceTimeoutMs?: number;
   maxConcurrent?: number;
@@ -113,7 +120,7 @@ export class SourceService {
   }
 
   async preview(actor: AuthUser, connectionId: string, objectId: string, limit: number, collectionId?: string, signal?: AbortSignal): Promise<PreviewResponse> {
-    await this.deps.permissions.assert(actor.id, connectionId, "preview");
+    const access = await this.deps.permissions.assert(actor.id, connectionId, "preview");
     const { ref, kind, resolvedCollectionId } = await this.resolve(connectionId, objectId, collectionId);
     if (!isRelationalKind(kind)) {
       throw new UnsupportedCapabilityError("preview", `data preview for ${kind}`);
@@ -121,11 +128,108 @@ export class SourceService {
     const { record, adapter, password } = await this.open(actor, connectionId, "preview");
     assertDataPreviewSupported(adapter);
     const timeoutMs = this.deps.sourceTimeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
+    // Resolved before the source is touched; a failure here fails the request instead of letting raw values through.
+    const hidden = access.level === "admin" ? new Set<string>() : await this.sensitiveColumnNames(connectionId, objectId, resolvedCollectionId, kind);
     const request = { schemaName: ref.schemaName, tableName: ref.objectName, limit: Math.min(Math.max(1, Math.trunc(limit)), MAX_PREVIEW_LIMIT) };
     const data = await this.call(() =>
       withOperationContext({ signal, timeoutMs }, (inner) => adapter.previewData!(specFor(record), credentialsFor(record, password), request, { signal: inner, timeoutMs }), "previewData"),
     );
-    return { connectionId, collectionId: resolvedCollectionId, objectId, columns: data.columns, rows: data.rows, limit: data.limit, truncated: data.truncated };
+    // Masked here, on the server, before anything is serialized: the browser never receives the raw value.
+    const maskedIndexes = new Set(data.columns.flatMap((name, index) => (hidden.has(name.toLowerCase()) ? [index] : [])));
+    const rows = maskedIndexes.size === 0 ? data.rows : data.rows.map((row) => row.map((cell, index) => (maskedIndexes.has(index) ? MASK : cell)));
+    return {
+      connectionId,
+      collectionId: resolvedCollectionId,
+      objectId,
+      columns: data.columns,
+      rows,
+      limit: data.limit,
+      truncated: data.truncated,
+      maskedColumns: data.columns.filter((_, index) => maskedIndexes.has(index)),
+    };
+  }
+
+  /**
+   * Lowercased names of the columns of an object that must be masked (GPTWEB-29 §6).
+   * - The object's own confirmed columns (names from the pinned and the latest collection; a decided column found in
+   *   neither falls back to the last segment of its id, so a stale collection can only over-mask, never leak).
+   * - For a view (any object with outgoing dependency edges): the confirmed columns of everything it depends on,
+   *   walked transitively up to depth 3 and cycle-safe; a view column with the same name (case-insensitive) is masked.
+   * - A view whose collection carries no dependency data masks every column named like a confirmed column of its schema.
+   * Names are always matched within the previewed object; another table's confirmed column never masks this table.
+   * Renamed aliases are not detected; confirm the view column itself.
+   */
+  private async sensitiveColumnNames(connectionId: string, objectId: string, collectionId: string, kind: string): Promise<Set<string>> {
+    const reader = this.deps.metadata.forConnection(connectionId);
+    const latest = (await reader.getLatestCollection())?.id;
+    const pins = [...new Set([collectionId, ...(latest === undefined ? [] : [latest])])];
+    const names = new Set<string>();
+    const addFor = async (id: string, confirmed: { value: { columnId: string; sensitiveStatus?: string } }[]) => {
+      if (confirmed.length === 0) {
+        return;
+      }
+      const resolved = new Set<string>();
+      for (const pin of pins) {
+        const columns = (await reader.getColumns([id], { collectionId: pin })).data[id] ?? [];
+        for (const column of columns) {
+          if (confirmed.some((entry) => entry.value.columnId === column.id)) {
+            names.add(column.name.toLowerCase());
+            resolved.add(column.id);
+          }
+        }
+      }
+      for (const entry of confirmed) {
+        if (!resolved.has(entry.value.columnId)) {
+          names.add(entry.value.columnId.slice(entry.value.columnId.lastIndexOf(".") + 1).toLowerCase());
+        }
+      }
+    };
+    const confirmedOf = async (id: string) => (await this.deps.overlays.listColumnOverlays(connectionId, id)).filter((entry) => entry.value.sensitiveStatus === "confirmed");
+
+    await addFor(objectId, await confirmedOf(objectId));
+
+    const seen = new Set([objectId]);
+    let frontier = [objectId];
+    let collected = true;
+    for (let depth = 1; depth <= MAX_MASK_DEPENDENCY_DEPTH && frontier.length > 0; depth += 1) {
+      const out = await reader.getDependencies(frontier, "out", { collectionId });
+      if (depth === 1) {
+        collected = out.data.collected;
+      }
+      frontier = [...new Set(out.data.edges.map((edge) => edge.targetObjectId))].filter((id) => !seen.has(id));
+      for (const id of frontier) {
+        seen.add(id);
+        await addFor(id, await confirmedOf(id));
+      }
+    }
+
+    if (!collected && kind === "view") {
+      // No dependency data: be safe and treat every confirmed column of the same schema (or of an object we cannot place) as a source.
+      const self = (await reader.getSchemaObject(objectId, { collectionId })).data;
+      const all = (await this.deps.overlays.listColumnOverlays(connectionId)).filter((entry) => entry.value.sensitiveStatus === "confirmed" && entry.value.objectId !== objectId);
+      const byObject = new Map<string, typeof all>();
+      for (const entry of all) {
+        const owner = entry.value.objectId ?? "";
+        byObject.set(owner, [...(byObject.get(owner) ?? []), entry]);
+      }
+      for (const [owner, entries] of byObject) {
+        if (owner === "") {
+          await addFor(owner, entries);
+          continue;
+        }
+        let schemaId: string | undefined;
+        for (const pin of pins) {
+          schemaId = (await reader.getSchemaObject(owner, { collectionId: pin })).data?.schemaId;
+          if (schemaId !== undefined) {
+            break;
+          }
+        }
+        if (self === undefined || schemaId === undefined || schemaId === self.schemaId) {
+          await addFor(owner, entries);
+        }
+      }
+    }
+    return names;
   }
 
   private async open(actor: AuthUser, connectionId: string, need: PermissionNeed): Promise<{ record: ConnectionRecord; adapter: DatabaseAdapter; password: string | null }> {

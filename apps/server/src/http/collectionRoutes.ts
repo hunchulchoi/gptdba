@@ -27,6 +27,7 @@ import type { AuthDeps } from "./authRoutes";
 import { registerComparisonRoutes } from "./comparisonRoutes";
 import { registerDiagramRoutes } from "./diagramRoutes";
 import { registerOverlayRoutes } from "./overlayRoutes";
+import { registerSensitiveRoutes } from "./sensitiveRoutes";
 import { registerMcpRoutes } from "./mcpRoutes";
 import { ConnectionService } from "../services/connectionService";
 import { DiagramService } from "../services/diagramService";
@@ -93,6 +94,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   const collections = new CollectionService({ runner: deps.runner, jobs: deps.jobs, connections: auth.connections, permissions: auth.permissions, users: auth.users });
   const reads = new MetadataQueryService({ metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions });
   const source = new SourceService({
+    overlays: deps.overlays,
     connections: auth.connections,
     permissions: auth.permissions,
     adapters: deps.adapters,
@@ -230,9 +232,11 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     "/preview",
     "preview",
     { type: "object", additionalProperties: false, properties: { collection: collectionQuery, limit: { type: "string", pattern: "^[0-9]{1,3}$" } } },
-    (request) => {
+    async (request) => {
       const limit = parseInteger((request.query as { limit?: string }).limit, 1, MAX_PREVIEW_LIMIT, DEFAULT_PREVIEW_LIMIT);
-      return source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
+      const preview = await source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
+      request.auditExtra = { masked: preview.maskedColumns?.length ?? 0 };
+      return preview;
     },
   );
 
@@ -338,7 +342,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     },
   );
 
-  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId, semantic: deps.semantic });
+  const search = deps.search && new SearchQueryService({ search: deps.search.service, metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions, indexedCollectionId: deps.search.indexedCollectionId, semantic: deps.semantic });
   if (search) {
     // Values are validated by the service (422 INVALID_ARGUMENT like the rest of the domain errors), not by the
     // route schema (400); the schema only fixes the shape.
@@ -434,6 +438,8 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   if (deps.comparisons) {
     registerComparisonRoutes(app, auth, { comparisons: deps.comparisons, metadata: deps.metadata, maxColumns: deps.maxChangeColumns, exportLimits: deps.exportLimits });
   }
+
+  registerSensitiveRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays });
 
   if (deps.favorites) {
     registerOverlayRoutes(app, auth, { metadata: deps.metadata, overlays: deps.overlays, favorites: deps.favorites, refreshSearch: deps.refreshSearchObjects, refreshWaitMs: deps.searchRefreshWaitMs });

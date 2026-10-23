@@ -9,6 +9,8 @@ import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
 import type { AuditListResponse } from "@gptdba/core";
+import type { PreviewResponse, SensitiveDecisionsResultDto, SensitiveDecisionsWriteDto } from "@gptdba/core";
+import type { SensitiveColumnsResponse } from "./sensitiveTypes";
 import type { PasskeyDto, PasskeyListResponse } from "@gptdba/core";
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import type { Http } from "./http";
@@ -100,6 +102,11 @@ export const paths = {
   // GPTWEB-25: what an object uses and what uses it
   dependencies: (cid: string, oid: string, opts: { depth?: number; collection?: string } = {}) => `${base(cid)}/objects/${enc(oid)}/dependencies${query({ depth: opts.depth, collection: opts.collection })}`,
   objectChanges: (cid: string, oid: string, opts: { from?: string; to?: string } = {}) => `${base(cid)}/changes/objects/${enc(oid)}${query({ from: opts.from, to: opts.to })}`,
+  // GPTWEB-29: sensitive column candidates and decisions; GPTWEB-5: row preview
+  sensitive: (cid: string, opts: { status?: string; schema?: string; category?: string; cursor?: string; limit?: number } = {}) =>
+    `${base(cid)}/sensitive${query({ status: opts.status, schema: opts.schema, category: opts.category, cursor: opts.cursor, limit: opts.limit })}`,
+  sensitiveDecisions: (cid: string) => `${base(cid)}/sensitive/decisions`,
+  preview: (cid: string, oid: string, opts: { collection?: string; limit?: number } = {}) => `${base(cid)}/objects/${enc(oid)}/preview${query({ collection: opts.collection, limit: opts.limit })}`,
   // GPTWEB-27: comparison between environments
   comparisons: () => `${API}/comparisons`,
   comparison: (id: string) => `${API}/comparisons/${enc(id)}`,
@@ -218,6 +225,9 @@ export function createApi(http: Http) {
     dependencies: (cid: string, oid: string, opts?: Parameters<typeof paths.dependencies>[2]) => http.get<ObjectDependenciesResponse>(paths.dependencies(cid, oid, opts)),
     changes: (cid: string, opts?: Parameters<typeof paths.changes>[1]) => http.get<SchemaChangesResponse>(paths.changes(cid, opts)),
     objectChanges: (cid: string, oid: string, opts?: Parameters<typeof paths.objectChanges>[2]) => http.get<ObjectChangesResponse>(paths.objectChanges(cid, oid, opts)),
+    sensitive: (cid: string, opts?: Parameters<typeof paths.sensitive>[1]) => http.get<SensitiveColumnsResponse>(paths.sensitive(cid, opts)),
+    writeSensitiveDecisions: (cid: string, body: SensitiveDecisionsWriteDto) => http.post<SensitiveDecisionsResultDto>(paths.sensitiveDecisions(cid), body),
+    preview: (cid: string, oid: string, opts?: Parameters<typeof paths.preview>[2]) => http.get<PreviewResponse>(paths.preview(cid, oid, opts)),
     comparisons: () => http.get<EnvComparisonListResponse>(paths.comparisons()),
     createComparison: (body: EnvComparisonWriteDto) => http.post<EnvComparisonDto>(paths.comparisons(), body),
     updateComparison: (id: string, body: EnvComparisonWriteDto) => http.put<EnvComparisonDto>(paths.comparison(id), body),

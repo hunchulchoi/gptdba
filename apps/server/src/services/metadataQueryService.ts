@@ -18,6 +18,7 @@ import {
   SchemaObjectKind,
   SchemaObjectMetadata,
   SchemasResponse,
+  detectSensitiveColumn,
   isRelationalObject,
   isRoutineObject,
 } from "@gptdba/core";
@@ -87,7 +88,7 @@ export class MetadataQueryService {
 
   async columns(actor: AuthUser, connectionId: string, objectId: string, query: MetadataQuery): Promise<ColumnsResponse> {
     const reader = await this.reader(actor, connectionId);
-    const { collectionId } = await this.find(reader, objectId, query);
+    const { object, collectionId } = await this.find(reader, objectId, query);
     const result = await reader.getColumns([objectId], { collectionId });
     const columns: ColumnMetadata[] = result.data[objectId] ?? [];
     const overlays = new Map((await this.deps.overlays.listColumnOverlays(connectionId, objectId)).map((entry) => [entry.value.columnId, entry]));
@@ -95,6 +96,9 @@ export class MetadataQueryService {
       const stored = overlays.get(column.id);
       const overlay = stored ? toColumnOverlayDto(stored) : null;
       const effectiveComment = overlay?.comment ?? column.comment;
+      const sensitive = overlay?.sensitive;
+      // The detection is shown only while nobody has decided (GPTWEB-29); it reads names and comments, never rows.
+      const candidate = sensitive ? undefined : detectSensitiveColumn({ name: column.name, dataType: column.dataType, comment: column.comment, teamComment: overlay?.comment }, { name: object.name, comment: object.comment });
       return {
         id: column.id,
         name: column.name,
@@ -105,6 +109,8 @@ export class MetadataQueryService {
         ...(column.comment === undefined ? {} : { comment: column.comment }),
         overlay,
         ...(effectiveComment === undefined ? {} : { effectiveComment }),
+        ...(sensitive ? { sensitive } : {}),
+        ...(candidate ? { candidate } : {}),
       };
     });
     return { connectionId, collectionId, objectId, columns: dtos };

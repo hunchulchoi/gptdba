@@ -212,3 +212,7 @@ tr.chg-row-removed td { background: color-mix(in srgb, var(--danger) 14%, var(--
 .chg-item.selected { background: var(--hover); font-weight: 600; }
 .chg-panel { min-width: 0; overflow-x: auto; }
 .chg-notes { margin-top: 16px; font-size: 13px; }
+.badge-candidate { color: var(--muted); border-style: dashed; }
+.badge-conf-high { color: var(--danger); border-color: var(--danger); }
+.badge-conf-medium { color: var(--muted); }
+td.masked, th.masked { color: var(--muted); background: var(--surface); opacity: 0.6; cursor: help; }

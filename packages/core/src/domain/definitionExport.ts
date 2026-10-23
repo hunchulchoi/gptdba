@@ -1,4 +1,5 @@
 import type { ColumnOverlayDto, ObjectOverlayDto } from "../api/contracts";
+import { SENSITIVE_CATEGORY_LABELS } from "./sensitiveDetection";
 import type { OverlayRelation } from "../ports/overlayRepository";
 import type {
   ColumnMetadata,
@@ -91,10 +92,18 @@ const kindRank = (kind: string): number => {
   const rank = KIND_ORDER.indexOf(kind as SchemaObjectKind);
   return rank < 0 ? KIND_ORDER.length : rank;
 };
+/** The confirmed category in Korean; a dismissed decision shows nothing. A bare personalInfo flag reads as 기타. */
+function sensitiveLabel(overlay: ColumnOverlayDto | undefined): string {
+  if (overlay?.sensitive?.status === "confirmed") {
+    return SENSITIVE_CATEGORY_LABELS[overlay.sensitive.category] ?? "기타";
+  }
+  return overlay?.sensitive === undefined && overlay?.personalInfo ? SENSITIVE_CATEGORY_LABELS.other : "";
+}
+
 const ORIGIN_LABEL: Record<DependencyOrigin, string> = { catalog: "카탈로그", parsed: "파싱 추정" };
 
 export const LIST_HEADERS = ["번호", "스키마", "이름", "종류", "DB 주석", "팀 설명", "태그", "사용 상태", "추정 행 수", "링크"];
-export const COLUMN_HEADERS = ["No", "열 이름", "데이터 타입", "NULL 허용", "기본값", "PK", "FK", "인덱스", "DB 주석", "팀 설명", "팀 메모", "개인정보", "암호화"];
+export const COLUMN_HEADERS = ["No", "열 이름", "데이터 타입", "NULL 허용", "기본값", "PK", "FK", "인덱스", "DB 주석", "팀 설명", "팀 메모", "민감정보", "암호화"];
 export const KEY_HEADERS = ["종류", "이름", "열", "대상"];
 export const USED_BY_HEADERS = ["종류", "스키마", "이름", "출처"];
 
@@ -201,7 +210,7 @@ export function buildDefinitionDocument(input: DefinitionExportInput): Definitio
         column.comment ?? "",
         columnOverlay?.comment ?? "",
         columnOverlay?.note ?? "",
-        columnOverlay?.personalInfo ? "Y" : "",
+        sensitiveLabel(columnOverlay),
         columnOverlay?.encrypted ? "Y" : "",
       ];
     });

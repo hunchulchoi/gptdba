@@ -1,21 +1,32 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { ColumnDto, ColumnOverlayWriteDto } from "@gptdba/core";
+import type { ColumnOverlayWriteDto } from "@gptdba/core";
+import type { SensitiveAwareColumn } from "../../api/sensitiveTypes";
+import { CandidateMark, ConfirmedBadge, failureText } from "../sensitive/sensitiveParts";
+import { useSensitiveDecisions } from "../../sensitiveQueries";
 import { messages } from "../../i18n/messages";
 import { conflictOf, errorText, refreshOverlayData, useSaveColumnOverlay, type ConflictInfo } from "../../overlayQueries";
 import { ConflictPanel, textOf } from "./ConflictPanel";
 
-export function Marks({ c }: { c: ColumnDto }) {
+/** The sensitive decision wins over the legacy 개인정보 flag when the server reports one (GPTWEB-29). */
+const isPersonal = (c: SensitiveAwareColumn): boolean => (c.sensitive ? c.sensitive.status === "confirmed" : (c.overlay?.personalInfo ?? false));
+
+export function Marks({ c, cid, oid, canEdit }: { c: SensitiveAwareColumn; cid: string; oid: string; canEdit: boolean }) {
   return (
     <>
-      {c.overlay?.personalInfo ? <span className="badge badge-pii">{messages.personalInfo}</span> : null}{" "}
+      {c.sensitive?.status === "confirmed" ? (
+        <ConfirmedBadge category={c.sensitive.category} />
+      ) : c.sensitive === undefined && c.overlay?.personalInfo ? (
+        <span className="badge badge-pii">{messages.personalInfo}</span>
+      ) : null}{" "}
+      {c.candidate && c.sensitive === undefined ? <CandidateMark cid={cid} oid={oid} columnId={c.id} name={c.name} category={c.candidate.category} version={c.overlay?.version ?? null} canEdit={canEdit} /> : null}{" "}
       {c.overlay?.encrypted ? <span className="badge badge-enc">{messages.encrypted}</span> : null}
     </>
   );
 }
 
 /** One column row; edit-level users get a per-row editor (team description, memo, personal-info and encrypted marks). */
-export function ColumnRow({ cid, oid, c, canEdit }: { cid: string; oid: string; c: ColumnDto; canEdit: boolean }) {
+export function ColumnRow({ cid, oid, c, canEdit }: { cid: string; oid: string; c: SensitiveAwareColumn; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
   return editing ? (
     <ColumnEditRow cid={cid} oid={oid} c={c} onDone={() => setEditing(false)} />
@@ -29,7 +40,7 @@ export function ColumnRow({ cid, oid, c, canEdit }: { cid: string; oid: string; 
       <td>{c.effectiveComment ?? ""}</td>
       <td>{c.overlay?.note ?? ""}</td>
       <td>
-        <Marks c={c} />
+        <Marks c={c} cid={cid} oid={oid} canEdit={canEdit} />
       </td>
       {canEdit ? (
         <td>
@@ -42,41 +53,64 @@ export function ColumnRow({ cid, oid, c, canEdit }: { cid: string; oid: string; 
   );
 }
 
-function ColumnEditRow({ cid, oid, c, onDone }: { cid: string; oid: string; c: ColumnDto; onDone: () => void }) {
+function ColumnEditRow({ cid, oid, c, onDone }: { cid: string; oid: string; c: SensitiveAwareColumn; onDone: () => void }) {
   const client = useQueryClient();
   // Frozen when editing begins (see ObjectOverlayEditor).
   const [o] = useState(c.overlay);
   const [comment, setComment] = useState(o?.comment ?? "");
   const [note, setNote] = useState(o?.note ?? "");
-  const [personalInfo, setPersonalInfo] = useState(o?.personalInfo ?? false);
+  const basePersonal = isPersonal(c);
+  const [personalInfo, setPersonalInfo] = useState(basePersonal);
   const [encrypted, setEncrypted] = useState(o?.encrypted ?? false);
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const save = useSaveColumnOverlay(cid);
+  const decisions = useSensitiveDecisions(cid);
 
+  // The 개인정보 flag is a decision, never an overlay field: it goes through the decisions endpoint (GPTWEB-29).
+  const personalChanged = personalInfo !== basePersonal;
   const bodyFor = (expectedVersion: number | null, recreate = false): ColumnOverlayWriteDto => {
     const body: ColumnOverlayWriteDto = { objectId: oid, expectedVersion };
     if (recreate || comment !== (o?.comment ?? "")) body.comment = comment;
     if (recreate || note !== (o?.note ?? "")) body.note = note;
-    if (recreate || personalInfo !== (o?.personalInfo ?? false)) body.personalInfo = personalInfo;
     if (recreate || encrypted !== (o?.encrypted ?? false)) body.encrypted = encrypted;
     return body;
   };
-  const changed = Object.keys(bodyFor(null)).length > 2;
+  const overlayChanged = Object.keys(bodyFor(null)).length > 2;
+  const changed = overlayChanged || personalChanged;
+  const fail = (e: unknown) => {
+    const k = conflictOf(e);
+    if (k) {
+      setConflict(k);
+    } else {
+      setError(errorText(e, messages.saveFailed));
+    }
+  };
+  const decide = (version: number | null) => {
+    const category = c.candidate?.category ?? c.sensitive?.category ?? "other";
+    decisions.mutate(
+      { items: [{ objectId: oid, columnId: c.id, ...(personalInfo ? { decision: "confirm" as const, category } : { decision: "clear" as const }), expectedVersion: version }] },
+      {
+        onSuccess: (r) => {
+          const text = failureText(r, [{ columnId: c.id, name: c.name }]);
+          if (text) setError(text);
+          else onDone();
+        },
+        onError: (e) => setError(errorText(e, messages.saveFailed)),
+      },
+    );
+  };
   const submit = (expectedVersion: number | null, recreate = false) => {
     setError(null);
+    if (!overlayChanged && !recreate) {
+      decide(expectedVersion);
+      return;
+    }
     save.mutate(
       { colId: c.id, body: bodyFor(expectedVersion, recreate) },
       {
-        onSuccess: onDone,
-        onError: (e) => {
-          const k = conflictOf(e);
-          if (k) {
-            setConflict(k);
-          } else {
-            setError(errorText(e, messages.saveFailed));
-          }
-        },
+        onSuccess: (res) => (personalChanged ? decide(res.overlay.version) : onDone()),
+        onError: fail,
       },
     );
   };
@@ -104,7 +138,7 @@ function ColumnEditRow({ cid, oid, c, onDone }: { cid: string; oid: string; c: C
           </label>
         </td>
         <td>
-          <button type="button" onClick={() => submit(o?.version ?? null)} disabled={save.isPending || !changed}>
+          <button type="button" onClick={() => submit(o?.version ?? null)} disabled={save.isPending || decisions.isPending || !changed}>
             {messages.save}
           </button>{" "}
           <button type="button" onClick={onDone}>
@@ -122,7 +156,7 @@ function ColumnEditRow({ cid, oid, c, onDone }: { cid: string; oid: string; c: C
             ) : null}
             {conflict ? (
               <ConflictPanel
-                busy={save.isPending}
+                busy={save.isPending || decisions.isPending}
                 rows={[
                   { label: messages.teamComment, mine: comment, current: textOf(cur?.comment) },
                   { label: messages.colNote, mine: note, current: textOf(cur?.note) },

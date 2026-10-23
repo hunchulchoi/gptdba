@@ -1,3 +1,4 @@
+import type { SensitiveCategory } from "../api/contracts";
 import { SchemaObjectKind } from "./types";
 
 export interface SemanticOverlay {
@@ -39,11 +40,17 @@ export interface TableMetadataInput {
   columns?: SchemaObjectColumnReference[];
 }
 
+/** GPTWEB-29 team decision about a column. */
+export type SensitiveStatus = "confirmed" | "dismissed";
+
 export interface ColumnMetadataInput {
   comment?: string;
   note?: string;
+  /** Read-only mirror of `sensitive` (true = confirmed). Ignored on writes: use `sensitive` to confirm or clear. */
   personalInfo?: boolean;
   encrypted?: boolean;
+  /** `undefined` keeps the stored decision, `null` clears it. */
+  sensitive?: { status: SensitiveStatus; category: SensitiveCategory } | null;
 }
 
 export interface TableMetadataOverlay extends TableMetadataInput {
@@ -53,8 +60,13 @@ export interface TableMetadataOverlay extends TableMetadataInput {
   updatedAt: string;
 }
 
-export interface ColumnMetadataOverlay extends ColumnMetadataInput {
+export interface ColumnMetadataOverlay extends Omit<ColumnMetadataInput, "sensitive"> {
   columnId: string;
+  sensitiveStatus?: SensitiveStatus;
+  sensitiveCategory?: SensitiveCategory;
+  /** User id of the decider; absent for imports or after the user was deleted. */
+  sensitiveDecidedBy?: string;
+  sensitiveDecidedAt?: string;
   /** Owning table/view id. Always set by OverlayRepository; legacy JSON overlays do not carry it. */
   objectId?: string;
   updatedAt: string;

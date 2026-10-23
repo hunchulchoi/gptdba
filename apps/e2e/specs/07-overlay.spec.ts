@@ -66,7 +66,8 @@ test("a column's team description is saved too, and the history tab lists what c
   await page.getByRole("row", { name: /email/ }).getByRole("button", { name: "저장", exact: true }).click();
   const row = page.getByRole("row").filter({ hasText: "email" });
   await expect(row).toContainText("로그인 ID로도 쓰는 이메일");
-  await expect(row.locator(".badge-pii")).toHaveText("개인정보");
+  // GPTWEB-29: the 개인정보 checkbox now writes a confirmed sensitive decision (category from the detected candidate).
+  await expect(row.locator(".badge-pii")).toHaveText(/^민감정보: /);
 
   await openCustomers(page, "?tab=history");
   const history = page.getByRole("list", { name: "변경 이력" });

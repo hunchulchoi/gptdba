@@ -13,6 +13,8 @@ declare module "fastify" {
   interface FastifyRequest {
     /** Ids only the response knows (a created resource), picked in `onSend` for the audit record. Never the body. */
     auditResponse: { target?: string } | null;
+    /** Counts the handler learned while serving the request (GPTWEB-29: masked preview columns). Numbers only, never values. */
+    auditExtra?: { masked?: number };
   }
 }
 
@@ -62,6 +64,7 @@ function eventFor(request: FastifyRequest, status: number, nowMs: number): Audit
     params: (request.params ?? {}) as Record<string, string | undefined>,
     query: (request.query ?? {}) as Record<string, unknown>,
     body: request.body,
+    extra: request.auditExtra ?? {},
   };
   const failed = status >= 400;
   const action = failed && rule.failedAction ? rule.failedAction : typeof rule.action === "function" ? rule.action(ctx) : rule.action;

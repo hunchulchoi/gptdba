@@ -36,6 +36,7 @@ export * from "./domain/schemaDiff";
 export * from "./domain/envCompare";
 export * from "./domain/envCompareExport";
 export * from "./domain/definitionExport";
+export * from "./domain/sensitiveDetection";
 export * from "./ports/apiTokens";
 export * from "./services/apiTokenService";
 export * from "./ports/passkeys";
