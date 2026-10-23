@@ -1,4 +1,4 @@
-import { AdapterRegistry, SchemaObjectKind } from "@gptdba/core";
+import { AdapterRegistry, DbAdapterCapabilities, SchemaObjectKind } from "@gptdba/core";
 
 const KINDS: SchemaObjectKind[] = ["table", "view", "procedure", "function", "package", "trigger", "sequence"];
 
@@ -12,7 +12,20 @@ export interface CapabilityMatrixColumn {
   dataPreview: boolean;
   foreignKeys: boolean;
   indexes: boolean;
+  /** How outgoing dependencies of each object kind are obtained (GPTWEB-25). */
+  dependencies: Record<SchemaObjectKind, DependencySupport>;
 }
+
+export type DependencySupport = "no" | "catalog" | "parsed" | "catalog+parsed";
+
+const dependencySupport = (capabilities: DbAdapterCapabilities["dependencies"]) =>
+  Object.fromEntries(
+    KINDS.map((kind) => {
+      const catalog = capabilities.catalog.includes(kind);
+      const parsed = capabilities.parsed.includes(kind);
+      return [kind, catalog && parsed ? "catalog+parsed" : catalog ? "catalog" : parsed ? "parsed" : "no"];
+    }),
+  ) as Record<SchemaObjectKind, DependencySupport>;
 
 const flags = (present: readonly SchemaObjectKind[]) =>
   Object.fromEntries(KINDS.map((kind) => [kind, present.includes(kind)])) as Record<SchemaObjectKind, boolean>;
@@ -28,6 +41,7 @@ export function buildCapabilityMatrix(registry: AdapterRegistry): CapabilityMatr
     dataPreview: adapter.capabilities.dataPreview,
     foreignKeys: adapter.capabilities.foreignKeys,
     indexes: adapter.capabilities.indexes,
+    dependencies: dependencySupport(adapter.capabilities.dependencies ?? { catalog: [], parsed: [] }),
   }));
 }
 
@@ -51,6 +65,13 @@ export function renderCapabilityMatrixDocument(registry: AdapterRegistry): strin
     row("Data preview", (column) => yesNo(column.dataPreview)),
     row("Foreign keys", (column) => yesNo(column.foreignKeys)),
     row("Indexes", (column) => yesNo(column.indexes)),
+    ...KINDS.map((kind) => row(`Dependencies: ${kind}`, (column) => column.dependencies[kind])),
+    "",
+    "## Dependencies",
+    "",
+    "`catalog` = the database tracks the dependency (Oracle `ALL_DEPENDENCIES`, PostgreSQL `pg_depend`/`pg_rewrite`/`pg_trigger`).",
+    "`parsed` = extracted from the object's definition text; dynamic SQL is missed and a same-named token can be misread, so the UI marks these as estimates.",
+    "`catalog+parsed` = catalog where the database records it (PostgreSQL SQL-standard function bodies), parsed otherwise (PL/pgSQL). `no` = not collected.",
     "",
     "## Supported versions",
     "",

@@ -14,6 +14,7 @@ import {
 } from "@gptdba/core";
 import type { CollectionRunner } from "../jobs/collectionRunner";
 import { CollectionService } from "../services/collectionService";
+import { DependencyService, MAX_DEPENDENCY_DEPTH } from "../services/dependencyService";
 import { MetadataQueryService } from "../services/metadataQueryService";
 import { DEFAULT_CHANGES_LIMIT, MAX_CHANGES_LIMIT, SchemaChangeService } from "../services/schemaChangeService";
 import { SearchQueryService } from "../services/searchQueryService";
@@ -89,6 +90,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     maxConcurrent: deps.maxConcurrentSourceCalls,
   });
 
+  const dependencies = new DependencyService({ metadata: deps.metadata, permissions: auth.permissions, connections: auth.connections, adapters: deps.adapters });
   const changes = new SchemaChangeService({ metadata: deps.metadata, permissions: auth.permissions, maxColumns: deps.maxChangeColumns });
 
   const actor = (request: FastifyRequest): AuthUser => {
@@ -209,6 +211,17 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       const limit = parseInteger((request.query as { limit?: string }).limit, 1, MAX_PREVIEW_LIMIT, DEFAULT_PREVIEW_LIMIT);
       return source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
     },
+  );
+
+  // ── object dependencies (GPTWEB-25) ───────────────────────────────────
+  app.get(
+    `${API}/objects/:oid/dependencies`,
+    { config: { access: "read" }, schema: { params: oidParams, querystring: { type: "object", additionalProperties: false, properties: { collection: collectionQuery, depth: { type: "string", maxLength: 8 } } } } },
+    async (request) =>
+      dependencies.get(actor(request), cid(request), oid(request), {
+        depth: parseInteger((request.query as { depth?: string }).depth, 1, MAX_DEPENDENCY_DEPTH, 1),
+        ...collectionOf(request),
+      }),
   );
 
   // ── schema changes between two collections (GPTWEB-23) ───────────────

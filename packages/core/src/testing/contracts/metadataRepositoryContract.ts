@@ -1,5 +1,5 @@
 import { sampleMetadata } from "../../fixtures/sampleMetadata";
-import { DatabaseMetadata, SchemaObjectMetadata } from "../../domain/types";
+import { DatabaseMetadata, ObjectDependencyMetadata, SchemaObjectMetadata } from "../../domain/types";
 import { MetadataRepository, CollectionRun } from "../../ports/metadataRepository";
 
 export interface MetadataRepositoryHarness {
@@ -12,7 +12,7 @@ export interface MetadataRepositoryHarness {
   cleanup?(): Promise<void>;
 }
 
-const CONNECTION_LABELS = ["roundtrip", "stamp", "iso-A", "iso-B", "versions", "legacy", "copy", "orphans", "copies", "mixed"];
+const CONNECTION_LABELS = ["roundtrip", "stamp", "iso-A", "iso-B", "versions", "legacy", "copy", "orphans", "copies", "mixed", "deps"];
 
 /** Objects are listed in object id order (code point order), the same on every backend. */
 const byId = <T extends { id: string }>(items: T[]): T[] => [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -96,6 +96,18 @@ const orphanMetadata: DatabaseMetadata = {
     },
   ],
 };
+
+const orderView: SchemaObjectMetadata = { id: "view:order_summary", schemaId: "schema:public", name: "order_summary", kind: "view", searchText: "order summary view" };
+const rawDependencies: ObjectDependencyMetadata[] = [
+  { id: "x", sourceObjectId: orderView.id, targetObjectId: "table:orders", origin: "parsed" },
+  { id: "x", sourceObjectId: orderView.id, targetObjectId: "table:orders", origin: "catalog" }, // duplicate pair: catalog wins
+  { id: "x", sourceObjectId: orderView.id, targetObjectId: "table:customers", origin: "catalog" },
+  { id: "x", sourceObjectId: procedure.id, targetObjectId: orderView.id, origin: "parsed" },
+  { id: "x", sourceObjectId: procedure.id, targetObjectId: procedure.id, origin: "parsed" }, // self edge
+  { id: "x", sourceObjectId: orderView.id, targetObjectId: "table:excluded", origin: "catalog" }, // dangling target
+  { id: "x", sourceObjectId: "view:ghost", targetObjectId: "table:orders", origin: "catalog" }, // dangling source
+];
+const dependencyMetadata: DatabaseMetadata = { ...sampleMetadata, objects: [...sampleMetadata.objects, orderView, procedure], dependencies: rawDependencies };
 
 /** Behavior every MetadataRepository must share. A new backend passes this suite or it is not a MetadataRepository. */
 export function describeMetadataRepositoryContract(
@@ -388,6 +400,77 @@ export function describeMetadataRepositoryContract(
         const keys = (await reader().getKeyColumns(["table:orders"])).data;
         expect(keys["table:orders"].foreignKeyColumnIds).not.toContain("column:orders.id");
         expect(keys["table:orders"].foreignKeyColumnIds).toContain("column:orders.customer_id");
+      });
+    });
+
+    describe("object dependencies (GPTWEB-25)", () => {
+      const edgeKey = (e: ObjectDependencyMetadata): string => `${e.sourceObjectId}->${e.targetObjectId}:${e.origin}`;
+      const depRunA: CollectionRun = { id: "col:dep1", startedAt: "2026-02-01T00:00:00.000Z", completedAt: "2026-02-01T00:00:05.000Z" };
+      const depRunB: CollectionRun = { id: "col:dep2", startedAt: "2026-02-02T00:00:00.000Z", completedAt: "2026-02-02T00:00:05.000Z" };
+      const depRunC: CollectionRun = { id: "col:dep3", startedAt: "2026-02-03T00:00:00.000Z", completedAt: "2026-02-03T00:00:05.000Z" };
+
+      beforeAll(async () => {
+        await save("deps", depRunA, sampleMetadata); // no dependencies field: not collected
+        await save("deps", depRunB, dependencyMetadata);
+        await save("deps", depRunC, { ...sampleMetadata, dependencies: [] }); // collected, none found
+      });
+
+      it("keeps a collection without dependency data distinct from one with none", async () => {
+        const reader = repo.forConnection(cid("deps"));
+        const ids = ["table:orders"];
+
+        const notCollected = await reader.getDependencies(ids, "both", { collectionId: colId("deps", depRunA) });
+        expect(notCollected.data).toEqual({ collected: false, edges: [] });
+        expect(notCollected.collectionId).toBe(colId("deps", depRunA));
+        expect((await reader.getDependencies(ids, "both")).data).toEqual({ collected: true, edges: [] });
+      });
+
+      it("stores the normalized edge set: no dangling, self or duplicate edges, catalog wins, sorted by id", async () => {
+        const reader = repo.forConnection(cid("deps"));
+        const all = await reader.getDependencies([orderView.id, procedure.id, "table:orders", "table:customers"], "out", { collectionId: colId("deps", depRunB) });
+
+        expect(all.data.collected).toBe(true);
+        expect(all.data.edges.map(edgeKey)).toEqual([
+          "procedure:public.refresh_orders->view:order_summary:parsed",
+          "view:order_summary->table:customers:catalog",
+          "view:order_summary->table:orders:catalog",
+        ]);
+        expect(all.data.edges.map((edge) => edge.id)).toEqual(all.data.edges.map((edge) => `dep:${edge.sourceObjectId}->${edge.targetObjectId}`));
+      });
+
+      it("filters by direction", async () => {
+        const reader = repo.forConnection(cid("deps"));
+        const opts = { collectionId: colId("deps", depRunB) };
+
+        expect((await reader.getDependencies([orderView.id], "out", opts)).data.edges.map(edgeKey)).toEqual([
+          "view:order_summary->table:customers:catalog",
+          "view:order_summary->table:orders:catalog",
+        ]);
+        expect((await reader.getDependencies([orderView.id], "in", opts)).data.edges.map(edgeKey)).toEqual([
+          "procedure:public.refresh_orders->view:order_summary:parsed",
+        ]);
+        expect((await reader.getDependencies([orderView.id], "both", opts)).data.edges).toHaveLength(3);
+        expect((await reader.getDependencies(["table:orders"], "in", opts)).data.edges.map(edgeKey)).toEqual(["view:order_summary->table:orders:catalog"]);
+        expect((await reader.getDependencies(["table:orders"], "out", opts)).data.edges).toEqual([]);
+        expect((await reader.getDependencies([], "both", opts)).data).toEqual({ collected: true, edges: [] });
+        expect((await reader.getDependencies(["table:unknown"], "both", opts)).data.edges).toEqual([]);
+      });
+
+      it("fetches objects of any kind in a batch, ordered by id, skipping unknown ids", async () => {
+        const reader = repo.forConnection(cid("deps"));
+        const found = await reader.getSchemaObjects([procedure.id, "table:orders", "table:unknown", orderView.id, procedure.id], { collectionId: colId("deps", depRunB) });
+
+        expect(found.data.map((object) => object.id)).toEqual([procedure.id, "table:orders", orderView.id].sort());
+        expect(found.collectionId).toBe(colId("deps", depRunB));
+        expect((await reader.getSchemaObjects([], { collectionId: colId("deps", depRunB) })).data).toEqual([]);
+      });
+
+      it("reads inside one snapshot and rejects an unknown collection", async () => {
+        const reader = repo.forConnection(cid("deps"));
+        const viaSnapshot = await reader.readSnapshot((r) => r.getDependencies([orderView.id], "out", { collectionId: colId("deps", depRunB) }));
+
+        expect(viaSnapshot.data.edges).toHaveLength(2);
+        await expect(reader.getDependencies([orderView.id], "out", { collectionId: "00000000-0000-4000-8000-000000000000" })).rejects.toMatchObject({ code: "NOT_FOUND" });
       });
     });
 

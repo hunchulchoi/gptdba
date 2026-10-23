@@ -531,6 +531,31 @@ describe.each(PROFILES.map((p) => [p.label, p] as const))("cross-database accept
     expect(miscGraph.edges).toHaveLength(1);
   });
 
+  // ── 5b. object dependencies (GPTWEB-25) ─────────────────────────────────────────────────────────────────────────────
+  it("reports what a view uses and what uses a table, with the origin the database allows (catalog or parsed)", async () => {
+    // PostgreSQL and Oracle track view dependencies in the catalog; MariaDB 11.4 has no VIEW_TABLE_USAGE, so the view text is parsed.
+    const viewOrigin = profile.key === "mariadb" ? "parsed" : "catalog";
+    const info = (await request(s, "GET", "/adapters", { cookie })).body.adapters.find((a: { id: string }) => a.id === profile.adapterId);
+    expect(info.capabilities.dependencies[viewOrigin]).toContain("view");
+
+    const view = id("view", "customer_orders");
+    const forView = await obj(view, "/dependencies");
+    expect(forView.status, JSON.stringify(forView.body)).toBe(200);
+    expect(forView.body.support).toMatchObject({ collected: true });
+    const uses: Record<string, string> = Object.fromEntries(forView.body.uses.map((i: { object: { id: string }; origin: string }) => [i.object.id, i.origin]));
+    expect(uses).toEqual({ [tableId("customers")]: viewOrigin, [tableId("Orders")]: viewOrigin });
+
+    const forTable = await obj(tableId("customers"), "/dependencies?depth=2");
+    expect(forTable.status).toBe(200);
+    const users = forTable.body.usedBy.find((i: { object: { id: string } }) => i.object.id === view);
+    expect(users, JSON.stringify(forTable.body.usedBy)).toMatchObject({ origin: viewOrigin, depth: 1 });
+    expect(forTable.body.truncated).toBe(false);
+
+    // the ERD draws the same edge when asked, between drawn nodes only
+    const graph = await request(s, "POST", `/connections/${cid}/graph`, { cookie, body: { objectIds: [view, tableId("customers")], edgeSources: ["dependency"] } });
+    expect(graph.body.edges.map((e: { kind: string; source: string; target: string; label: string }) => [e.kind, e.source, e.target, e.label])).toEqual([["dependency", view, tableId("customers"), viewOrigin]]);
+  });
+
   // ── 6. overlay across a re-collection ──────────────────────────────────────────────────────────────────────────
   it("keeps the team overlay (description, tag, column note, virtual FK) across a re-collection that changes the source", async () => {
     // Databases that report a row count of 0 for an empty table (MariaDB TABLE_ROWS) already got an automatic usage-status overlay at publish.

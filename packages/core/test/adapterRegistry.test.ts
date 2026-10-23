@@ -5,7 +5,7 @@ const fake = (id: string, overrides: Partial<DatabaseAdapter> = {}): DatabaseAda
   id,
   displayName: id,
   connectionForm: { defaultPort: 1, databaseLabel: "db" },
-  capabilities: { objectKinds: ["table"], sourceKinds: [], dataPreview: false, foreignKeys: false, indexes: false },
+  capabilities: { objectKinds: ["table"], sourceKinds: [], dataPreview: false, foreignKeys: false, indexes: false, dependencies: { catalog: [], parsed: [] } },
   testConnection: async () => ({ ok: true, message: "ok" }),
   getServerInfo: async () => ({ adapterId: id }),
   collect: async () => {
@@ -46,7 +46,7 @@ describe("capability assertions", () => {
 
   it("pass when the capability is declared and implemented", () => {
     const adapter = fake("a", {
-      capabilities: { objectKinds: ["table"], sourceKinds: ["table"], dataPreview: true, foreignKeys: false, indexes: false },
+      capabilities: { objectKinds: ["table"], sourceKinds: ["table"], dataPreview: true, foreignKeys: false, indexes: false, dependencies: { catalog: [], parsed: [] } },
       getObjectSource: async () => "ddl",
       previewData: async () => ({ columns: [], rows: [], limit: 1, truncated: false }),
     });

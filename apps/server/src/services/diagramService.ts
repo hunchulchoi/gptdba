@@ -156,6 +156,7 @@ export class DiagramService {
         const result = await reader.getForeignKeys(ids, pinned);
         return Object.values(result.data).flat();
       },
+      getDependencies: async (ids) => (await reader.getDependencies(ids, "both", pinned)).data.edges,
       getRelations: async () => relations,
       getColumns: async (ids) => (await reader.getColumns(ids, pinned)).data,
       getPrimaryKeys: async (ids) => (await reader.getPrimaryKeys(ids, pinned)).data,

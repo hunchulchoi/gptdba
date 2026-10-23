@@ -4,6 +4,7 @@ import {
   ErdGraph,
   ForeignKeyMetadata,
   IndexMetadata,
+  ObjectDependencyMetadata,
   PrimaryKeyMetadata,
   RelationalSchemaObjectKind,
   RelationalSchemaObjectMetadata,
@@ -94,6 +95,8 @@ export interface ConnectionMetadataReader {
   getLatestCollection(): Promise<CollectionRun | undefined>;
   listSchemas(opts?: ReadOptions): Promise<Versioned<SchemaMetadata[]>>;
   listSchemaObjects(query?: SchemaObjectQuery): Promise<VersionedPage<SchemaObjectMetadata>>;
+  /** Batch form of `getSchemaObject` (any kind): the objects of `ids` that exist in the collection, ordered by id; unknown ids are absent. */
+  getSchemaObjects(ids: string[], opts?: ReadOptions): Promise<Versioned<SchemaObjectMetadata[]>>;
   getSchemaObject(id: string, opts?: ReadOptions): Promise<Versioned<SchemaObjectMetadata | undefined>>;
   listRelationalObjects(query?: RelationalObjectQuery): Promise<VersionedPage<RelationalSchemaObjectMetadata>>;
   getRelationalObject(id: string, opts?: ReadOptions): Promise<Versioned<RelationalSchemaObjectMetadata | undefined>>;
@@ -106,6 +109,16 @@ export interface ConnectionMetadataReader {
   getKeyColumns(tableIds: string[], opts?: ReadOptions): Promise<Versioned<Record<string, KeyColumnsForTable>>>;
   getNeighborhood(tableId: string, depth: number, opts?: ReadOptions): Promise<Versioned<ErdGraph>>;
   getSchemaGraph(schemaId: string, opts?: ReadOptions): Promise<Versioned<ErdGraph>>;
+  /**
+   * GPTWEB-25. Dependency edges with `sourceObjectId` in `objectIds` (direction "out"), `targetObjectId` in
+   * `objectIds` ("in"), or either ("both"), ordered by id. `collected` is false when the collection carries no
+   * dependency data at all (saved without `DatabaseMetadata.dependencies`), which is different from "no edges".
+   */
+  getDependencies(
+    objectIds: string[],
+    direction: "out" | "in" | "both",
+    opts?: ReadOptions,
+  ): Promise<Versioned<{ collected: boolean; edges: ObjectDependencyMetadata[] }>>;
 }
 
 export interface MetadataRepository {

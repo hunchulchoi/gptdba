@@ -32,7 +32,7 @@ class AcmeAdapter implements DatabaseAdapter {
   readonly id = "acmedb";
   readonly displayName = "Acme DB";
   readonly connectionForm = { defaultPort: 7777, databaseLabel: "namespace" };
-  readonly capabilities = { objectKinds: ["table" as const, "view" as const], sourceKinds: ["table" as const], dataPreview: false, foreignKeys: true, indexes: false };
+  readonly capabilities = { objectKinds: ["table" as const, "view" as const], sourceKinds: ["table" as const], dataPreview: false, foreignKeys: true, indexes: false, dependencies: { catalog: [] as never[], parsed: [] as never[] } };
   readonly calls: string[] = [];
 
   async testConnection() {
@@ -137,7 +137,7 @@ describe("a new adapter and a new search engine plug in through the registry and
         displayName: "Acme DB",
         defaultPort: 7777,
         databaseLabel: "namespace",
-        capabilities: { objectKinds: ["table", "view"], sourceKinds: ["table"], dataPreview: false, foreignKeys: true, indexes: false },
+        capabilities: { objectKinds: ["table", "view"], sourceKinds: ["table"], dataPreview: false, foreignKeys: true, indexes: false, dependencies: { catalog: [], parsed: [] } },
       },
     ]);
   });

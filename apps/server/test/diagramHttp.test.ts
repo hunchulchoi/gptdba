@@ -261,6 +261,33 @@ describe.each(kinds)("diagrams and ERD graphs over HTTP (%s)", (kind) => {
     expect(dropped.body.nodes).toHaveLength(3);
   });
 
+  it("draws dependency edges between drawn nodes only and round-trips the saved edge source (GPTWEB-25)", async () => {
+    const cid = await newConnection();
+    const metadata = chain();
+    const view = "view:public.v0";
+    metadata.objects.push({ id: view, schemaId: "schema:public", name: "v0", kind: "view", searchText: "v0" });
+    metadata.dependencies = [
+      { id: "x", sourceObjectId: view, targetObjectId: t(1), origin: "catalog" },
+      { id: "x", sourceObjectId: view, targetObjectId: t(3), origin: "parsed" },
+    ];
+    await collect(cid, metadata);
+    const alice = await member("edit", cid);
+    const body = { objectIds: [view, t(1)], expandDepth: 1, edgeSources: ["dependency"] };
+
+    const graph = await request(s, "POST", `/connections/${cid}/graph`, { cookie: alice.cookie, body });
+    expect(graph.status).toBe(200);
+    expect(graph.body.nodes.map((n: { id: string }) => n.id)).toEqual([view, t(1)]); // no expansion along dependencies
+    expect(graph.body.edges).toEqual([{ id: `dep:${view}->${t(1)}`, kind: "dependency", source: view, target: t(1), sourceColumns: [], targetColumns: [], label: "catalog" }]);
+    const without = await request(s, "POST", `/connections/${cid}/graph`, { cookie: alice.cookie, body: { ...body, expandDepth: 0, edgeSources: ["explicit"] } });
+    expect(without.body.edges).toEqual([]);
+
+    const saved = await request(s, "POST", base(cid), { cookie: alice.cookie, body: { name: "deps", objectIds: [view, t(1)], edgeSources: ["explicit", "dependency"] } });
+    expect(saved.status).toBe(201);
+    expect(saved.body.edgeSources).toEqual(["explicit", "dependency"]);
+    const drawn = await request(s, "GET", `${base(cid)}/${saved.body.id}/graph`, { cookie: alice.cookie });
+    expect(drawn.body.edges.map((e: { kind: string }) => e.kind)).toEqual(["dependency"]);
+  });
+
   it("includes overlay relations as virtual_fk and semantic edges when asked", async () => {
     const cid = await newConnection();
     await collect(cid);

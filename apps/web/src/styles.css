@@ -10,6 +10,7 @@
   --warn-bg: #fff4d6;
   --ok: #1d7a3e;
   --hover: #eef1f6;
+  --dep-edge: #b4570a;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -25,6 +26,7 @@
     --warn-bg: #3b3317;
     --ok: #6fd391;
     --hover: #252d3a;
+    --dep-edge: #f0a35c;
   }
 }
 * { box-sizing: border-box; }
@@ -117,6 +119,8 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .erd-tool-group { display: inline-flex; align-items: center; gap: 4px; }
 .erd-legend-item { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .erd-warning { background: var(--warn-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; margin: 4px 0; }
+.erd-edge-dependency .react-flow__edge-path { stroke: var(--dep-edge); }
+.erd-edge-dependency .react-flow__edge-text { fill: var(--dep-edge); }
 .erd-readonly { color: var(--muted); margin: 4px 0; }
 .erd-body { display: flex; gap: 8px; height: calc(100vh - 260px); min-height: 420px; }
 .erd-canvas { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); position: relative; }
@@ -158,6 +162,8 @@ pre.ddl { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .form-actions { display: flex; gap: 8px; margin: 4px 0; }
 .conflict { background: var(--warn-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
 .conflict td[data-side="mine"] { color: var(--accent); }
+.badge-guess { color: var(--muted); border-style: dashed; cursor: help; }
+.dep-list li { margin: 4px 0; }
 .badge-pii { color: var(--danger); border-color: var(--danger); }
 .badge-enc { color: var(--ok); border-color: var(--ok); }
 .badge-rel-virtual_fk { border-style: dashed; }

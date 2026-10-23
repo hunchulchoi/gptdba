@@ -54,6 +54,10 @@ describe.skipIf(!hasTestDatabase)("legacy importer on PostgreSQL (real schema)",
 
     const collections = await t.pool.query(`select source, source_run_id, adapter_version, status from "${t.schema}".collections where connection_id = $1`, [connectionId]);
     expect(collections.rows).toEqual([{ source: "import", source_run_id: `index:${PROFILE}:1700000000000`, adapter_version: "legacy", status: "succeeded" }]);
+    // GPTWEB-25: a legacy snapshot carries no dependency data, so the collection is "not collected" (not "none").
+    expect((await t.pool.query(`select dependency_count from "${t.schema}".collections where connection_id = $1`, [connectionId])).rows).toEqual([{ dependency_count: null }]);
+    const legacyReader = new PostgresMetadataRepository(t.pool, { schema: t.schema }).forConnection(connectionId);
+    expect((await legacyReader.getDependencies(["table:public.orders"], "both")).data).toEqual({ collected: false, edges: [] });
     const sources = await t.pool.query(`select distinct source from "${t.schema}".overlay_history where connection_id = $1`, [connectionId]);
     expect(sources.rows).toEqual([{ source: "import" }]);
     const overlays = new PostgresOverlayRepository(t.pool, { schema: t.schema });

@@ -1,5 +1,6 @@
 import { DatabaseMetadata, SchemaObjectKind } from "../../domain/types";
 import { isRelationalObject } from "../../domain/schemaObjects";
+import { dependencyId } from "../../domain/dependencies";
 import {
   ConnectionSpec,
   Credentials,
@@ -339,6 +340,17 @@ export function assertCollectedMetadata(adapter: DatabaseAdapter, metadata: Data
     expect(fk.sourceColumnIds).toHaveLength(fk.targetColumnIds.length);
     fk.sourceColumnIds.forEach((id) => expect(belongsTo(id, fk.sourceTableId)).toBe(true));
     fk.targetColumnIds.forEach((id) => expect(belongsTo(id, fk.targetTableId)).toBe(true));
+  }
+  // Dependencies (GPTWEB-25): optional, but when present they stay inside this collection and inside the declared capability.
+  const kindOf = new Map(metadata.objects.map((object) => [object.id, object.kind]));
+  const dependencyKinds = new Set<SchemaObjectKind>([...(capabilities.dependencies?.catalog ?? []), ...(capabilities.dependencies?.parsed ?? [])]);
+  expect(new Set((metadata.dependencies ?? []).map((edge) => edge.id)).size, "dependency ids are unique").toBe((metadata.dependencies ?? []).length);
+  for (const edge of metadata.dependencies ?? []) {
+    expect(edge.id).toBe(dependencyId(edge.sourceObjectId, edge.targetObjectId));
+    expect(objectIds.has(edge.sourceObjectId), `dependency source ${edge.sourceObjectId} is a returned object`).toBe(true);
+    expect(objectIds.has(edge.targetObjectId), `dependency target ${edge.targetObjectId} is a returned object`).toBe(true);
+    expect(edge.sourceObjectId).not.toBe(edge.targetObjectId);
+    expect(dependencyKinds.has(kindOf.get(edge.sourceObjectId)!), `dependency source kind ${kindOf.get(edge.sourceObjectId)} is declared`).toBe(true);
   }
   if (!capabilities.foreignKeys) {
     expect(metadata.foreignKeys).toEqual([]);

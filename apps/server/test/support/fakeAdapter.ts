@@ -30,6 +30,7 @@ export class FakeAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true,
     indexes: true,
+    dependencies: { catalog: ["view"], parsed: ["function"] },
   };
   collectCalls: Call[] = [];
   testCalls: Call[] = [];

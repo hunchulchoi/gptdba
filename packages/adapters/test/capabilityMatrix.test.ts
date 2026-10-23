@@ -42,7 +42,7 @@ describe("buildCapabilityMatrix", () => {
     const fake = {
       id: "fake",
       displayName: "Fake",
-      capabilities: { objectKinds: ["table"], sourceKinds: [], dataPreview: false, foreignKeys: false, indexes: false },
+      capabilities: { objectKinds: ["table"], sourceKinds: [], dataPreview: false, foreignKeys: false, indexes: false, dependencies: { catalog: [], parsed: [] } },
     } as unknown as DatabaseAdapter;
     const [column] = buildCapabilityMatrix(new AdapterRegistry().register(fake));
 

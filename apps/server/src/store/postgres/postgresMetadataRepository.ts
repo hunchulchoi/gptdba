@@ -11,6 +11,7 @@ import {
   InvalidArgumentError,
   KeyColumnsForTable,
   MetadataRepository,
+  ObjectDependencyMetadata,
   NotFoundError,
   PrimaryKeyMetadata,
   QueryFailedError,
@@ -28,6 +29,7 @@ import {
   inferSchemaForeignKeys,
   isRelationalObject,
   normalizeDatabaseMetadata,
+  normalizeDependencies,
 } from "@gptdba/core";
 import { DEFAULT_APP_SCHEMA, assertSchemaName, quoteIdent } from "./migrate";
 import { applyCollectedUsageOverlays } from "./overlayStore";
@@ -125,10 +127,10 @@ export class PostgresMetadataRepository implements MetadataRepository {
       const published = await client.query(
         `update ${this.t("collections")}
             set status = 'succeeded', finished_at = coalesce($3::timestamptz, now()), published_at = clock_timestamp(),
-                object_count = $4, column_count = $5, foreign_key_count = $6, warnings = $7::jsonb
+                object_count = $4, column_count = $5, foreign_key_count = $6, warnings = $7::jsonb, dependency_count = $8
           where connection_id = $1 and id = $2 and status = 'running'
           returning ${COLLECTION_COLUMNS}`,
-        [connectionId, collectionId, completedAt ?? null, load.objects.length, load.columns.length, load.explicitForeignKeyCount, JSON.stringify(warnings)],
+        [connectionId, collectionId, completedAt ?? null, load.objects.length, load.columns.length, load.explicitForeignKeyCount, JSON.stringify(warnings), load.dependencyCount],
       );
       if (published.rowCount !== 1) {
         throw new VersionConflictError(`collection of ${connectionId}`, "running", "not running");
@@ -253,6 +255,12 @@ export class PostgresMetadataRepository implements MetadataRepository {
       "index_key text, object_key text, name text, is_unique boolean, column_keys text[]",
       load.indexes,
     );
+    await insert(
+      "object_dependencies",
+      "source_object_key, target_object_key, origin",
+      "source_object_key text, target_object_key text, origin text",
+      load.dependencies,
+    );
   }
 }
 
@@ -284,6 +292,9 @@ interface Load {
   primaryKeys: Array<Record<string, unknown>>;
   foreignKeys: Array<Record<string, unknown>>;
   indexes: Array<Record<string, unknown>>;
+  dependencies: Array<{ source_object_key: string; target_object_key: string; origin: string }>;
+  /** null = the metadata carried no dependency data (not collected), which is not the same as 0. */
+  dependencyCount: number | null;
   explicitForeignKeyCount: number;
   warnings: string[];
 }
@@ -314,7 +325,12 @@ function buildLoad(data: DatabaseMetadata): Load {
     }
   }
 
+  // Stores re-normalize: exclusion rules or partial collections must never leave an edge without both ends.
+  const dependencies = data.dependencies === undefined ? undefined : normalizeDependencies(data.dependencies, objectKeys);
+
   return {
+    dependencies: (dependencies ?? []).map((edge) => ({ source_object_key: edge.sourceObjectId, target_object_key: edge.targetObjectId, origin: edge.origin })),
+    dependencyCount: dependencies === undefined ? null : dependencies.length,
     schemas: data.schemas.map((schema) => ({ schema_key: schema.id, name: schema.name })),
     objects: data.objects.map((object) => ({
       object_key: object.id,
@@ -422,6 +438,7 @@ class PostgresConnectionReader implements ConnectionMetadataReader {
   getSchemaObject: Reader["getSchemaObject"] = (...a) => this.snap((r) => r.getSchemaObject(...a));
   listRelationalObjects: Reader["listRelationalObjects"] = (...a) => this.snap((r) => r.listRelationalObjects(...a));
   getRelationalObject: Reader["getRelationalObject"] = (...a) => this.snap((r) => r.getRelationalObject(...a));
+  getSchemaObjects: Reader["getSchemaObjects"] = (...a) => this.snap((r) => r.getSchemaObjects(...a));
   getRelationalObjects: Reader["getRelationalObjects"] = (...a) => this.snap((r) => r.getRelationalObjects(...a));
   getColumns: Reader["getColumns"] = (...a) => this.snap((r) => r.getColumns(...a));
   getPrimaryKeys: Reader["getPrimaryKeys"] = (...a) => this.snap((r) => r.getPrimaryKeys(...a));
@@ -430,6 +447,7 @@ class PostgresConnectionReader implements ConnectionMetadataReader {
   getKeyColumns: Reader["getKeyColumns"] = (...a) => this.snap((r) => r.getKeyColumns(...a));
   getNeighborhood: Reader["getNeighborhood"] = (...a) => this.snap((r) => r.getNeighborhood(...a));
   getSchemaGraph: Reader["getSchemaGraph"] = (...a) => this.snap((r) => r.getSchemaGraph(...a));
+  getDependencies: Reader["getDependencies"] = (...a) => this.snap((r) => r.getDependencies(...a));
 }
 
 class SnapshotReads implements ConnectionMetadataReader {
@@ -495,6 +513,18 @@ class SnapshotReads implements ConnectionMetadataReader {
       id,
     ]);
     return this.versioned(collectionId, result.rows[0] ? toObject(result.rows[0]) : undefined);
+  }
+
+  async getSchemaObjects(ids: string[], opts: ReadOptions = {}): Promise<Versioned<SchemaObjectMetadata[]>> {
+    const collectionId = await this.resolve(opts);
+    if (ids.length === 0) {
+      return this.versioned(collectionId, []);
+    }
+    const result = await this.db.query(
+      `${OBJECT_SELECT(this.t)} where connection_id = $1 and collection_id = $2 and object_key = any($3::text[]) order by object_key collate "C"`,
+      [this.connectionId, collectionId, ids],
+    );
+    return this.versioned(collectionId, result.rows.map(toObject));
   }
 
   listRelationalObjects(query: RelationalObjectQuery = {}): Promise<VersionedPage<RelationalSchemaObjectMetadata>> {
@@ -681,6 +711,35 @@ class SnapshotReads implements ConnectionMetadataReader {
       edges = explicit.length > 0 ? explicit : result.rows.filter((row) => row.origin === "inferred").map(toForeignKey).sort((a, b) => a.name.localeCompare(b.name));
     }
     return this.versioned(collectionId, { centerTableId: nodeList[0]?.id ?? `schema:${schemaId}`, nodes: nodeList, edges });
+  }
+
+  async getDependencies(
+    objectIds: string[],
+    direction: "out" | "in" | "both",
+    opts: ReadOptions = {},
+  ): Promise<Versioned<{ collected: boolean; edges: ObjectDependencyMetadata[] }>> {
+    const collectionId = await this.resolve(opts);
+    const state = await this.db.query(`select dependency_count from ${this.t("collections")} where connection_id = $1 and id = $2`, [this.connectionId, collectionId]);
+    const collected = state.rows[0]?.dependency_count !== null && state.rows[0]?.dependency_count !== undefined;
+    if (!collected || objectIds.length === 0) {
+      return this.versioned(collectionId, { collected, edges: [] });
+    }
+    const result = await this.db.query(
+      `select source_object_key, target_object_key, origin from ${this.t("object_dependencies")}
+        where connection_id = $1 and collection_id = $2
+          and (($4 in ('out', 'both') and source_object_key = any($3::text[])) or ($4 in ('in', 'both') and target_object_key = any($3::text[])))
+        order by source_object_key, target_object_key`,
+      [this.connectionId, collectionId, objectIds, direction],
+    );
+    const edges: ObjectDependencyMetadata[] = result.rows.map((row) => ({
+      id: `dep:${row.source_object_key}->${row.target_object_key}`,
+      sourceObjectId: row.source_object_key,
+      targetObjectId: row.target_object_key,
+      origin: row.origin,
+    }));
+    // Same order as normalizeDependencies / the in-memory repository: by id, code point order.
+    edges.sort((a, b) => byCodePoint(a.id, b.id));
+    return this.versioned(collectionId, { collected, edges });
   }
 
   /** Resolves the collection to read: explicit id, else the id inside a cursor, else the latest published one. */

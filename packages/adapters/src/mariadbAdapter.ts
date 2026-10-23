@@ -15,6 +15,7 @@ import {
   DbAdapterCapabilities,
   DbObjectSourceRequest,
   InvalidArgumentError,
+  ObjectDependencyMetadata,
   OperationCancelledError,
   OperationContext,
   OperationTimeoutError,
@@ -23,7 +24,10 @@ import {
   TableDataPreview,
   TableDataPreviewRequest,
   assertSourceSupported,
+  createReferenceResolver,
+  dependencyId,
   isGptdbaError,
+  normalizeDependencies,
   withOperationContext,
 } from "@gptdba/core";
 
@@ -89,10 +93,22 @@ ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
 FROM information_schema.ROUTINES
 WHERE BINARY ROUTINE_SCHEMA NOT IN ${SYSTEM_SCHEMAS}
 ORDER BY ROUTINE_SCHEMA, ROUTINE_TYPE, ROUTINE_NAME`,
-  triggers: `SELECT TRIGGER_SCHEMA AS trigger_schema, TRIGGER_NAME AS trigger_name
+  triggers: `SELECT TRIGGER_SCHEMA AS trigger_schema, TRIGGER_NAME AS trigger_name,
+  EVENT_OBJECT_SCHEMA AS event_object_schema, EVENT_OBJECT_TABLE AS event_object_table
 FROM information_schema.TRIGGERS
 WHERE BINARY TRIGGER_SCHEMA NOT IN ${SYSTEM_SCHEMAS}
 ORDER BY TRIGGER_SCHEMA, TRIGGER_NAME`,
+  // Definitions for dependency parsing (GPTWEB-25). MariaDB 11.4 has no VIEW_TABLE_USAGE, so views are parsed too.
+  // VIEW_DEFINITION is empty without SHOW VIEW and ROUTINE_DEFINITION is NULL without the privilege: such objects just get no parsed edges.
+  viewDefinitions: `SELECT TABLE_SCHEMA AS table_schema, TABLE_NAME AS table_name, VIEW_DEFINITION AS definition
+FROM information_schema.VIEWS
+WHERE BINARY TABLE_SCHEMA NOT IN ${SYSTEM_SCHEMAS}
+ORDER BY TABLE_SCHEMA, TABLE_NAME`,
+  routineDefinitions: `SELECT ROUTINE_SCHEMA AS routine_schema, ROUTINE_NAME AS routine_name, ROUTINE_TYPE AS routine_type,
+  ROUTINE_DEFINITION AS definition
+FROM information_schema.ROUTINES
+WHERE BINARY ROUTINE_SCHEMA NOT IN ${SYSTEM_SCHEMAS}
+ORDER BY ROUTINE_SCHEMA, ROUTINE_TYPE, ROUTINE_NAME`,
   version: "SELECT version() AS version",
 } as const;
 
@@ -151,6 +167,20 @@ interface RoutineRow {
 interface TriggerRow {
   trigger_schema: string;
   trigger_name: string;
+  /** The table the trigger fires on. */
+  event_object_schema?: string | null;
+  event_object_table?: string | null;
+}
+interface ViewDefinitionRow {
+  table_schema: string;
+  table_name: string;
+  definition?: string | null;
+}
+interface RoutineDefinitionRow {
+  routine_schema: string;
+  routine_name: string;
+  routine_type: string;
+  definition?: string | null;
 }
 
 /** Query as the driver accepts it: plain SQL, or options (we only use `rowsAsArray` to keep duplicate column names apart). */
@@ -227,6 +257,7 @@ export class MariadbAdapter implements DatabaseAdapter {
     dataPreview: true,
     foreignKeys: true, // InnoDB only; other engines parse but do not enforce or expose FKs
     indexes: true,
+    dependencies: { catalog: ["trigger"], parsed: ["view", "procedure", "function"] },
     supportedVersions: "10.3+ (SEQUENCE objects and SHOW CREATE SEQUENCE need 10.3; older servers collect everything else)",
   };
 
@@ -267,6 +298,8 @@ export class MariadbAdapter implements DatabaseAdapter {
       const indexes = await run<IndexRow>(MARIADB_SQL.indexes);
       const routines = await run<RoutineRow>(MARIADB_SQL.routines);
       const triggers = await run<TriggerRow>(MARIADB_SQL.triggers);
+      const viewDefinitions = await run<ViewDefinitionRow>(MARIADB_SQL.viewDefinitions);
+      const routineDefinitions = await run<RoutineDefinitionRow>(MARIADB_SQL.routineDefinitions);
       const version = await run<{ version?: string }>(MARIADB_SQL.version);
 
       return normalizeMariadbMetadata({
@@ -278,6 +311,8 @@ export class MariadbAdapter implements DatabaseAdapter {
         indexes,
         routines,
         triggers,
+        viewDefinitions,
+        routineDefinitions,
         serverVersion: version[0]?.version,
       });
     });
@@ -426,6 +461,9 @@ export interface MariadbCatalogRows {
   indexes: IndexRow[];
   routines: RoutineRow[];
   triggers: TriggerRow[];
+  /** When either is given, `dependencies` is collected (possibly empty); without both it stays undefined. */
+  viewDefinitions?: ViewDefinitionRow[];
+  routineDefinitions?: RoutineDefinitionRow[];
   serverVersion?: string;
 }
 
@@ -587,6 +625,11 @@ export function normalizeMariadbMetadata(rows: MariadbCatalogRows): DatabaseMeta
     }
   }
 
+  const dependencies =
+    rows.viewDefinitions === undefined && rows.routineDefinitions === undefined
+      ? undefined
+      : collectMariadbDependencies(rows, objects, [...schemaMap.values()]);
+
   return {
     catalog,
     server: { adapterId: "mariadb", displayName: "MariaDB", version: formatMariadbVersion(rows.serverVersion) },
@@ -596,7 +639,45 @@ export function normalizeMariadbMetadata(rows: MariadbCatalogRows): DatabaseMeta
     primaryKeys: [...primaryKeys.values()],
     foreignKeys: [...foreignKeys.values()],
     indexes: [...indexes.values()],
+    ...(dependencies === undefined ? {} : { dependencies }),
   };
+}
+
+/** trigger -> table from information_schema.TRIGGERS (catalog); views and routines are parsed from their definitions. */
+function collectMariadbDependencies(
+  rows: MariadbCatalogRows,
+  objects: DatabaseMetadata["objects"],
+  schemas: DatabaseMetadata["schemas"],
+): ObjectDependencyMetadata[] {
+  const edges: ObjectDependencyMetadata[] = [];
+  const add = (sourceObjectId: string, targetObjectId: string, origin: ObjectDependencyMetadata["origin"]) =>
+    edges.push({ id: dependencyId(sourceObjectId, targetObjectId), sourceObjectId, targetObjectId, origin });
+
+  for (const row of rows.triggers) {
+    if (row.event_object_schema && row.event_object_table) {
+      add(`trigger:${seg(row.trigger_schema)}.${seg(row.trigger_name)}`, tableId(row.event_object_schema, row.event_object_table), "catalog");
+    }
+  }
+
+  const schemaNameById = new Map(schemas.map((schema) => [schema.id, schema.name]));
+  const resolve = createReferenceResolver(
+    objects
+      .filter((object) => object.kind !== "trigger")
+      .map((object) => ({ id: object.id, schemaName: schemaNameById.get(object.schemaId) ?? "", name: object.name, kind: object.kind })),
+    "mariadb",
+  );
+  const parse = (sourceObjectId: string, schemaName: string, definition: string | null | undefined) => {
+    if (!definition) return;
+    for (const target of resolve(definition, schemaName, sourceObjectId)) add(sourceObjectId, target, "parsed");
+  };
+  for (const row of rows.viewDefinitions ?? []) {
+    parse(tableId(row.table_schema, row.table_name), row.table_schema, row.definition);
+  }
+  for (const row of rows.routineDefinitions ?? []) {
+    const kind = row.routine_type === "PROCEDURE" ? "procedure" : "function";
+    parse(`${kind}:${seg(row.routine_schema)}.${seg(row.routine_name)}`, row.routine_schema, row.definition);
+  }
+  return normalizeDependencies(edges, new Set(objects.map((object) => object.id)));
 }
 
 const tableId = (schema: string, table: string) => `table:${seg(schema)}.${seg(table)}`;

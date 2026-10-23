@@ -1,5 +1,7 @@
 export * from "./domain/types";
 export * from "./domain/schemaObjects";
+export * from "./domain/dependencies";
+export * from "./domain/referenceParser";
 export * from "./domain/inferForeignKeys";
 export * from "./domain/semanticOverlay";
 export * from "./domain/objectRef";

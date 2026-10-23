@@ -484,6 +484,24 @@ export const semanticMessages = {
   searchEnableLink: "의미 검색 켜기",
 };
 
+/** GPTWEB-25: object dependencies. */
+export const dependencyMessages = {
+  tab: "의존성",
+  uses: "이 객체가 사용하는 객체",
+  usedBy: "이 객체를 사용하는 객체",
+  depth: "사용하는 객체 탐색 깊이",
+  depthN: (n: number) => `깊이 ${n}`,
+  parsedBadge: "추정",
+  parsedTitle: "정의 텍스트에서 추출했습니다. 동적 SQL은 누락될 수 있고 같은 이름을 잘못 연결할 수 있습니다",
+  via: (name: string) => `경유 ${name}`,
+  none: "없음",
+  notCollected: "이 수집에는 의존성 정보가 없습니다. 다시 수집하면 표시됩니다.",
+  unsupportedKind: (kind: string) => `이 DB에서는 ${kind}의 의존성을 수집하지 않습니다.`,
+  truncated: "500개까지만 표시합니다",
+  erdEdge: "의존성",
+  erdLegend: "의존성 간선",
+};
+
 /** GPTWEB-23: schema changes between two collections. */
 export const changeMessages = {
   cardTitle: "지난 수집 이후 변경",

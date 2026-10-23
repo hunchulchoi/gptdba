@@ -220,6 +220,9 @@ export function filterMetadataByExclusionRules(metadata: DatabaseMetadata, rules
       primaryKeys: metadata.primaryKeys.filter((key) => !excluded.has(key.tableId)),
       foreignKeys: metadata.foreignKeys.filter((key) => !excluded.has(key.sourceTableId) && !excluded.has(key.targetTableId)),
       indexes: metadata.indexes.filter((index) => !excluded.has(index.tableId) && index.columnIds.every((columnId) => !excludedColumns.has(columnId))),
+      ...(metadata.dependencies === undefined
+        ? {}
+        : { dependencies: metadata.dependencies.filter((edge) => !excluded.has(edge.sourceObjectId) && !excluded.has(edge.targetObjectId)) }),
     },
   };
 }

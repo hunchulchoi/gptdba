@@ -260,3 +260,9 @@ export function useChangesSummary(cid: string) {
   const { api } = useEnv();
   return useQuery({ queryKey: dataKey(cid, undefined, "changesSummary"), queryFn: () => api.changes(cid, { limit: 1 }) });
 }
+
+/** GPTWEB-25: what an object uses / what uses it (usedBy reaches `depth` hops). */
+export function useDependencies(cid: string, oid: string, col: string | undefined, depth: number, enabled = true) {
+  const { api } = useEnv();
+  return useQuery({ queryKey: dataKey(cid, col, "dependencies", oid, depth), enabled, queryFn: () => api.dependencies(cid, oid, { depth, ...(col ? { collection: col } : {}) }) });
+}

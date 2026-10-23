@@ -135,6 +135,13 @@ function DiagramScreen({ cid, did, path }: { cid: string; did: string; path: str
           onDepth={(d: Depth) => change({ expandDepth: d })}
           onDirection={(d: Direction) => change({ expandDirection: d })}
           onDisconnected={(v) => change({ includeDisconnected: v })}
+          dependencies={def.edgeSources.includes("dependency")}
+          onDependencies={(on) =>
+            change((current) => {
+              const rest = current.edgeSources.filter((s) => s !== "dependency");
+              return { edgeSources: on ? [...rest, "dependency"] : rest };
+            })
+          }
           onAddNeighbours={(id) => void addNeighbours(id)}
           {...(editable ? { onRemove: (ids: string[]) => change((current) => ({ objectIds: current.objectIds.filter((id) => !ids.includes(id)) })) } : {})}
         >

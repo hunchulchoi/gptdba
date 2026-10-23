@@ -228,7 +228,7 @@ describe.each(kinds)("admin APIs: users, password, adapters (%s)", (kind) => {
             defaultPort: 5432,
             databaseLabel: "데이터베이스",
             // GPTWEB-22: an unsupported kind must be distinguishable from an empty result, so the capabilities are public.
-            capabilities: { objectKinds: ["table", "view"], sourceKinds: ["table", "view"], dataPreview: true, foreignKeys: true, indexes: true },
+            capabilities: { objectKinds: ["table", "view"], sourceKinds: ["table", "view"], dataPreview: true, foreignKeys: true, indexes: true, dependencies: { catalog: ["view"], parsed: ["function"] } },
           },
         ],
       });
