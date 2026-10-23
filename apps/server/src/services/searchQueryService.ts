@@ -4,11 +4,13 @@ import {
   MetadataRepository,
   NotFoundError,
   ObjectSummaryDto,
+  OverlayRepository,
   PermissionService,
   SchemaObjectKind,
   SearchMode,
   SearchResponseDto,
   SearchService,
+  SensitiveCategory,
 } from "@gptdba/core";
 import { namesOf, toObjectDto } from "./metadataQueryService";
 
@@ -29,6 +31,8 @@ export interface SearchQueryDeps {
   search: SearchService;
   metadata: MetadataRepository;
   permissions: PermissionService;
+  /** Confirmed sensitive columns are listed on hits (GPTWEB-29). Absent = never. */
+  overlays?: OverlayRepository;
   /** The collection the index reflects for a connection (null = nothing indexed). */
   indexedCollectionId(connectionId: string): Promise<string | null>;
   /** Semantic state of a connection (GPTWEB-19). Absent = semantic search is not available. */
@@ -82,17 +86,47 @@ export class SearchQueryService {
     const hits = found
       .filter((entry): entry is { hit: (typeof response.hits)[number]; object: ObjectSummaryDto } => entry !== undefined)
       .map(({ hit, object }) => ({ object, score: hit.score, reasons: hit.reasons.map((reason) => ({ mode: reason.mode, detail: reason.detail })) }));
+    const sensitive = await this.sensitiveColumns(reader, connectionId, latest.id, hits.map((hit) => hit.object.id));
 
     return {
       connectionId,
       collectionId: latest.id,
       query: text,
-      hits,
+      hits: hits.map((hit) => (sensitive.has(hit.object.id) ? { ...hit, sensitiveColumns: sensitive.get(hit.object.id) } : hit)),
       ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }),
       degraded: response.degraded.map((entry) => ({ mode: entry.mode, code: entry.code })),
       indexedCollectionId,
       semantic: semanticState === "off" ? "off" : response.degraded.some((entry) => entry.mode === "semantic") ? "failed" : semanticState,
     };
+  }
+
+  /** Confirmed sensitive columns (name and category) of the hit objects that exist in the collection. */
+  private async sensitiveColumns(
+    reader: ReturnType<MetadataRepository["forConnection"]>,
+    connectionId: string,
+    collectionId: string,
+    objectIds: string[],
+  ): Promise<Map<string, { columnId: string; name: string; category: SensitiveCategory }[]>> {
+    const out = new Map<string, { columnId: string; name: string; category: SensitiveCategory }[]>();
+    if (!this.deps.overlays || objectIds.length === 0) {
+      return out;
+    }
+    const wanted = new Set(objectIds);
+    const confirmed = (await this.deps.overlays.listColumnOverlays(connectionId)).filter(
+      (entry) => entry.value.sensitiveStatus === "confirmed" && entry.value.sensitiveCategory !== undefined && entry.value.objectId !== undefined && wanted.has(entry.value.objectId),
+    );
+    if (confirmed.length === 0) {
+      return out;
+    }
+    const columns = (await reader.getColumns([...new Set(confirmed.map((entry) => entry.value.objectId as string))], { collectionId })).data;
+    for (const entry of confirmed) {
+      const objectId = entry.value.objectId as string;
+      const column = (columns[objectId] ?? []).find((candidate) => candidate.id === entry.value.columnId);
+      if (column) {
+        out.set(objectId, [...(out.get(objectId) ?? []), { columnId: column.id, name: column.name, category: entry.value.sensitiveCategory as SensitiveCategory }]);
+      }
+    }
+    return out;
   }
 }
 

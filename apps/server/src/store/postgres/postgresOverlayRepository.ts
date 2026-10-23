@@ -22,6 +22,8 @@ import {
   RelationState,
   RelationType,
   RelationWriteOptions,
+  SensitiveCategory,
+  SensitiveStatus,
   TableMetadataInput,
   TableMetadataOverlay,
   VersionConflictError,
@@ -51,10 +53,15 @@ interface ColumnRow {
   note: string | null;
   personal_info: boolean;
   encrypted: boolean;
+  sensitive_status: SensitiveStatus | null;
+  sensitive_category: SensitiveCategory | null;
+  sensitive_decided_by: string | null;
+  sensitive_decided_at: Date | null;
   version: number;
   updated_at: Date;
 }
-const COLUMN_COLUMNS = "column_key, object_key, comment, note, personal_info, encrypted, version, updated_at";
+const COLUMN_COLUMNS =
+  "column_key, object_key, comment, note, personal_info, encrypted, sensitive_status, sensitive_category, sensitive_decided_by, sensitive_decided_at, version, updated_at";
 
 interface RelationRow {
   id: string;
@@ -215,18 +222,23 @@ export class PostgresOverlayRepository implements OverlayRepository {
       const existing = await this.lockColumn(client, connectionId, columnId);
       checkVersion(`column overlay ${columnId}`, expectedVersion, existing?.version);
       const before = existing && columnState(existing);
-      const state = mergeColumnOverlay(before, input, options.objectId);
-      const values = [connectionId, columnId, state.objectId, state.comment ?? null, state.note ?? null, state.personalInfo, state.encrypted, actor.userId ?? null];
+      const state = mergeColumnOverlay(before, input, options.objectId, { userId: actor.userId, at: new Date().toISOString() });
+      const values = [
+        connectionId, columnId, state.objectId, state.comment ?? null, state.note ?? null, state.personalInfo, state.encrypted, actor.userId ?? null,
+        state.sensitiveStatus ?? null, state.sensitiveCategory ?? null, state.sensitiveDecidedBy ?? null, state.sensitiveDecidedAt ?? null,
+      ];
       const written = existing
         ? await client.query<ColumnRow>(
             `update ${this.t("column_overlays")}
-                set object_key = $3, comment = $4, note = $5, personal_info = $6, encrypted = $7, version = version + 1, updated_by = $8, updated_at = now()
+                set object_key = $3, comment = $4, note = $5, personal_info = $6, encrypted = $7, version = version + 1, updated_by = $8, updated_at = now(),
+                    sensitive_status = $9, sensitive_category = $10, sensitive_decided_by = $11, sensitive_decided_at = $12::timestamptz
               where connection_id = $1 and column_key = $2 returning ${COLUMN_COLUMNS}`,
             values,
           )
         : await client.query<ColumnRow>(
-            `insert into ${this.t("column_overlays")} (connection_id, column_key, object_key, comment, note, personal_info, encrypted, updated_by)
-             values ($1, $2, $3, $4, $5, $6, $7, $8)
+            `insert into ${this.t("column_overlays")} (connection_id, column_key, object_key, comment, note, personal_info, encrypted, updated_by,
+                sensitive_status, sensitive_category, sensitive_decided_by, sensitive_decided_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz)
              on conflict (connection_id, column_key) do nothing returning ${COLUMN_COLUMNS}`,
             values,
           );
@@ -472,6 +484,10 @@ function columnState(row: ColumnRow): ColumnOverlayState {
     ...(row.note === null ? {} : { note: row.note }),
     personalInfo: row.personal_info,
     encrypted: row.encrypted,
+    ...(row.sensitive_status === null ? {} : { sensitiveStatus: row.sensitive_status }),
+    ...(row.sensitive_category === null ? {} : { sensitiveCategory: row.sensitive_category }),
+    ...(row.sensitive_decided_by === null ? {} : { sensitiveDecidedBy: row.sensitive_decided_by }),
+    ...(row.sensitive_decided_at === null ? {} : { sensitiveDecidedAt: iso(row.sensitive_decided_at) }),
   };
 }
 

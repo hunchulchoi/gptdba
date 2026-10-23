@@ -124,8 +124,9 @@ export class InMemoryOverlayRepository implements OverlayRepository {
     const data = this.of(connectionId);
     const existing = data.columns.get(columnId);
     checkVersion(`column overlay ${columnId}`, expectedVersion, existing?.version);
-    const state = mergeColumnOverlay(existing?.state, input, options.objectId);
-    const stored: Stored<ColumnOverlayState> = { version: (existing?.version ?? 0) + 1, state, updatedAt: now() };
+    const at = now();
+    const state = mergeColumnOverlay(existing?.state, input, options.objectId, { userId: options.actor?.userId, at });
+    const stored: Stored<ColumnOverlayState> = { version: (existing?.version ?? 0) + 1, state, updatedAt: at };
     data.columns.set(columnId, stored);
     this.record(connectionId, "column", columnId, existing ? "update" : "create", stored.version, existing && columnSnapshot(existing.state), columnSnapshot(state), options.actor);
     return this.columnView(connectionId, columnId, stored);

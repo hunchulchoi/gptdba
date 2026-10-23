@@ -161,8 +161,11 @@ export interface ColumnOverlayDto {
   version: number;
   comment?: string;
   note?: string;
+  /** Mirror of `sensitive.status === "confirmed"` (GPTWEB-29; the decision is the single truth). */
   personalInfo: boolean;
   encrypted: boolean;
+  /** GPTWEB-29 team decision (confirmed or dismissed); absent when undecided. */
+  sensitive?: { status: "confirmed" | "dismissed"; category: SensitiveCategory };
   updatedAt: string;
 }
 
@@ -184,6 +187,10 @@ export interface ColumnDto {
   comment?: string;
   overlay: ColumnOverlayDto | null;
   effectiveComment?: string;
+  /** GPTWEB-29: the team decision (same as `overlay.sensitive`, repeated for convenience). */
+  sensitive?: { status: "confirmed" | "dismissed"; category: SensitiveCategory };
+  /** GPTWEB-29: metadata-only detection result; present only while the column is undecided. */
+  candidate?: SensitiveCandidateDto;
 }
 
 export interface ColumnsResponse extends CollectionScoped {
@@ -219,6 +226,8 @@ export interface PreviewResponse extends CollectionScoped {
   rows: string[][];
   limit: number;
   truncated: boolean;
+  /** GPTWEB-29: names of confirmed-sensitive columns whose values were replaced with "••••" for this user. */
+  maskedColumns?: string[];
 }
 
 // ── GPTWEB-9: lexical metadata search ──────────────────────────────────────────────────────────────────────────
@@ -235,6 +244,8 @@ export interface SearchHitDto {
   /** Normalized to (0, 1]; ordering is exact > partial > semantic, then score. */
   score: number;
   reasons: SearchReasonDto[];
+  /** GPTWEB-29: confirmed sensitive columns of the object (name and category only). Absent when there are none. */
+  sensitiveColumns?: { columnId: string; name: string; category: SensitiveCategory }[];
 }
 
 /** `GET /connections/:cid/search?q=&kind=&schema=&limit=&cursor=`. `collectionId` = latest published collection. */
@@ -356,6 +367,7 @@ export interface ColumnOverlayWriteDto {
   expectedVersion: number | null;
   comment?: string;
   note?: string;
+  /** Deprecated and ignored: confirm or clear through `POST /sensitive/decisions`. */
   personalInfo?: boolean;
   encrypted?: boolean;
 }
@@ -838,3 +850,74 @@ export interface AuditListResponse {
   /** Records older than this are purged (GPTDBA_AUDIT_RETENTION_DAYS). */
   retentionDays: number;
 }
+
+// ── GPTWEB-29: sensitive column detection ─────────────────────────────────────────────────────────────────
+
+/** Fixed vocabulary; the web maps each to a Korean label. */
+export type SensitiveCategory =
+  | "resident_id" // 주민등록번호·외국인등록번호·SSN
+  | "phone"
+  | "email"
+  | "bank_account"
+  | "card_number"
+  | "address"
+  | "birth_date"
+  | "passport"
+  | "driver_license"
+  | "person_name"
+  | "credential" // 비밀번호·토큰·secret
+  | "ip_address"
+  | "location"
+  | "other";
+
+/** Metadata-only detection result for one column (never reads row data). */
+export interface SensitiveCandidateDto {
+  category: SensitiveCategory;
+  confidence: "high" | "medium";
+  /** Why: e.g. `name:jumin_no`, `comment:주민등록번호`. */
+  reasons: string[];
+}
+
+/** Team decision stored in the column overlay (survives re-collection; overlay history records who/when). */
+export interface SensitiveDecisionDto {
+  status: "confirmed" | "dismissed";
+  category: SensitiveCategory;
+  decidedBy: { id: string; displayName: string } | null;
+  decidedAt: string;
+}
+
+export interface SensitiveColumnDto {
+  objectId: string;
+  schemaName: string;
+  objectName: string;
+  objectKind: SchemaObjectKind;
+  columnId: string;
+  columnName: string;
+  dataType: string;
+  comment?: string;
+  candidate?: SensitiveCandidateDto;
+  decision?: SensitiveDecisionDto;
+  /** Column overlay version for the decision write (null = no overlay yet). */
+  overlayVersion: number | null;
+}
+
+/**
+ * `GET /connections/:cid/sensitive?status=candidate|confirmed|dismissed|all&schema=&category=&cursor=&limit=` (read).
+ * `candidate` = detected and undecided (default); `confirmed`/`dismissed` = decided (with or without a detection).
+ */
+export interface SensitiveColumnsResponse extends CollectionScoped {
+  columns: SensitiveColumnDto[];
+  summary: { candidates: number; confirmed: number; dismissed: number };
+  nextCursor?: string;
+}
+
+/** `POST /connections/:cid/sensitive/decisions` (edit). Each item applies independently; conflicts are reported per item. */
+export interface SensitiveDecisionsWriteDto {
+  items: { objectId: string; columnId: string; decision: "confirm" | "dismiss" | "clear"; category?: SensitiveCategory; expectedVersion: number | null }[];
+}
+
+export interface SensitiveDecisionsResultDto {
+  results: { columnId: string; ok: boolean; code?: string; overlayVersion?: number }[];
+}
+// Preview (GPTWEB-29): values of CONFIRMED sensitive columns are masked ("••••") unless the user has the connection
+// `admin` level; PreviewResponse gains `maskedColumns: string[]`.

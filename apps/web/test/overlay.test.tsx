@@ -193,7 +193,8 @@ describe("columns tab", () => {
             ],
           },
         ],
-        [`PUT ${base}/overlays/columns/k1`]: () => [200, { overlay: { version: 1, personalInfo: true, encrypted: false, comment: "PK", updatedAt: stamp } }],
+        [`PUT ${base}/overlays/columns/k1`]: () => [200, { overlay: { version: 1, personalInfo: false, encrypted: false, comment: "PK", updatedAt: stamp } }],
+        [`POST ${base}/sensitive/decisions`]: () => [200, { results: [{ columnId: "k1", ok: true, overlayVersion: 2 }] }],
         [`PUT ${base}/overlays/columns/k2`]: () => [200, { overlay: { version: 3, personalInfo: true, encrypted: true, updatedAt: stamp } }],
       },
     });
@@ -207,7 +208,9 @@ describe("columns tab", () => {
     await user.click(screen.getByLabelText("개인정보: id"));
     await user.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(calls(fake, "PUT", "/overlays/columns/k1")).toHaveLength(1));
-    expect(calls(fake, "PUT", "/overlays/columns/k1")[0].body).toEqual({ objectId: T0_ID, expectedVersion: null, comment: "PK", personalInfo: true });
+    expect(calls(fake, "PUT", "/overlays/columns/k1")[0].body).toEqual({ objectId: T0_ID, expectedVersion: null, comment: "PK" });
+    await waitFor(() => expect(calls(fake, "POST", "/sensitive/decisions")).toHaveLength(1));
+    expect(calls(fake, "POST", "/sensitive/decisions")[0].body).toEqual({ items: [{ objectId: T0_ID, columnId: "k1", decision: "confirm", category: "other", expectedVersion: 1 }] });
 
     await user.click(await screen.findByRole("button", { name: "열 편집: ssn" }));
     await user.type(screen.getByLabelText("메모: ssn"), "n");

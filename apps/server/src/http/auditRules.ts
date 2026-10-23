@@ -16,12 +16,14 @@ export type AuditCategory = AuditEventDto["category"];
 export type AuditDetails = NonNullable<AuditEventDto["details"]>;
 
 /** The only keys `details` may ever contain. */
-export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth"] as const;
+export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked"] as const;
 
 export interface AuditContext {
   params: Record<string, string | undefined>;
   query: Record<string, unknown>;
   body: unknown;
+  /** Counts the handler reported (`request.auditExtra`). */
+  extra?: { masked?: number };
 }
 
 export interface AuditRule {
@@ -100,6 +102,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/semantic`]: "skip",
   [`GET ${CID}/diagrams`]: "skip",
   [`GET ${CID}/diagrams/:did`]: "skip",
+  [`GET ${CID}/sensitive`]: "skip", // metadata-only list of candidates and decisions (decisions are recorded)
   [`GET ${CID}/overlays/relations`]: "skip",
   [`GET ${CID}/overlays/history`]: "skip",
   [`GET ${CID}/overlays/tags`]: "skip",
@@ -145,7 +148,14 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}`]: read("connection.view"),
   [`GET ${CID}/objects/:oid`]: read("object.view", { target: param("oid"), details: collectionDetail }),
   [`GET ${CID}/objects/:oid/ddl`]: read("object.ddl", { target: param("oid"), details: collectionDetail }),
-  [`GET ${CID}/objects/:oid/preview`]: read("object.preview", { target: param("oid"), details: collectionDetail }),
+  [`GET ${CID}/objects/:oid/preview`]: read("object.preview", {
+    target: param("oid"),
+    details: (ctx) => {
+      const details: AuditDetails = { ...collectionDetail(ctx) };
+      if (ctx.extra?.masked) details.masked = ctx.extra.masked; // how many confirmed-sensitive columns were hidden (GPTWEB-29)
+      return Object.keys(details).length > 0 ? details : undefined;
+    },
+  }),
   [`GET ${CID}/objects/:oid/dependencies`]: read("object.dependencies", { target: param("oid"), details: collectionDetail }),
   [`GET ${CID}/export`]: read("export.definitions", { details: (ctx) => (ctx.query.format === "xlsx" || ctx.query.format === "md" ? { format: ctx.query.format } : undefined) }),
   [`GET ${CID}/changes`]: read("schema.changes", {
@@ -178,6 +188,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`DELETE ${CID}/overlays/objects/:oid`]: write("overlay.object.delete", { target: param("oid") }),
   [`PUT ${CID}/overlays/columns/:columnId`]: write("overlay.column.update", { target: param("columnId"), details: fieldsOf(["comment", "note", "personalInfo", "encrypted"]) }),
   [`DELETE ${CID}/overlays/columns/:columnId`]: write("overlay.column.delete", { target: param("columnId") }),
+  [`POST ${CID}/sensitive/decisions`]: write("sensitive.decide"),
   [`POST ${CID}/overlays/relations`]: write("relation.create", { details: fieldsOf(RELATION_FIELDS), fromResponse: idOf("id") }),
   [`PUT ${CID}/overlays/relations/:rid`]: write("relation.update", { target: param("rid"), details: fieldsOf(RELATION_FIELDS) }),
   [`DELETE ${CID}/overlays/relations/:rid`]: write("relation.delete", { target: param("rid") }),

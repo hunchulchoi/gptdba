@@ -3,12 +3,12 @@
 새 환경/세션에서 이어서 작업할 때 이 문서부터 읽는다. 규칙은 `AGENTS.md`, 설계 근거는 `docs/decisions/`.
 
 ## 1. 한 줄 요약
-VS Code 확장(동결)에서 팀용 웹 서비스로 전환 완료, **MVP(1~13, 16~23, 37) 끝 · 운영 배포 중**(https://gptdba.devfor.link). 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색·다중 ERD·수집 간 스키마 변경(GPTWEB-23)·**객체 의존성(GPTWEB-25)**·**정의서 내보내기(GPTWEB-24)**·**AI 에이전트용 MCP 서버와 개인 API 토큰(GPTWEB-26, `docs/runbooks/mcp.md`)**·**패스키 로그인(GPTWEB-38)**·**환경 간 스키마 비교(GPTWEB-27)**·**감사 로그(GPTWEB-31: 관리 > 감사 로그, CSV)** 사용 가능. PostgreSQL·MariaDB는 실서버 수용 테스트 통과, Oracle 미검증. 다음 후보: 29 민감정보 탐지, 28 용어 사전, 32~34 AI 분류. (30 변경 알림은 사용자 결정으로 취소)
+VS Code 확장(동결)에서 팀용 웹 서비스로 전환 완료, **MVP(1~13, 16~23, 37) 끝 · 운영 배포 중**(https://gptdba.devfor.link). 웹만으로 사용자·연결·권한·수집·탐색·편집·하이브리드 검색·다중 ERD·수집 간 스키마 변경(GPTWEB-23)·**객체 의존성(GPTWEB-25)**·**정의서 내보내기(GPTWEB-24)**·**AI 에이전트용 MCP 서버와 개인 API 토큰(GPTWEB-26, `docs/runbooks/mcp.md`)**·**패스키 로그인(GPTWEB-38)**·**환경 간 스키마 비교(GPTWEB-27)**·**감사 로그(GPTWEB-31)**·**민감정보 열 탐지·확정·미리보기 가림(GPTWEB-29)** 사용 가능. PostgreSQL·MariaDB는 실서버 수용 테스트 통과, Oracle 미검증. 다음 후보: 28 용어 사전·명명 규칙, 32~34 AI 분류, 14 미리보기 권한 분리. (30 변경 알림은 사용자 결정으로 취소)
 
 ## 2. 저장소·브랜치
 - **운영**: https://gptdba.devfor.link (내부망·Tailscale 전용, DNS A → 100.121.223.60). Portainer 스택 `gptdba`(id 58, git `main`, `compose.deploy.yaml`), Traefik(Let's Encrypt DNS-01)·crowdsec·ratelimit·Sablier(1시간 유휴 시 정지, 접속 시 깨어남). 앱 저장소 = stage PG `gptdba` 스키마. **배포 = main 최신 커밋에 태그 푸시**(Forgejo create 웹훅 → Portainer 스택 웹훅이 재빌드). 첫 관리자 `admin` 비밀번호는 로컬 `.env`의 `GPTDBA_PROD_ADMIN_PASSWORD`. 절차: `docs/runbooks/deploy.md`
 - remote `origin` = `ssh://git@forgejo.dgst.me:2222/choihunchul/gptdba.git` (예전 GitHub는 remote `github`)
-- `main` = PR #1~#29 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22, 13 = #23~#27, 12 = #28, 23 = #29, 25 = #30, 앱 DB TLS = #32, 24 = #33, 26 = #34, 38 = #35, 27 = #36, 31 = 이번 PR). 태그 v0.1.0~v0.8.0
+- `main` = PR #1~#29 (GPTWEB-8 = #16, 9 = #17, 10 = #18, 11 = #19, 37 = #20, 18/19 = #21, 22 = #22, 13 = #23~#27, 12 = #28, 23 = #29, 25 = #30, 앱 DB TLS = #32, 24 = #33, 26 = #34, 38 = #35, 27 = #36, 31 = #37, 29 = 이번 PR). 태그 v0.1.0~v0.9.0
 - 병합 끝난 작업 브랜치(로컬·원격에 남아 있음, 정리 가능): `feat/gptweb-*`, `fix/gptweb-35-*`, `docs/*`, `codex/table-metadata-jsonl-tags`
 
 ## 3. 구조
@@ -21,7 +21,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1~13, 16~27, 31, 35~38
+- **Done**: 1~13, 16~27, 29, 31, 35~38
 - **Cancelled**: 30 변경 알림
 - **Backlog(다음 순서)**: 28·29·31, 32~34 AI 분류(의존성 출처를 근거로 사용), 14·15
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
@@ -54,7 +54,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 527, server 1256, web 413 (E2E 92)
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 685, server 1302, web 430 (E2E 100)
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
@@ -81,7 +81,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 
 ## 10. 알려진 한계·위험 (주요)
 - Oracle은 실서버 검증 없음(수용 테스트·fixture는 준비됨, `GPTDBA_TEST_ORACLE_URL` 설정 시 실행). 결과·DB별 차이: `docs/acceptance/gptweb-22-results.md`
-- stage MariaDB에 테스트 전용 계정 `gptdba_it`(권한 `gptdba\_test\_%`만, URL은 .env `GPTDBA_TEST_MARIADB_ADMIN_URL`). 필요 없으면 `DROP USER 'gptdba_it'@'%'`
+- stage MariaDB에 테스트 전용 계정 `gptdba_it`(2026-10-23 비밀번호 교체 — E2E 작업 중 콘솔 노출)(권한 `gptdba\_test\_%`만, URL은 .env `GPTDBA_TEST_MARIADB_ADMIN_URL`). 필요 없으면 `DROP USER 'gptdba_it'@'%'`
 - 의미 검색: 유사도 하한 0.15는 객체 30개 평가로 정함(큰 스키마에서 정밀도 재측정 필요, 평가에 정밀도 지표 없음). 관계 라벨은 아직 임베딩 입력에 없음. 대기 인스턴스에서의 overlay 수정은 다음 워커 스윕(5분)에 반영. 질의 임베딩으로 검색당 약 +200ms
 - overlay: 태그는 모두 사람이 확정한 태그(AI 추천/확정 상태는 GPTWEB-32~34). 관계 검증과 쓰기 사이에 수집 게시가 끼면 사라진 열을 가리키는 관계가 생길 수 있음(허용된 상태와 같음). overlay 삭제는 검색 재조정이 고치지 않음(다음 수집 때 반영). 레거시 가져오기에서 같은 열 쌍·다른 라벨 가상 FK는 이제 거절됨
 - ERD: ELK는 메인 스레드(별도 청크 1.4MB, 필요할 때만 로드). 추론 FK(`inferred`)는 미구현. 다이어그램 이름 바꾸기 UI 없음. 비소유자 레이아웃은 세션 저장소에만(복제하면 편집). 관계 수가 수만이면 그래프 요청마다 전체 관계 읽기가 부담
@@ -94,6 +94,7 @@ npm run eval:semantic -w @gptdba/server                                      # �
 - 앱 DB 접속은 TLS(운영 verify-full + 고정 CA `GPTDBA_DATABASE_SSL_CA`, 로컬 verify-ca, `docs/runbooks/deploy.md`). 원본 테스트 DB dev.devfor.link는 서버 TLS 꺼짐
 - 패스키(GPTWEB-38): 운영 `GPTDBA_REQUIRE_PASSKEY=true`. 패스키가 생긴 사용자는 비밀번호 로그인 거부(401 PASSKEY_REQUIRED). 첫 등록은 비밀번호를 믿는다(비밀번호를 아는 사람이 먼저 등록 가능). 분실 복구 = 관리자 "패스키 모두 삭제" 또는 CLI `npm run user:reset-passkeys -w @gptdba/server -- --login <id>`(`docs/runbooks/deploy.md`). 패스키 세션은 그 자격증명에 FK로 묶여 삭제 시 함께 끝남
 - 환경 비교(GPTWEB-27): 같은 DB 종류끼리만, 스키마 이름 매핑만(객체 이름 매핑 없음), 기본으로 주석·열 순서 무시. PostgreSQL 어댑터 dataType에 정밀도가 없어 numeric(10,2)↔(12,2) 차이는 안 보임. API 토큰·MCP로는 접근 불가(후속)
+- 민감정보(GPTWEB-29): 열 이름·주석만으로 탐지(행 데이터 미사용), 확정·오탐 제외는 결정 API로만(개인정보 체크박스도 이 API). 미리보기는 확정 열을 서버에서 가림(연결 admin만 원값), 뷰는 의존성을 따라 같은 이름 열을 가림 — 별칭으로 이름을 바꾼 뷰 열은 자동으로 못 잡음(뷰 열을 직접 확정)
 - 수집기는 단일 active 인스턴스(advisory lease). 로그인 시도 제한은 프로세스 메모리 → 다중 인스턴스 시 공유 저장소 필요
 - 개인 API 토큰(GPTWEB-26): 읽기 전용(연결 read GET + /mcp), 미리보기·쓰기·관리 불가, SHA-256 해시만 저장, 최대 20개·1~365일. OAuth MCP 인가는 미구현. `/api`·`/mcp`는 Sablier blocking 라우터(`gptdba-api`, Traefik `sablier-gptdba-blocking@file`)
 - 감사 로그(GPTWEB-31): 모든 API 라우트를 분류(새 라우트 미분류 시 테스트 실패), 값 미기록, 보존 `GPTDBA_AUDIT_RETENTION_DAYS`(기본 365). append-only는 트리거로 막지만 앱 role이 하나라 위조 가능(GUC·트리거 비활성) → 별도 감사 role 분리가 후속. OIDC 미구현

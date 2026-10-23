@@ -217,3 +217,47 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
     );
   });
 });
+
+describe.skipIf(!hasTestDatabase)("migration 0008: sensitive column decisions (GPTWEB-29)", () => {
+  it("moves existing personal_info=true overlays to confirmed/other and leaves the others undecided", async () => {
+    const { copyFileSync, readdirSync } = await import("node:fs");
+    const { bundledMigrationsDir } = await import("../src/store/postgres/migrate");
+    const t = await freshSchema();
+    try {
+      const upTo7 = mkdtempSync(join(tmpdir(), "gptdba-mig7-"));
+      for (const file of readdirSync(bundledMigrationsDir()).filter((name) => /^000[1-7]_/.test(name))) {
+        copyFileSync(join(bundledMigrationsDir(), file), join(upTo7, file));
+      }
+      await runMigrations(t.pool, { schema: t.schema, migrationsDir: upTo7 });
+      const conn = await t.pool.query(
+        `insert into "${t.schema}".connections (name, adapter_id, host, port, database_name, username) values ('c', 'postgres', 'h', 5432, 'd', 'u') returning id`,
+      );
+      const cid = conn.rows[0].id as string;
+      const user = await t.pool.query(`insert into "${t.schema}".users (login, display_name) values ('editor', 'Editor') returning id`);
+      await t.pool.query(
+        `insert into "${t.schema}".column_overlays (connection_id, column_key, object_key, personal_info, updated_by) values
+           ($1, 'column:a.t.pii', 'table:a.t', true, $2), ($1, 'column:a.t.plain', 'table:a.t', false, $2)`,
+        [cid, user.rows[0].id],
+      );
+
+      const result = await runMigrations(t.pool, { schema: t.schema });
+      expect(result.applied).toEqual([8]);
+
+      const rows = await t.pool.query(
+        `select column_key, personal_info, sensitive_status, sensitive_category, sensitive_decided_by, sensitive_decided_at is not null as decided from "${t.schema}".column_overlays order by column_key`,
+      );
+      expect(rows.rows).toEqual([
+        { column_key: "column:a.t.pii", personal_info: true, sensitive_status: "confirmed", sensitive_category: "other", sensitive_decided_by: user.rows[0].id, decided: true },
+        { column_key: "column:a.t.plain", personal_info: false, sensitive_status: null, sensitive_category: null, sensitive_decided_by: null, decided: false },
+      ]);
+      await expect(
+        t.pool.query(`update "${t.schema}".column_overlays set sensitive_status = 'confirmed', sensitive_category = null where column_key = 'column:a.t.plain'`),
+      ).rejects.toThrow();
+      await expect(
+        t.pool.query(`update "${t.schema}".column_overlays set sensitive_status = 'maybe', sensitive_category = 'other' where column_key = 'column:a.t.plain'`),
+      ).rejects.toThrow();
+    } finally {
+      await t.drop();
+    }
+  });
+});

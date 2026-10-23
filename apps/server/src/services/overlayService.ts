@@ -232,7 +232,6 @@ export class OverlayService {
           {
             ...(body.comment === undefined ? {} : { comment: body.comment }),
             ...(body.note === undefined ? {} : { note: body.note }),
-            ...(body.personalInfo === undefined ? {} : { personalInfo: body.personalInfo }),
             ...(body.encrypted === undefined ? {} : { encrypted: body.encrypted }),
           },
           body.expectedVersion,

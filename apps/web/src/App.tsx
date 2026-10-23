@@ -16,6 +16,7 @@ import { CompareForm } from "./pages/compare/CompareForm";
 import { CompareList } from "./pages/compare/CompareList";
 import { ComparePage } from "./pages/compare/ComparePage";
 import { ChangesPage } from "./pages/changes/ChangesPage";
+import { SensitivePage } from "./pages/sensitive/SensitivePage";
 import { PasskeyEnroll } from "./pages/PasskeyEnroll";
 import { useMe } from "./queries";
 import { Login } from "./pages/Login";
@@ -104,6 +105,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="d" element={<DiagramList />} />
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />
+              <Route path="sensitive" element={<SensitivePage />} />
               <Route path="changes" element={<ChangesPage />} />
               <Route path="settings" element={<ConnectionSettings />} />
             </Route>

@@ -522,13 +522,15 @@ async function importColumns(context: Context, columns: LegacyColumnOverlay[]): 
     const input = {
       ...(legacy.comment ? { comment: legacy.comment } : {}),
       ...(legacy.note ? { note: legacy.note } : {}),
-      ...(legacy.personalInfo !== undefined ? { personalInfo: legacy.personalInfo } : {}),
+      // The legacy flag is a decision: true becomes confirmed/other here, explicitly (general writes ignore personalInfo).
+      ...(legacy.personalInfo === true ? { sensitive: { status: "confirmed" as const, category: "other" as const } } : {}),
       ...(legacy.encrypted !== undefined ? { encrypted: legacy.encrypted } : {}),
     };
-    const expected = mergeColumnOverlay(undefined, input, objectId);
+    // The decision time/decider of a derived "confirmed" (from personalInfo) is when the import ran: not compared.
+    const { sensitiveDecidedAt: _expectedAt, sensitiveDecidedBy: _expectedBy, ...expected } = mergeColumnOverlay(undefined, input, objectId);
     const existing = await deps.overlays.getColumnOverlay(report.connectionId, key);
     if (existing) {
-      const { columnId: _id, updatedAt: _at, ...stored } = existing.value;
+      const { columnId: _id, updatedAt: _at, sensitiveDecidedAt: _storedAt, sensitiveDecidedBy: _storedBy, ...stored } = existing.value;
       compare(context, counts, "column", key, isDeepStrictEqual(json(expected), json({ ...stored, personalInfo: stored.personalInfo ?? false, encrypted: stored.encrypted ?? false })));
     } else if (options.dryRun) {
       counts.imported += 1;

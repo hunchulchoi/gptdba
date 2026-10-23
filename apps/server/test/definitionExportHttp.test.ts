@@ -178,7 +178,8 @@ describe.each(kinds)("definition export over HTTP (%s)", (kind) => {
       put = await request(s, "PUT", `/connections/${cid}/overlays/objects/${enc(T(1))}`, { cookie: root, body: { expectedVersion: put.body.current.version, ...body } });
     }
     expect(put.status, JSON.stringify(put.body)).toBe(200);
-    expect((await request(s, "PUT", `/connections/${cid}/overlays/columns/${enc(C(1, "note"))}`, { cookie: root, body: { objectId: T(1), expectedVersion: null, comment: "팀 열 설명", personalInfo: true, encrypted: true } })).status).toBe(200);
+    expect((await request(s, "PUT", `/connections/${cid}/overlays/columns/${enc(C(1, "note"))}`, { cookie: root, body: { objectId: T(1), expectedVersion: null, comment: "팀 열 설명", encrypted: true } })).status).toBe(200);
+    expect((await request(s, "POST", `/connections/${cid}/sensitive/decisions`, { cookie: root, body: { items: [{ objectId: T(1), columnId: C(1, "note"), decision: "confirm", category: "other", expectedVersion: 1 }] } })).body.results[0].ok).toBe(true);
     const rel = await request(s, "POST", `/connections/${cid}/overlays/relations`, {
       cookie: root,
       body: { relationType: "virtual_fk", sourceTableId: T(1), sourceColumnId: C(1, "note"), targetTableId: T(0), targetColumnId: C(0, "note"), label: "메모 참조" },
@@ -190,7 +191,7 @@ describe.each(kinds)("definition export over HTTP (%s)", (kind) => {
       expect(md, text).toContain(text);
     }
     const noteRow = md.split("\n").find((line) => line.startsWith("| 3 | note |"))!;
-    expect(noteRow.split(" | ").slice(-2)).toEqual(["Y", "Y |"]);
+    expect(noteRow.split(" | ").slice(-2)).toEqual(["기타", "Y |"]); // personalInfo is a confirmed decision of category other (GPTWEB-29)
   });
 
   it("pins ?collection= to an older collection", async () => {

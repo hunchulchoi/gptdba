@@ -1,3 +1,4 @@
+import { ConfirmedBadge } from "./sensitive/sensitiveParts";
 import { Link, useSearchParams } from "react-router";
 import { Loading, QueryError, isStatus } from "../components/QueryError";
 import { kindLabels, messages, reasonLabels, semanticMessages as sm } from "../i18n/messages";
@@ -139,6 +140,15 @@ export function SearchPage() {
                 <span className="badge">{kindLabels[h.object.kind] ?? h.object.kind}</span> <span className="muted">{h.object.schemaName}</span>
               </div>
               {h.object.comment ? <div className="muted">{h.object.comment}</div> : null}
+              {h.sensitiveColumns && h.sensitiveColumns.length > 0 ? (
+                <div>
+                  {h.sensitiveColumns.map((c) => (
+                    <span key={c.columnId}>
+                      <span className="muted">{c.name}</span> <ConfirmedBadge category={c.category} />{" "}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <ul className="reasons" aria-label={messages.searchReasonLabel}>
                 {h.reasons.map((r, i) => (
                   <li key={i}>

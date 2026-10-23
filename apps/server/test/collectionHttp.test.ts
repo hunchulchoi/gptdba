@@ -77,6 +77,8 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       "GET /connections/:cid/graph": "read",
       "GET /connections/:cid/objects/:oid/ddl": "read",
       "GET /connections/:cid/objects/:oid/preview": "preview",
+      "GET /connections/:cid/sensitive": "read",
+      "POST /connections/:cid/sensitive/decisions": "edit",
     });
   });
 
@@ -365,7 +367,7 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       }
       const existing = await s.overlays.getObjectOverlay(cid, "table:public.t0");
       await s.overlays.putObjectOverlay(cid, "table:public.t0", { comment: "Team note", tags: ["core"], usageStatus: "active" }, existing?.version ?? null);
-      await s.overlays.putColumnOverlay(cid, "column:public.t0.note", { comment: "Free text", personalInfo: true }, null, { objectId: "table:public.t0" });
+      await s.overlays.putColumnOverlay(cid, "column:public.t0.note", { comment: "Free text", sensitive: { status: "confirmed", category: "other" } }, null, { objectId: "table:public.t0" });
       const merged = await get(`/objects/${T0}`);
       expect(merged.body.overlay).toMatchObject({ version: (existing?.version ?? 0) + 1, comment: "Team note", tags: ["core"], usageStatus: "active" });
       expect(merged.body.effectiveComment).toBe("Team note");

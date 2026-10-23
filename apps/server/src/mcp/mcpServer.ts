@@ -149,7 +149,7 @@ export function createMcpServer(deps: McpToolDeps, actor: AuthUser, call: McpCal
   tool(
     "get_object",
     "Get object details",
-    "Everything known about one object: summary, team description/note/tags (overlay), columns with their team comments and personal-data flags, primary and foreign keys, indexes, and the team's virtual relations.",
+    "Everything known about one object: summary, team description/note/tags (overlay), columns with their team comments and sensitivity (sensitive: the team's confirmed or dismissed decision with its category; candidate: a name/comment-based suggestion nobody has decided yet), primary and foreign keys, indexes, and the team's virtual relations.",
     { connectionId, objectId },
     async (args) => {
       const id = cid(args.connectionId);

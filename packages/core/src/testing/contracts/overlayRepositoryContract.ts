@@ -14,7 +14,7 @@ export interface OverlayRepositoryHarness {
   cleanup?(): Promise<void>;
 }
 
-const LABELS = ["create", "stale", "merge", "usage", "iso-A", "iso-B", "history", "tags", "delete", "column", "relation", "recollect", "limits", "objhistory", "vfk"];
+const LABELS = ["create", "stale", "merge", "usage", "iso-A", "iso-B", "history", "tags", "delete", "column", "relation", "recollect", "limits", "objhistory", "vfk", "sensitive"];
 const UUID = "6f1c1c1e-4a9b-4c1d-8f0e-0a1b2c3d4e5f";
 
 /**
@@ -254,7 +254,7 @@ export function describeOverlayRepositoryContract(name: string, makeRepo: () => 
 
     describe("column overlays", () => {
       it("creates, merges, lists by object, locks versions and deletes", async () => {
-        const created = await repo.putColumnOverlay(cid("column"), "column:orders.email", { comment: "mail", personalInfo: true }, null, { objectId: "table:orders" });
+        const created = await repo.putColumnOverlay(cid("column"), "column:orders.email", { comment: "mail", sensitive: { status: "confirmed", category: "other" } }, null, { objectId: "table:orders" });
         expect(created).toMatchObject({
           connectionId: cid("column"),
           version: 1,
@@ -273,12 +273,71 @@ export function describeOverlayRepositoryContract(name: string, makeRepo: () => 
 
         const history = await repo.listHistory(cid("column"), { targetType: "column", targetKey: "column:orders.email" });
         expect(history.map((h) => h.action)).toEqual(["update", "create"]);
-        expect(history[0]?.before).toEqual({ objectId: "table:orders", comment: "mail", personalInfo: true, encrypted: false });
+        // personalInfo is a decision since GPTWEB-29: confirmed / other, with when (no user: unattributed write).
+        expect(history[0]?.before).toEqual({ objectId: "table:orders", comment: "mail", personalInfo: true, encrypted: false, sensitiveStatus: "confirmed", sensitiveCategory: "other", sensitiveDecidedAt: expect.any(String) });
 
         await expect(repo.deleteColumnOverlay(cid("column"), "column:orders.email", 1)).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
         await repo.deleteColumnOverlay(cid("column"), "column:orders.email", 2);
         expect(await repo.getColumnOverlay(cid("column"), "column:orders.email")).toBeUndefined();
         await expect(repo.deleteColumnOverlay(cid("column"), "column:orders.email", 2)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      });
+    });
+
+    describe("sensitive decisions (GPTWEB-29)", () => {
+      const at = { objectId: "table:orders" };
+
+      it("confirms, dismisses and clears a column, syncs personalInfo and records who decided", async () => {
+        const confirmed = await repo.putColumnOverlay(cid("sensitive"), "column:orders.email", { sensitive: { status: "confirmed", category: "email" } }, null, { ...at, actor: { source: "user", userId } });
+        expect(confirmed.version).toBe(1);
+        expect(confirmed.value).toMatchObject({ sensitiveStatus: "confirmed", sensitiveCategory: "email", sensitiveDecidedBy: userId, personalInfo: true });
+        expect(typeof confirmed.value.sensitiveDecidedAt).toBe("string");
+
+        const dismissed = await repo.putColumnOverlay(cid("sensitive"), "column:orders.email", { sensitive: { status: "dismissed", category: "email" } }, 1, { ...at, actor: { source: "user", userId } });
+        expect(dismissed.value).toMatchObject({ sensitiveStatus: "dismissed", sensitiveCategory: "email", personalInfo: false });
+
+        const cleared = await repo.putColumnOverlay(cid("sensitive"), "column:orders.email", { sensitive: null }, 2, { ...at, actor: { source: "user", userId } });
+        expect(cleared.value.sensitiveStatus).toBeUndefined();
+        expect(cleared.value.sensitiveCategory).toBeUndefined();
+        expect(cleared.value.sensitiveDecidedBy).toBeUndefined();
+        expect(cleared.value.personalInfo).toBe(false);
+
+        const history = await repo.listHistory(cid("sensitive"), { targetType: "column", targetKey: "column:orders.email" });
+        expect(history.map((h) => h.action)).toEqual(["update", "update", "create"]);
+        expect(history[1]).toMatchObject({ before: { sensitiveStatus: "confirmed", sensitiveCategory: "email" }, after: { sensitiveStatus: "dismissed", sensitiveCategory: "email", sensitiveDecidedBy: userId }, actor: { userId } });
+        expect(history[0]?.before).toMatchObject({ sensitiveStatus: "dismissed" });
+        expect(history[0]?.after).not.toHaveProperty("sensitiveStatus");
+      });
+
+      it("keeps the decision on a later write that does not touch it and when the decision repeats", async () => {
+        const first = await repo.putColumnOverlay(cid("sensitive"), "column:orders.phone", { sensitive: { status: "confirmed", category: "phone" } }, null, { ...at, actor: { source: "user", userId } });
+        const note = await repo.putColumnOverlay(cid("sensitive"), "column:orders.phone", { note: "n" }, 1, at);
+        expect(note.value).toMatchObject({ sensitiveStatus: "confirmed", sensitiveCategory: "phone", sensitiveDecidedBy: userId, sensitiveDecidedAt: first.value.sensitiveDecidedAt, personalInfo: true });
+        const same = await repo.putColumnOverlay(cid("sensitive"), "column:orders.phone", { sensitive: { status: "confirmed", category: "phone" } }, 2, at);
+        expect(same.value.sensitiveDecidedAt).toBe(first.value.sensitiveDecidedAt);
+        expect(same.value.sensitiveDecidedBy).toBe(userId);
+      });
+
+      it("never lets a general write (personalInfo flag) create, change or clear a decision", async () => {
+        const on = await repo.putColumnOverlay(cid("sensitive"), "column:orders.memo", { personalInfo: true, note: "n" }, null, at);
+        expect(on.value.sensitiveStatus).toBeUndefined();
+        expect(on.value.personalInfo).toBe(false);
+
+        const typed = await repo.putColumnOverlay(cid("sensitive"), "column:orders.addr", { sensitive: { status: "confirmed", category: "address" } }, null, at);
+        const off = await repo.putColumnOverlay(cid("sensitive"), "column:orders.addr", { personalInfo: false, comment: "c" }, 1, at);
+        expect(off.value).toMatchObject({ sensitiveStatus: "confirmed", sensitiveCategory: "address", personalInfo: true, comment: "c" });
+        expect(off.value.sensitiveDecidedAt).toBe(typed.value.sensitiveDecidedAt);
+        const again = await repo.putColumnOverlay(cid("sensitive"), "column:orders.addr", { personalInfo: true }, 2, at);
+        expect(again.value).toMatchObject({ sensitiveCategory: "address", personalInfo: true });
+
+        await repo.putColumnOverlay(cid("sensitive"), "column:orders.zip", { sensitive: { status: "dismissed", category: "address" } }, null, at);
+        const flagOn = await repo.putColumnOverlay(cid("sensitive"), "column:orders.zip", { personalInfo: true }, 1, at);
+        expect(flagOn.value).toMatchObject({ sensitiveStatus: "dismissed", personalInfo: false });
+      });
+
+      it("rejects an unknown status or category", async () => {
+        await expect(repo.putColumnOverlay(cid("sensitive"), "column:orders.bad", { sensitive: { status: "maybe" as never, category: "email" } }, null, at)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+        await expect(repo.putColumnOverlay(cid("sensitive"), "column:orders.bad", { sensitive: { status: "confirmed", category: "nope" as never } }, null, at)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+        expect(await repo.getColumnOverlay(cid("sensitive"), "column:orders.bad")).toBeUndefined();
       });
     });
 

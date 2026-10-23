@@ -20,6 +20,9 @@ export function toColumnOverlayDto(stored: VersionedOverlay<ColumnMetadataOverla
     ...(stored.value.note === undefined ? {} : { note: stored.value.note }),
     personalInfo: stored.value.personalInfo ?? false,
     encrypted: stored.value.encrypted ?? false,
+    ...(stored.value.sensitiveStatus === undefined || stored.value.sensitiveCategory === undefined
+      ? {}
+      : { sensitive: { status: stored.value.sensitiveStatus, category: stored.value.sensitiveCategory } }),
     updatedAt: stored.value.updatedAt,
   };
 }

@@ -53,7 +53,8 @@ describe.each(kinds)("MCP endpoint (%s)", (kind) => {
     const objUrl = `/connections/${cid}/overlays/objects/${encodeURIComponent("table:public.t1")}`;
     const current = await request(s, "GET", `/connections/${cid}/objects/${encodeURIComponent("table:public.t1")}`, { cookie: root });
     expect((await request(s, "PUT", objUrl, { cookie: root, body: { expectedVersion: current.body.overlay?.version ?? null, comment: "orders of the shop", tags: ["core"] } })).status).toBe(200);
-    expect((await request(s, "PUT", `/connections/${cid}/overlays/columns/${encodeURIComponent("column:public.t1.note")}`, { cookie: root, body: { objectId: "table:public.t1", expectedVersion: null, personalInfo: true, comment: "free text" } })).status).toBe(200);
+    expect((await request(s, "PUT", `/connections/${cid}/overlays/columns/${encodeURIComponent("column:public.t1.note")}`, { cookie: root, body: { objectId: "table:public.t1", expectedVersion: null, comment: "free text" } })).status).toBe(200);
+    expect((await request(s, "POST", `/connections/${cid}/sensitive/decisions`, { cookie: root, body: { items: [{ objectId: "table:public.t1", columnId: "column:public.t1.note", decision: "confirm", category: "other", expectedVersion: 1 }] } })).body.results[0].ok).toBe(true);
     const reader = await createUser(s, {});
     user = reader;
     await s.grants.grant(cid, { userId: reader.id, level: "read", canPreview: true }, null);
@@ -171,7 +172,7 @@ describe.each(kinds)("MCP endpoint (%s)", (kind) => {
       expect(d.overlay).toMatchObject({ comment: "orders of the shop", tags: ["core"] });
       expect(d.effectiveComment).toBe("orders of the shop");
       expect(d.columns.map((c: { name: string }) => c.name)).toEqual(["id", "ref_id", "note"]);
-      expect(d.columns.find((c: { name: string }) => c.name === "note")).toMatchObject({ overlay: { personalInfo: true, comment: "free text" }, effectiveComment: "free text" });
+      expect(d.columns.find((c: { name: string }) => c.name === "note")).toMatchObject({ overlay: { personalInfo: true, comment: "free text" }, effectiveComment: "free text", sensitive: { status: "confirmed", category: "other" } });
       expect(d.primaryKeys).toHaveLength(1);
       expect(d.foreignKeys.length).toBeGreaterThan(0);
       expect(d.indexes).toHaveLength(1);

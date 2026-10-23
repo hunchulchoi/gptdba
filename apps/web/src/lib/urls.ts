@@ -67,5 +67,6 @@ export const urls = {
     const q = params.toString();
     return `/c/${enc(cid)}/changes${q ? `?${q}` : ""}`;
   },
+  sensitive: (cid: string) => `/c/${enc(cid)}/sensitive`,
   object: (cid: string, oid: string, col?: string | null) => withCollection(`/c/${enc(cid)}/o/${enc(oid)}`, col),
 };

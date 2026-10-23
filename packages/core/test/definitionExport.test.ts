@@ -69,7 +69,7 @@ function rich(): DefinitionExportInput {
       columns: { "column:sales.customers.id": "id", "column:hr.employees.id": "id", "column:sales.orders.id": "id", "column:sales.orders.customer_id": "customer_id" },
     },
     objectOverlays: { [orders.id]: { version: 1, comment: "주문 팀설명", note: "메모", tags: ["핵심", "b"], usageStatus: "active", updatedAt: "x" } },
-    columnOverlays: { "column:sales.orders.customer_id": { version: 1, comment: "팀 고객", personalInfo: true, encrypted: false, updatedAt: "x" }, "column:sales.orders.id": { version: 1, personalInfo: false, encrypted: true, updatedAt: "x" } },
+    columnOverlays: { "column:sales.orders.customer_id": { version: 1, comment: "팀 고객", personalInfo: true, sensitive: { status: "confirmed", category: "phone" }, encrypted: false, updatedAt: "x" }, "column:sales.orders.id": { version: 1, personalInfo: false, sensitive: { status: "dismissed", category: "email" }, encrypted: true, updatedAt: "x" } },
     relations: [
       { id: "r1", relationType: "virtual_fk", sourceTableId: orders.id, sourceColumnId: "column:sales.orders.customer_id", targetTableId: employees.id, targetColumnId: "column:hr.employees.id", label: "담당자", createdAt: "x", updatedAt: "x" },
       { id: "r2", relationType: "semantic", sourceTableId: orders.id, targetTableId: employees.id, label: "무시", createdAt: "x", updatedAt: "x" },
@@ -134,10 +134,10 @@ describe("buildDefinitionDocument", () => {
 
   it("builds column rows in ordinal order with PK, FK, virtual FK, index and flags", () => {
     const { columns } = buildDefinitionDocument(rich()).sections[2];
-    expect(columns.headers).toEqual(["No", "열 이름", "데이터 타입", "NULL 허용", "기본값", "PK", "FK", "인덱스", "DB 주석", "팀 설명", "팀 메모", "개인정보", "암호화"]);
+    expect(columns.headers).toEqual(["No", "열 이름", "데이터 타입", "NULL 허용", "기본값", "PK", "FK", "인덱스", "DB 주석", "팀 설명", "팀 메모", "민감정보", "암호화"]);
     expect(columns.rows).toEqual([
       [1, "id", "integer", "N", "nextval('s')", 1, "", "orders_uq (UQ)", "a|b", "", "", "", "Y"],
-      [2, "customer_id", "integer", "Y", "", "", "→ sales.customers.id, → hr.employees.id (가상)", "orders_cust_idx, orders_uq (UQ)", "고객 번호\n(FK)", "팀 고객", "", "Y", ""],
+      [2, "customer_id", "integer", "Y", "", "", "→ sales.customers.id, → hr.employees.id (가상)", "orders_cust_idx, orders_uq (UQ)", "고객 번호\n(FK)", "팀 고객", "", "전화번호", ""],
     ]);
   });
 

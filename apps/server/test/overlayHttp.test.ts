@@ -229,14 +229,14 @@ describe.each(kinds)("team overlay editing over HTTP (%s)", (kind) => {
     it("survives re-collection of the same object id", async () => {
       const cid = await newConnection();
       await putObject(cid, root, t(1), { expectedVersion: null, comment: "Team wording", tags: ["keep"] });
-      await request(s, "PUT", colUrl(cid, col(1, "note")), { cookie: root, body: { objectId: t(1), expectedVersion: null, comment: "col text", personalInfo: true } });
+      await request(s, "PUT", colUrl(cid, col(1, "note")), { cookie: root, body: { objectId: t(1), expectedVersion: null, comment: "col text" } });
       await collect(cid, fixture());
       const detail = await request(s, "GET", `/connections/${cid}/objects/${enc(t(1))}`, { cookie: root });
       expect(detail.body.overlay).toMatchObject({ version: 1, comment: "Team wording", tags: ["keep"] });
       expect(detail.body.effectiveComment).toBe("Team wording");
       const columns = await request(s, "GET", `/connections/${cid}/objects/${enc(t(1))}/columns`, { cookie: root });
       const note = columns.body.columns.find((c: { name: string }) => c.name === "note");
-      expect(note.overlay).toMatchObject({ comment: "col text", personalInfo: true });
+      expect(note.overlay).toMatchObject({ comment: "col text", personalInfo: false });
       expect(note.effectiveComment).toBe("col text");
     });
   });
@@ -256,11 +256,11 @@ describe.each(kinds)("team overlay editing over HTTP (%s)", (kind) => {
     it("writes with versions, shows in the column list and reports conflicts with the current value", async () => {
       const cid = await newConnection();
       const id = col(0, "note");
-      const created = await request(s, "PUT", colUrl(cid, id), { cookie: root, body: { objectId: t(0), expectedVersion: null, comment: "c", personalInfo: true, encrypted: false } });
+      const created = await request(s, "PUT", colUrl(cid, id), { cookie: root, body: { objectId: t(0), expectedVersion: null, comment: "c", personalInfo: true, encrypted: false } }); // the legacy flag is ignored on this path
       expect(created.status).toBe(200);
-      expect(created.body.overlay).toMatchObject({ version: 1, comment: "c", personalInfo: true, encrypted: false });
+      expect(created.body.overlay).toMatchObject({ version: 1, comment: "c", personalInfo: false, encrypted: false });
       const kept = await request(s, "PUT", colUrl(cid, id), { cookie: root, body: { objectId: t(0), expectedVersion: 1, encrypted: true } });
-      expect(kept.body.overlay).toMatchObject({ version: 2, comment: "c", personalInfo: true, encrypted: true });
+      expect(kept.body.overlay).toMatchObject({ version: 2, comment: "c", personalInfo: false, encrypted: true });
       const stale = await request(s, "PUT", colUrl(cid, id), { cookie: root, body: { objectId: t(0), expectedVersion: 1, comment: "mine" } });
       expect(stale.status).toBe(409);
       expect(stale.body.current).toMatchObject({ version: 2, comment: "c" });

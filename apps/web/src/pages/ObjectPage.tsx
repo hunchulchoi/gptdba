@@ -14,7 +14,9 @@ import { ObjectChangesTab } from "./changes/ObjectChangesTab";
 import { HistoryTab } from "./overlay/HistoryTab";
 import { ObjectOverlayEditor } from "./overlay/ObjectOverlayEditor";
 import { RelationsSection } from "./overlay/RelationsSection";
-import { useCollectionParam, useColumns, useDdl, useIndexes, useKeys, useObject, useRegisterTab } from "../queries";
+import { PreviewTab } from "./sensitive/PreviewTab";
+import { sensitiveMessages } from "../i18n/messages";
+import { useCollectionParam, useLevel, useMe, useColumns, useDdl, useIndexes, useKeys, useObject, useRegisterTab } from "../queries";
 import { useRouteIds } from "../routeIds";
 
 const tabLabels: Record<ObjectTab, string> = {
@@ -36,6 +38,8 @@ export function ObjectPage() {
   const col = useCollectionParam();
   const [params] = useSearchParams();
   const detail = useObject(cid, oid, col);
+  const me = useMe();
+  const levelOf = useLevel(cid);
   // Overlay writes target the latest collection; a past snapshot is read-only.
   const canEdit = useCanEdit(cid) && col === undefined;
   useRegisterTab(detail.data?.object.name);
@@ -52,8 +56,10 @@ export function ObjectPage() {
     );
   }
   const { object } = detail.data;
-  const tab = resolveTab(object.kind, params.get("tab"));
-  const tabHref = (t: ObjectTab) => {
+  // Row preview (needs the preview grant) is an extra tab on tables and views.
+  const canPreview = RELATIONAL_KINDS.includes(object.kind) && (levelOf === "admin" || (me.data?.connections.some((c) => c.connectionId.toLowerCase() === cid.toLowerCase() && c.canPreview) ?? false));
+  const tab: ObjectTab | "preview" = params.get("tab") === "preview" && canPreview ? "preview" : resolveTab(object.kind, params.get("tab"));
+  const tabHref = (t: ObjectTab | "preview") => {
     const next = new URLSearchParams(params);
     next.set("tab", t);
     return `?${next.toString()}`;
@@ -80,9 +86,15 @@ export function ObjectPage() {
             {tabLabels[t]}
           </Link>
         ))}
+        {canPreview ? (
+          <Link to={tabHref("preview")} className={tab === "preview" ? "active" : undefined} aria-current={tab === "preview" ? "page" : undefined}>
+            {sensitiveMessages.previewTab}
+          </Link>
+        ) : null}
       </nav>
       {tab === "overview" ? <Overview cid={cid} oid={oid} col={col} data={detail.data} canEdit={canEdit} /> : null}
       {tab === "columns" ? <ColumnsTab cid={cid} oid={oid} col={col} canEdit={canEdit} /> : null}
+      {tab === "preview" ? <PreviewTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "keys" ? <KeysTab cid={cid} oid={oid} col={col} canEdit={canEdit} openAdd={params.get("addRelation") === "1"} /> : null}
       {tab === "indexes" ? <IndexesTab cid={cid} oid={oid} col={col} /> : null}
       {tab === "ddl" ? <DdlTab cid={cid} oid={oid} col={col} /> : null}
