@@ -41,6 +41,7 @@ import { ClassificationWorker } from "./classification/classificationWorker";
 import { OpenAiClassificationProvider } from "./classification/openAiClassificationProvider";
 import { ClassificationService } from "./services/classificationService";
 import { EvidenceService } from "./services/evidenceService";
+import { loadPreviewConfig } from "./previewConfig";
 import { SourceService } from "./services/sourceService";
 import { PostgresClassificationStore } from "./store/postgres/postgresClassificationStore";
 import { SemanticService } from "./services/semanticService";
@@ -139,6 +140,7 @@ async function main(): Promise<void> {
   });
   // AI classification (GPTWEB-33): without OPENAI_API_KEY, or with GPTDBA_AI_CLASSIFICATION=off, there is no provider and no
   // worker, and nothing is ever sent. Stored recommendations stay readable and decidable.
+  const previewConfig = loadPreviewConfig(process.env);
   const classificationConfig = loadClassificationConfig(process.env);
   // GPTDBA_CLASSIFICATION_PROVIDER=fake is a test-only hook (browser E2E); refused in production. The server-wide switch beats it.
   const fakeClassifier = fakeClassificationFromEnv(process.env);
@@ -278,6 +280,7 @@ async function main(): Promise<void> {
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),
       sourceTimeoutMs: positiveInt("GPTDBA_SOURCE_TIMEOUT_MS", 30_000),
       maxConcurrentSourceCalls: positiveInt("GPTDBA_SOURCE_CONCURRENCY", 8),
+      preview: previewConfig,
     },
     auth: {
       authProvider: new PasswordAuthProvider({ users }),

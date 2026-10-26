@@ -54,6 +54,9 @@ export interface SourceServiceDeps {
   testTimeoutMs?: number;
   sourceTimeoutMs?: number;
   maxConcurrent?: number;
+  /** GPTWEB-14: server-wide preview switch (default on) and row cap (default MAX_PREVIEW_LIMIT). */
+  previewEnabled?: boolean;
+  previewMaxRows?: number;
 }
 
 const HTTP_STATUS: Record<string, number> = { AUTHENTICATION_FAILED: 503, CONNECTION_FAILED: 503, TIMEOUT: 503, CANCELLED: 503, QUERY_FAILED: 502 };
@@ -153,6 +156,9 @@ export class SourceService {
 
   async preview(actor: AuthUser, connectionId: string, objectId: string, limit: number, collectionId?: string, signal?: AbortSignal): Promise<PreviewResponse> {
     const access = await this.deps.permissions.assert(actor.id, connectionId, "preview");
+    if (this.deps.previewEnabled === false) {
+      throw new HttpApiError(409, "PREVIEW_DISABLED", "Row preview is turned off on this server");
+    }
     const { ref, kind, resolvedCollectionId } = await this.resolve(connectionId, objectId, collectionId);
     if (!isRelationalKind(kind)) {
       throw new UnsupportedCapabilityError("preview", `data preview for ${kind}`);
@@ -162,7 +168,7 @@ export class SourceService {
     const timeoutMs = this.deps.sourceTimeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
     // Resolved before the source is touched; a failure here fails the request instead of letting raw values through.
     const hidden = access.level === "admin" ? new Set<string>() : await this.sensitiveColumnNames(connectionId, objectId, resolvedCollectionId, kind);
-    const request = { schemaName: ref.schemaName, tableName: ref.objectName, limit: Math.min(Math.max(1, Math.trunc(limit)), MAX_PREVIEW_LIMIT) };
+    const request = { schemaName: ref.schemaName, tableName: ref.objectName, limit: Math.min(Math.max(1, Math.trunc(limit)), Math.min(this.deps.previewMaxRows ?? MAX_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT)) };
     const data = await this.call(() =>
       withOperationContext({ signal, timeoutMs }, (inner) => adapter.previewData!(specFor(record), credentialsFor(record, password), request, { signal: inner, timeoutMs }), "previewData"),
     );

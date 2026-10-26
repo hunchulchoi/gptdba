@@ -177,7 +177,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         await audit.sink.close(); // queued events are written before the process goes away
       });
     }
-    registerAuth(app, deps.auth);
+    registerAuth(app, { ...deps.auth, previewEnabled: deps.auth.previewEnabled ?? deps.collections?.preview?.enabled });
     registerAdminRoutes(app, deps.auth, { adapters: deps.collections?.adapters });
     if (audit) {
       registerAuditRoutes(app, audit);

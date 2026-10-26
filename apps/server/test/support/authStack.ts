@@ -132,6 +132,8 @@ export interface StackOptions {
   runner?: CollectionRunnerOptions;
   testTimeoutMs?: number;
   sourceTimeoutMs?: number;
+  /** GPTWEB-14: server-wide preview switch and row cap. */
+  preview?: { enabled?: boolean; maxRows?: number };
   /** Replaces the fake adapter registry (end-to-end tests with the real adapters). */
   adapters?: AdapterRegistry;
   collectorStatus?: () => "active" | "standby";
@@ -318,6 +320,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       search: { service: new SearchService([searchBackend, ...(embedding && pg ? [new PostgresVectorSearchBackend(pg.pool, embedding.provider, { schema: pg.schema, ...(embedding.minSimilarity === undefined ? {} : { minSimilarity: embedding.minSimilarity }) })] : [])]), indexedCollectionId: (id) => searchStore.indexedCollectionId(id) },
       testTimeoutMs: options.testTimeoutMs,
       sourceTimeoutMs: options.sourceTimeoutMs,
+      preview: options.preview,
     },
     auth: {
       authProvider: { async authenticate(login, password) {
