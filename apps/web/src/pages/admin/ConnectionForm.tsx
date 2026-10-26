@@ -104,6 +104,16 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
     },
   });
 
+  // Probes the typed settings of a connection that is not saved yet; the password is kept out of the mutation variables.
+  const testSecret = useRef<string | undefined>(undefined);
+  const draftTest = useMutation({
+    gcTime: 0,
+    mutationFn: (body: Omit<ConnectionWriteBody, "name">) => api.testDraftConnection(testSecret.current === undefined ? body : { ...body, password: testSecret.current }),
+    onSettled: () => {
+      testSecret.current = undefined;
+    },
+  });
+
   if (adapters.isPending) return <Loading />;
   if (adapters.isError) return <QueryError error={adapters.error} onRetry={() => void adapters.refetch()} />;
   const list = adapters.data.adapters;
@@ -139,6 +149,27 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
     // Write-only secret: sent on create when typed, on edit only after [바꾸기] with a value.
     secret.current = password !== "" && (!editing || changePassword) ? password : undefined;
     save.mutate(body);
+  };
+
+  const runTest = () => {
+    const portNumber = Number(portText);
+    if (host.trim() === "" || databaseName.trim() === "" || username.trim() === "") {
+      setFormError(t.testNeedsFields);
+      return;
+    }
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      setFormError(t.portInvalid);
+      return;
+    }
+    const built = buildOptions(rows, hidden);
+    if (built.error) {
+      setFormError(built.error);
+      return;
+    }
+    setFormError(undefined);
+    testSecret.current = password !== "" ? password : undefined;
+    const hasOptions = built.options !== undefined && Object.keys(built.options).length > 0;
+    draftTest.mutate({ adapterId: effectiveId, host: host.trim(), port: portNumber, databaseName: databaseName.trim(), username: username.trim(), ...(hasOptions ? { options: built.options } : {}) });
   };
 
   const setRow = (i: number, patch: Partial<OptionRow>) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -235,7 +266,28 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
         <button type="submit" disabled={save.isPending}>
           {t.save}
         </button>
+        {!editing ? (
+          <>
+            <button type="button" onClick={runTest} disabled={draftTest.isPending}>
+              {draftTest.isPending ? t.testing : t.testButton}
+            </button>
+            <span className="muted">{t.testDraftNote}</span>
+          </>
+        ) : null}
       </p>
+      {!editing && draftTest.isSuccess ? (
+        <p data-testid="test-result" className={draftTest.data.ok ? "state-ok" : "state-error"} role="status">
+          {draftTest.data.ok ? t.testOk : t.testFail}
+          {` · ${draftTest.data.latencyMs}ms`}
+          {draftTest.data.ok && draftTest.data.serverVersion ? ` · ${draftTest.data.serverVersion}` : ""}
+          {draftTest.data.ok ? "" : ` · ${draftTest.data.message}`}
+        </p>
+      ) : null}
+      {!editing && draftTest.isError ? (
+        <p data-testid="test-result" role="alert" className="state-error">
+          {reasonOf(draftTest.error) ?? t.testError}
+        </p>
+      ) : null}
       {formError ? (
         <p role="alert" className="state-error">
           {formError}

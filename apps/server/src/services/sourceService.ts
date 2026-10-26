@@ -3,7 +3,10 @@ import {
   AuthUser,
   ConnectionRepository,
   ConnectionTestResponse,
+  ConnectionSpec,
   ConnectionTestResult,
+  Credentials,
+  ForbiddenError,
   DdlResponse,
   MetadataRepository,
   NotFoundError,
@@ -80,8 +83,27 @@ export class SourceService {
 
   async testConnection(actor: AuthUser, connectionId: string, signal?: AbortSignal): Promise<ConnectionTestResponse> {
     const { record, adapter, password } = await this.open(actor, connectionId, "collect");
-    const spec = specFor(record);
-    const credentials = credentialsFor(record, password);
+    return this.probe(adapter, specFor(record), credentialsFor(record, password), password, signal);
+  }
+
+  /**
+   * Probes settings that are not saved yet (the "new connection" form). Same rights as creating a connection (system admins),
+   * same gate, deadline and message sanitizing as `testConnection`. Nothing is stored and the password only lives in this call.
+   */
+  async testDraft(
+    actor: AuthUser,
+    draft: { adapterId: string; host: string; port: number; databaseName: string; username: string; options?: Record<string, unknown>; password?: string },
+    signal?: AbortSignal,
+  ): Promise<ConnectionTestResponse> {
+    if (!actor.isSystemAdmin) {
+      throw new ForbiddenError("system_admin");
+    }
+    const adapter = this.deps.adapters.require(draft.adapterId);
+    const password = draft.password ?? null;
+    return this.probe(adapter, specFor({ host: draft.host, port: draft.port, databaseName: draft.databaseName, options: draft.options ?? {} }), credentialsFor({ username: draft.username }, password), password, signal);
+  }
+
+  private async probe(adapter: DatabaseAdapter, spec: ConnectionSpec, credentials: Credentials, password: string | null, signal?: AbortSignal): Promise<ConnectionTestResponse> {
     const timeoutMs = this.deps.testTimeoutMs ?? DEFAULT_TEST_TIMEOUT_MS;
     const started = Date.now();
     let outcome: ConnectionTestResult;

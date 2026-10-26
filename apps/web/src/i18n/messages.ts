@@ -368,7 +368,9 @@ export const adminMessages = {
   testOk: "연결 성공",
   testFail: "연결 실패",
   testError: "테스트를 실행하지 못했습니다",
-  testBeforeSave: "저장한 뒤 연결 테스트를 할 수 있습니다",
+  testBeforeSave: "저장하기 전에 [연결 테스트]로 입력한 설정을 확인할 수 있습니다 (저장하지 않습니다)",
+  testDraftNote: "입력한 설정으로 테스트합니다 (저장되지 않음)",
+  testNeedsFields: "테스트하려면 호스트, 데이터베이스, 계정은 필수입니다",
   // exclusions
   exclusionTables: "제외할 테이블 id (한 줄에 하나)",
   exclusionPatterns: "제외 패턴 (한 줄에 하나)",

@@ -102,6 +102,30 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       expect(ok.raw).not.toContain(PW);
     });
 
+    it("tests the settings of a connection that does not exist yet: system admins only, nothing is stored, the password is not echoed", async () => {
+      reset();
+      const draft = { adapterId: "fake", host: "db.new", port: 5432, databaseName: "app", username: "reader", password: PW, options: { ssl: true } };
+      const before = (await request(s, "GET", "/connections", { cookie: rootCookie })).body.connections.length;
+      const plain = await member("admin", await newConnection());
+      expect((await request(s, "POST", "/connections/test", { cookie: plain.cookie, body: draft })).status).toBe(403);
+      const calls = s.fake.testCalls.length;
+      const ok = await request(s, "POST", "/connections/test", { cookie: rootCookie, body: draft });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ ok: true, serverVersion: "99.1" });
+      expect(s.fake.testCalls).toHaveLength(calls + 1);
+      expect(s.fake.testCalls.at(-1)!.credentials).toEqual({ username: "reader", password: PW });
+      expect(s.fake.testCalls.at(-1)!.spec).toMatchObject({ host: "db.new", port: 5432, database: "app", options: { ssl: true } });
+      expect(ok.raw).not.toContain(PW);
+      expect((await request(s, "GET", "/connections", { cookie: rootCookie })).body.connections.length).toBe(before + 1); // only the one made above
+      s.fake.onTest = async () => ({ ok: false, message: `Authentication failed for ${PW}` });
+      const failed = await request(s, "POST", "/connections/test", { cookie: rootCookie, body: draft });
+      expect(failed.body.ok).toBe(false);
+      expect(failed.raw).not.toContain(PW);
+      expect((await request(s, "POST", "/connections/test", { cookie: rootCookie, body: { ...draft, host: undefined } })).status).toBe(400);
+      expect((await request(s, "POST", "/connections/test", { cookie: rootCookie, body: { ...draft, adapterId: "nope" } })).status).toBeGreaterThanOrEqual(400);
+      expect(s.logs.join("\n")).not.toContain(PW);
+    });
+
     it("reports a failed probe and a probe that hangs as ok:false with fixed text", async () => {
       reset();
       const cid = await newConnection();

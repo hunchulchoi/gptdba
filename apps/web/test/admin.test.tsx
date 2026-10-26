@@ -143,6 +143,40 @@ describe("connection form", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toContain(`/c/${NEW_ID}/settings`));
   });
 
+  it("create: the test button probes the typed settings without saving and shows the result", async () => {
+    const fake = fakeFor({ sys: true });
+    let ok = true;
+    fake.routes["POST /api/v1/connections/test"] = () => (ok ? [200, { ok: true, message: "ok", serverVersion: "16.2", latencyMs: 12 }] : [200, { ok: false, message: "Connection failed", latencyMs: 30 }]);
+    renderApp("/admin/connections/new", fake);
+    await screen.findByLabelText("어댑터");
+    await userEvent.type(field("이름"), "신규");
+    await userEvent.type(field("호스트"), "db.new");
+    await userEvent.type(field("데이터베이스"), "app");
+    await userEvent.type(field("계정"), "reader");
+    await userEvent.type(field("비밀번호"), "s3cret!");
+    await userEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+    await waitFor(() => expect(calls(fake, "POST", "/api/v1/connections/test").length).toBe(1));
+    expect(calls(fake, "POST", "/api/v1/connections/test")[0].body).toEqual({ adapterId: "postgres", host: "db.new", port: 5432, databaseName: "app", username: "reader", password: "s3cret!" });
+    const result = await screen.findByTestId("test-result");
+    expect(result.textContent).toContain("연결 성공");
+    expect(result.textContent).toContain("16.2");
+    expect(calls(fake, "POST", "/api/v1/connections").length).toBe(0);
+    ok = false;
+    await userEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+    await waitFor(() => expect(screen.getByTestId("test-result").textContent).toContain("연결 실패"));
+    expect(screen.getByTestId("test-result").textContent).toContain("Connection failed");
+  });
+
+  it("create: the test button needs the required fields and rejects a bad port before calling the server", async () => {
+    const fake = fakeFor({ sys: true });
+    fake.routes["POST /api/v1/connections/test"] = () => [200, { ok: true, message: "ok", latencyMs: 1 }];
+    renderApp("/admin/connections/new", fake);
+    await screen.findByLabelText("어댑터");
+    await userEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+    expect(calls(fake, "POST", "/api/v1/connections/test").length).toBe(0);
+    expect(screen.getByRole("alert").textContent).toContain("필수");
+  });
+
   it("edit: password is never shown or prefilled; sent only after 바꾸기; hidden options survive", async () => {
     const fake = fakeFor({ sys: true });
     fake.routes[`PATCH ${base}`] = () => [200, conn()];

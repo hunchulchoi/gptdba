@@ -21,7 +21,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```
 
 ## 4. Plane 이슈 상태 (프로젝트 GPTDBA)
-- **Done**: 1~13, 16~29, 31~38
+- **Done**: 1~13, 16~29, 31~39 (39 새 연결 폼 저장 전 연결 테스트 `POST /api/v1/connections/test`, 관리자 전용·저장 안 함)
 - **Cancelled**: 30 변경 알림
 - **Backlog(다음 순서)**: 28·29·31, 32~34 AI 분류(의존성 출처를 근거로 사용), 14·15
 - 후속(라벨 `MVP 이후`): 14, 15, 27~31. 추가 기능: 23~26. AI 분류: 32~34(사용자 추가)
@@ -54,7 +54,7 @@ src/ (루트)        동결된 VS Code 확장. 수정 금지
 ```bash
 ./node_modules/.bin/vitest run && ./node_modules/.bin/tsc -p . --noEmit     # 동결 확장 (254 passed / 18 skipped)
 set -a; . ./.env; set +a
-GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 928, server 1743, web 510 (E2E 122)
+GPTDBA_TEST_DATABASE_URL="$DATABASE_URL" npm run test:workspaces            # adapters 209, core 928, server 1743, web 512 (E2E 122)
 npm run build:workspaces
 npm run migrate -w @gptdba/server                                            # 배포 단계 마이그레이션
 npm run user:create -w @gptdba/server -- --login admin --system-admin        # 첫 관리자만 CLI(비밀번호 stdin, 12자 이상). 이후 사용자는 웹 /admin/users
