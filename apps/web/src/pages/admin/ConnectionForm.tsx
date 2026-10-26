@@ -263,9 +263,6 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
         {Object.keys(hidden).length > 0 ? <p className="muted">{t.hiddenOptions}</p> : null}
       </fieldset>
       <p className="form-actions">
-        <button type="submit" disabled={save.isPending}>
-          {t.save}
-        </button>
         {!editing ? (
           <>
             <button type="button" onClick={runTest} disabled={draftTest.isPending}>
@@ -274,6 +271,9 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
             <span className="muted">{t.testDraftNote}</span>
           </>
         ) : null}
+        <button type="submit" disabled={save.isPending}>
+          {t.save}
+        </button>
       </p>
       {!editing && draftTest.isSuccess ? (
         <p data-testid="test-result" className={draftTest.data.ok ? "state-ok" : "state-error"} role="status">
