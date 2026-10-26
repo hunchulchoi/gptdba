@@ -107,6 +107,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/diagrams/:did`]: "skip",
   [`GET ${CID}/sensitive`]: "skip", // metadata-only list of candidates and decisions (decisions are recorded)
   [`GET ${CID}/classification`]: "skip", // opt-in state and progress (changes are recorded)
+  [`GET ${CID}/classification/usage`]: "skip", // counters of the usage ledger (no request content); pause/resume are recorded
   [`GET ${CID}/classifications`]: "skip", // the list screen
   [`GET ${CID}/objects/:oid/classification`]: "skip", // a stored recommendation (requests and decisions are recorded)
   [`GET ${CID}/objects/:oid/evidence`]: "skip", // redacted evidence stored earlier; creating it (POST) is recorded
@@ -162,6 +163,8 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
     },
   }),
   [`POST ${CID}/classification/retry`]: admin("classification.retry"),
+  [`POST ${CID}/classification/pause`]: admin("classification.pause"),
+  [`POST ${CID}/classification/resume`]: admin("classification.resume"),
   [`GET ${API}/admin/audit`]: admin("audit.view"),
   [`GET ${API}/admin/audit/export`]: admin("audit.export"),
   // GPTWEB-28: the team glossary is edited by system admins only; values (names, descriptions) are never recorded, only field names and counts.

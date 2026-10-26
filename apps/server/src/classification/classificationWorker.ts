@@ -6,19 +6,27 @@ import {
   ClassificationProvider,
   ClassificationStage,
   ClassificationUsage,
+  ClassificationBudgetLimits,
+  ClassificationHoldReason,
+  ClassificationPricing,
   EVIDENCE_EXTRACTOR_VERSION,
   OperationCancelledError,
   OperationTimeoutError,
   ReferenceDialect,
   SourceEvidenceDto,
   buildClassificationInput,
+  budgetVerdict,
+  effectiveOutputCap,
+  classificationCost,
   classificationInputHash,
   classificationStatusOf,
+  estimateClassificationTokens,
   needsEscalation,
   CLASSIFICATION_LIMITS,
 } from "@gptdba/core";
 import type { RunnerLogger } from "../jobs/collectionRunner";
-import type { ClassificationRetryPolicy, ClassificationRow, ClassificationStore } from "./classificationStore";
+import type { ClassificationRetryPolicy, ClassificationRow, ClassificationStore, ClassificationUsageEntry } from "./classificationStore";
+import { RequestRateLimiter } from "./requestRateLimiter";
 
 /** One object of the latest collection with everything stage 1 needs; `uses`/`usedBy` are kept for stage 2. */
 export interface ClassificationCandidate {
@@ -63,6 +71,29 @@ export interface ClassificationWorkerOptions {
   shutdownWaitMs?: number;
   /** `GPTDBA_AI_MAX_STAGE`: stages above it are never sent whatever a connection allows (default 3). */
   serverMaxStage?: ClassificationStage;
+  /** GPTWEB-34 token limits; absent or 0 = unlimited. */
+  limits?: ClassificationBudgetLimits;
+  /** Unit prices for the cost of the usage ledger; no cost is recorded without them. */
+  pricing?: ClassificationPricing;
+  /** Provider requests per minute across the process (default 0 = unlimited here; the server config defaults to 60). */
+  maxRequestsPerMinute?: number;
+  /** Test hook / custom gate awaited before EVERY provider request; overrides `maxRequestsPerMinute`. */
+  rateLimiter?: { acquire(signal: AbortSignal): Promise<void> };
+}
+
+/** Thrown from `beforeAttempt` when the budget no longer has room right before a request (after the rate gate wait). Never retried. */
+class BudgetHold extends Error {
+  constructor(readonly reason: ClassificationHoldReason) {
+    super(`classification budget: ${reason}`);
+  }
+}
+
+/** What one run of one connection (a "job") has used so far; budgets are checked against it. */
+interface RunState {
+  inputTokens: number;
+  outputTokens: number;
+  enrichments: number;
+  stopped?: ClassificationHoldReason;
 }
 
 export interface ClassificationWorkerDeps {
@@ -110,7 +141,10 @@ function describeFailure(error: unknown): { code: string; terminal: boolean } {
  * A provider failure is recorded on its object (code, attempts, backoff) and never reaches the collection or search.
  */
 export class ClassificationWorker {
-  private readonly o: Required<Omit<ClassificationWorkerOptions, "retry">> & { retry: ClassificationRetryPolicy };
+  private readonly o: Required<Omit<ClassificationWorkerOptions, "retry" | "limits" | "pricing" | "maxRequestsPerMinute" | "rateLimiter">> & { retry: ClassificationRetryPolicy };
+  private readonly limits: ClassificationBudgetLimits;
+  private readonly pricing: ClassificationPricing | undefined;
+  private readonly gate: { acquire(signal: AbortSignal): Promise<void> };
   private readonly log: RunnerLogger;
   private controller?: AbortController;
   private timer?: NodeJS.Timeout;
@@ -119,6 +153,9 @@ export class ClassificationWorker {
   private readonly dirty = new Set<string>();
   private readonly aborts = new Map<string, AbortController>();
   private authBlocked = false;
+  /** Tokens reserved by requests in flight in this process (GPTWEB-34); the daily budgets are checked against ledger + reservations. */
+  private reservedServer = 0;
+  private readonly reservedByConn = new Map<string, number>();
   private idleWaiters: (() => void)[] = [];
 
   constructor(private readonly deps: ClassificationWorkerDeps) {
@@ -132,6 +169,9 @@ export class ClassificationWorker {
       shutdownWaitMs: o.shutdownWaitMs ?? 10_000,
       serverMaxStage: o.serverMaxStage ?? 3,
     };
+    this.limits = o.limits ?? {};
+    this.pricing = o.pricing;
+    this.gate = o.rateLimiter ?? new RequestRateLimiter(o.maxRequestsPerMinute ?? 0);
     this.log = deps.log ?? NOOP_LOG;
   }
 
@@ -268,7 +308,13 @@ export class ClassificationWorker {
   private async process(connectionId: string, signal: AbortSignal): Promise<void> {
     const { store, loader } = this.deps;
     if (this.authBlocked || signal.aborted || (await this.limitOf(connectionId)) === 0) {
-      return; // nothing is read, built or sent for a connection that is not opted in
+      return; // nothing is read, built or sent for a connection that is not opted in (or is paused)
+    }
+    const run: RunState = { inputTokens: 0, outputTokens: 0, enrichments: 0 };
+    const daily = await this.dailyStop(connectionId);
+    if (daily !== undefined) {
+      await this.stopRun(connectionId, run, daily);
+      return; // the metadata is not even read: nothing could be sent today
     }
     const session = await loader.open(connectionId);
     if (session === undefined) {
@@ -291,7 +337,7 @@ export class ClassificationWorker {
           if (signal.aborted || this.authBlocked) {
             return;
           }
-          if (!(await this.processObject({ connectionId, session, item, row: rows.get(item.data.id), limit: limit as ClassificationStage, vocabulary, signal }))) {
+          if (!(await this.processObject({ connectionId, session, item, row: rows.get(item.data.id), limit: limit as ClassificationStage, vocabulary, signal, run }))) {
             return;
           }
         }
@@ -300,7 +346,48 @@ export class ClassificationWorker {
     } while (cursor !== undefined);
   }
 
-  /** Returns false when the run must stop (switched off, aborted, authentication failed). */
+  /** The daily budget is already spent (nothing small enough could be sent): the reason, else undefined. */
+  private async dailyStop(connectionId: string): Promise<ClassificationHoldReason | undefined> {
+    const { dailyMaxTokens, serverDailyMaxTokens } = this.limits;
+    if (!(dailyMaxTokens && dailyMaxTokens > 0) && !(serverDailyMaxTokens && serverDailyMaxTokens > 0)) {
+      return undefined;
+    }
+    const today = await this.deps.store.tokensToday(connectionId);
+    if (dailyMaxTokens && dailyMaxTokens > 0 && today.connection >= dailyMaxTokens) return "DAILY_BUDGET";
+    if (serverDailyMaxTokens && serverDailyMaxTokens > 0 && today.server >= serverDailyMaxTokens) return "SERVER_DAILY_BUDGET";
+    return undefined;
+  }
+
+  /** The run ends because of a budget: what is left stays waiting (no row, no retry) until the next run. Recorded once per run. */
+  private async stopRun(connectionId: string, run: RunState, reason: ClassificationHoldReason): Promise<void> {
+    if (run.stopped !== undefined) {
+      return;
+    }
+    run.stopped = reason;
+    this.log.info({ connectionId, reason }, "classification run stopped by a budget");
+    await this.ledger(connectionId, { outcome: "held", model: this.deps.provider.model, estimatedInputTokens: 0, reason });
+  }
+
+  private reserve(connectionId: string, tokens: number): void {
+    this.reservedServer += tokens;
+    this.reservedByConn.set(connectionId, (this.reservedByConn.get(connectionId) ?? 0) + tokens);
+  }
+
+  private release(connectionId: string, tokens: number): void {
+    this.reservedServer = Math.max(0, this.reservedServer - tokens);
+    this.reservedByConn.set(connectionId, Math.max(0, (this.reservedByConn.get(connectionId) ?? 0) - tokens));
+  }
+
+  /** The usage ledger must never fail a classification. */
+  private async ledger(connectionId: string, entry: ClassificationUsageEntry): Promise<void> {
+    try {
+      await this.deps.store.recordUsage(connectionId, entry);
+    } catch (error) {
+      this.log.warn({ connectionId, errorName: (error as Error)?.name }, "classification usage could not be recorded");
+    }
+  }
+
+  /** Returns false when the run must stop (switched off or paused, aborted, authentication failed, a run budget is spent). */
   private async processObject(ctx: {
     connectionId: string;
     session: ClassificationSession;
@@ -309,8 +396,9 @@ export class ClassificationWorker {
     limit: ClassificationStage;
     vocabulary: { business: string[]; tags: string[] };
     signal: AbortSignal;
+    run: RunState;
   }): Promise<boolean> {
-    const { connectionId, session, item, row, limit, vocabulary, signal } = ctx;
+    const { connectionId, session, item, row, limit, vocabulary, signal, run } = ctx;
     const { provider, store } = this.deps;
     const retry = this.o.retry;
     const objectId = item.data.id;
@@ -322,26 +410,84 @@ export class ClassificationWorker {
     const baseInput = buildClassificationInput(item.data, 1);
     const baseHash = classificationInputHash({ promptVersion: CLASSIFICATION_PROMPT_VERSION, model: provider.model, stage: 1, extractorVersion: EVIDENCE_EXTRACTOR_VERSION, input: baseInput });
 
+    // An unsure stage-1 result is finished at stage 2 once the connection allows it (never over a person's decision).
+    const unsure = row !== undefined && (row.status === "needs_review" || row.status === "unclassified") && row.decision === null && row.classifiedAt !== null;
     const requested = row?.requestedStage != null && row.requestedStage <= limit ? row.requestedStage : null;
+    // A result from a stage the connection no longer allows is not kept up to date: it is computed again within the allowed stages.
+    const overStage = row !== undefined && row.stage > limit;
     let stage: ClassificationStage;
     let carried: { usage: ClassificationUsage | null } = { usage: null };
+    // A stage 2/3 result is checked once per collection: dependencies and source evidence may have changed (GPTWEB-34 §3).
+    let revalidating = false;
     if (requested !== null) {
       stage = requested;
-    } else if (row !== undefined && row.baseHash === baseHash) {
-      // Up to date. An unsure stage-1 result is finished at stage 2 once the connection allows it (never over a person's decision).
-      const unsure = row.status === "needs_review" || row.status === "unclassified";
-      if (row.stage !== 1 || !unsure || limit < 2 || !item.canEscalate || row.decision !== null) {
-        return true;
+    } else if (row !== undefined && !overStage && row.baseHash === baseHash) {
+      if (row.stage === 1 && unsure && limit >= 2 && item.canEscalate) {
+        if (row.holdReason === "OBJECT_TOO_LARGE" && row.heldCollection === session.collectionId) {
+          return true; // the enrichment was too big for this collection's evidence; look again with the next one
+        }
+        stage = 2;
+        carried = { usage: row.usage };
+      } else if (row.stage >= 2 && row.checkedCollection !== session.collectionId) {
+        if (row.holdReason === "OBJECT_TOO_LARGE" && row.heldCollection === session.collectionId) {
+          return true; // already evaluated and held for this collection; a retry or the next collection looks again
+        }
+        stage = row.stage;
+        revalidating = true;
+      } else {
+        return true; // up to date
       }
-      stage = 2;
-      carried = { usage: row.usage };
     } else {
       stage = 1;
     }
 
     let firstResult: { output: ClassificationOutput; usage: ClassificationUsage; inputHash: string } | undefined;
+    const keepFirstResult = async (holdReason: string | null): Promise<boolean> => {
+      const first = firstResult as NonNullable<typeof firstResult>;
+      return store.saveResult(connectionId, objectId, {
+        stage: 1,
+        output: first.output,
+        status: classificationStatusOf(first.output),
+        model: provider.model,
+        promptVersion: CLASSIFICATION_PROMPT_VERSION,
+        extractorVersion: EVIDENCE_EXTRACTOR_VERSION,
+        sourceHash: null,
+        inputHash: first.inputHash,
+        baseHash,
+        usage: first.usage,
+        checkedCollection: null,
+        holdReason,
+        ...(holdReason === "OBJECT_TOO_LARGE" ? { heldCollection: session.collectionId } : {}),
+      });
+    };
+    /** A limit kept this request from being sent. Returns whether the run goes on. */
+    const hold = async (reason: ClassificationHoldReason, scope: "object" | "enrichment" | "run", heldStage: ClassificationStage): Promise<boolean> => {
+      if (scope === "run") {
+        await this.stopRun(connectionId, run, reason);
+      }
+      if (firstResult !== undefined) {
+        await keepFirstResult(reason);
+      } else if (scope !== "run" && row?.holdReason !== reason) {
+        const stored = await store.markHeld(connectionId, objectId, {
+          stage: heldStage,
+          reason,
+          model: provider.model,
+          promptVersion: CLASSIFICATION_PROMPT_VERSION,
+          ...(reason === "OBJECT_TOO_LARGE" ? { collectionId: session.collectionId } : {}),
+        });
+        if (stored) {
+          this.log.info({ connectionId, reason, stage: heldStage }, "classification request held by a limit");
+          await this.ledger(connectionId, { outcome: "held", model: provider.model, estimatedInputTokens: 0, reason });
+        }
+      }
+      return scope !== "run";
+    };
+
     for (;;) {
       const current: ClassificationStage = stage;
+      let sent = false;
+      let failedRecorded = false;
+      let estimate = 0;
       try {
         let data = item.data;
         let sourceHash: string | null = null;
@@ -352,20 +498,89 @@ export class ClassificationWorker {
         }
         const input = buildClassificationInput(data, current);
         const inputHash = classificationInputHash({ promptVersion: CLASSIFICATION_PROMPT_VERSION, model: provider.model, stage: current, extractorVersion: EVIDENCE_EXTRACTOR_VERSION, input });
-        const result = await provider.classify(
-          { stage: current, vocabulary, object: input },
-          {
+        const baseRequest = { stage: current, vocabulary, object: input };
+        estimate = estimateClassificationTokens(baseRequest);
+
+        // Cache: the same input (same prompt version, model, stage, extractor version and content) was answered before.
+        if (row !== undefined && row.classifiedAt !== null && firstResult === undefined && row.stage === current && row.inputHash === inputHash) {
+          await store.markVerified(connectionId, objectId, { stage: current, baseHash, collectionId: session.collectionId });
+          await this.ledger(connectionId, { outcome: "cache_hit", model: provider.model, estimatedInputTokens: estimate });
+          if (current === 1 && unsure && limit >= 2 && item.canEscalate) {
+            carried = { usage: row.usage };
+            stage = 2;
+            continue;
+          }
+          return true;
+        }
+        if (revalidating && current === 3) {
+          // The stored full-source result is stale. Stage 3 only runs on a person's request, so it is refreshed at stage 2.
+          stage = 2;
+          revalidating = false;
+          continue;
+        }
+
+        const needsToday = Boolean(this.limits.dailyMaxTokens || this.limits.serverDailyMaxTokens);
+        const spent = needsToday ? await store.tokensToday(connectionId) : { connection: 0, server: 0 };
+        // From here to `reserve` there is no await: check and reservation are one step, so concurrent connections cannot spend the same headroom.
+        const today = { connection: spent.connection + (this.reservedByConn.get(connectionId) ?? 0), server: spent.server + this.reservedServer };
+        const verdict = budgetVerdict({ limits: this.limits, stage: current, estimatedInput: estimate, run, today });
+        if (!verdict.ok) {
+          return await hold(verdict.reason, verdict.scope, current);
+        }
+        const cap = effectiveOutputCap({ limits: this.limits, estimatedInput: estimate, run, today });
+        if (!cap.ok) {
+          return await hold(cap.reason, cap.scope, current);
+        }
+        const request = { ...baseRequest, ...(cap.cap === undefined ? {} : { maxOutputTokens: cap.cap }) };
+        const reserved = needsToday ? estimate + (cap.cap ?? 0) : 0;
+        this.reserve(connectionId, reserved);
+
+        if (current >= 2) {
+          run.enrichments += 1;
+        }
+        sent = true;
+        let result: { output: ClassificationOutput; usage: ClassificationUsage };
+        try {
+          result = await provider.classify(request, {
             signal,
             timeoutMs: this.o.callTimeoutMs,
-            // Authoritative check right before EVERY request (retries included): a switch-off or a narrowed stage done on
-            // another instance bounds what can still be sent to a single HTTP request.
+            // Authoritative check right before EVERY request (retries included): a switch-off, a pause or a narrowed stage done
+            // on another instance bounds what can still be sent to a single HTTP request. Then the request rate gate, and then
+            // consent and the daily budget AGAIN, because the wait can be long (revocation, a new UTC day, other spending).
             beforeAttempt: async () => {
               if (signal.aborted || current > this.o.serverMaxStage || !(await store.isAllowed(connectionId, current))) {
                 throw new OperationCancelledError("classification");
               }
+              await this.gate.acquire(signal);
+              if (signal.aborted || !(await store.isAllowed(connectionId, current))) {
+                throw new OperationCancelledError("classification");
+              }
+              if (needsToday) {
+                const fresh = await store.tokensToday(connectionId);
+                const othersConn = (this.reservedByConn.get(connectionId) ?? 0) - reserved;
+                const othersServer = this.reservedServer - reserved;
+                const { dailyMaxTokens: dl, serverDailyMaxTokens: sl } = this.limits;
+                if (dl && dl > 0 && fresh.connection + othersConn + reserved > dl) throw new BudgetHold("DAILY_BUDGET");
+                if (sl && sl > 0 && fresh.server + othersServer + reserved > sl) throw new BudgetHold("SERVER_DAILY_BUDGET");
+              }
             },
-          },
-        );
+          });
+          run.inputTokens += result.usage.inputTokens;
+          run.outputTokens += result.usage.outputTokens;
+          // Recorded BEFORE the reservation is released, so the headroom is never counted as free in between.
+          await this.ledger(connectionId, { outcome: "call", model: provider.model, estimatedInputTokens: estimate, usage: result.usage, cost: classificationCost(result.usage, this.pricing) });
+        } catch (error) {
+          if (error instanceof ClassificationFailedError && error.usage !== undefined) {
+            // A rejected response (truncated, refused, invalid) was still billed: it counts against the run and the daily budgets.
+            run.inputTokens += error.usage.inputTokens;
+            run.outputTokens += error.usage.outputTokens;
+            failedRecorded = true;
+            await this.ledger(connectionId, { outcome: "failed", model: provider.model, estimatedInputTokens: estimate, usage: error.usage, cost: classificationCost(error.usage, this.pricing) });
+          }
+          throw error;
+        } finally {
+          this.release(connectionId, reserved);
+        }
         const usage = addUsage(firstResult?.usage ?? carried.usage, result.usage);
         if (current === 1 && needsEscalation(result.output) && limit >= 2 && item.canEscalate) {
           firstResult = { output: result.output, usage, inputHash };
@@ -383,6 +598,8 @@ export class ClassificationWorker {
           inputHash,
           baseHash,
           usage,
+          checkedCollection: current >= 2 ? session.collectionId : null,
+          holdReason: null,
         });
         return saved;
       } catch (error) {
@@ -390,24 +607,23 @@ export class ClassificationWorker {
           return false;
         }
         if (error instanceof OperationCancelledError) {
-          // The enrichment was refused (stage narrowed, switched off): keep the stage-1 answer; the store refuses it if the feature is off.
-          return firstResult === undefined
-            ? false
-            : store.saveResult(connectionId, objectId, {
-                stage: 1,
-                output: firstResult.output,
-                status: classificationStatusOf(firstResult.output),
-                model: provider.model,
-                promptVersion: CLASSIFICATION_PROMPT_VERSION,
-                extractorVersion: EVIDENCE_EXTRACTOR_VERSION,
-                sourceHash: null,
-                inputHash: firstResult.inputHash,
-                baseHash,
-                usage: firstResult.usage,
-              });
+          // The enrichment was refused (stage narrowed, switched off, paused): keep the stage-1 answer; the store refuses it if the feature is off.
+          return firstResult === undefined ? false : keepFirstResult(null);
+        }
+        if (error instanceof BudgetHold) {
+          // The budget ran out while waiting for the request slot: nothing was sent.
+          return await hold(error.reason, "run", current);
+        }
+        if (!sent && revalidating) {
+          // Checking a stored result against the new collection failed before anything was sent: not a provider failure; try again with the next run.
+          this.log.warn({ connectionId, errorName: (error as Error)?.name, stage: current }, "classification verification skipped");
+          return true;
         }
         const { code, terminal } = describeFailure(error);
         this.log.warn({ connectionId, code, stage: current }, "classification attempt failed");
+        if (sent && !failedRecorded) {
+          await this.ledger(connectionId, { outcome: "failed", model: provider.model, estimatedInputTokens: estimate });
+        }
         let stillAllowed: boolean;
         if (firstResult !== undefined) {
           // The stage-1 answer is kept; only the failed enrichment is recorded.

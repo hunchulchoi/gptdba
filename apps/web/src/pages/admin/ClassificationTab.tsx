@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { ClassificationSettingsDto, ClassificationStage } from "@gptdba/core";
 import { Loading, QueryError } from "../../components/QueryError";
-import { useClassificationRetry, useClassificationSettings, useClassificationSettingsWrite } from "../../classificationQueries";
+import { useClassificationPause, useClassificationRetry, useClassificationSettings, useClassificationSettingsWrite } from "../../classificationQueries";
 import { adminMessages, classificationMessages as t } from "../../i18n/messages";
 import { reasonOf } from "./errors";
+import { ClassificationUsagePanel } from "./ClassificationUsagePanel";
 
 const STAGES: ClassificationStage[] = [1, 2, 3];
 
@@ -31,6 +32,7 @@ type Confirm = { kind: "enable" | "widen"; stage: ClassificationStage } | { kind
 function Panel({ cid, status }: { cid: string; status: ClassificationSettingsDto }) {
   const write = useClassificationSettingsWrite(cid);
   const retry = useClassificationRetry(cid);
+  const pause = useClassificationPause(cid);
   const [chosen, setChosen] = useState<ClassificationStage>(status.maxStage);
   const [confirm, setConfirm] = useState<Confirm>(null);
   if (!status.available) {
@@ -69,11 +71,18 @@ function Panel({ cid, status }: { cid: string; status: ClassificationSettingsDto
             </label>
           ))}
         </fieldset>
+        {status.enabled && status.paused ? <p role="status" className="state-error">{t.pausedLine}</p> : null}
+        {status.enabled && status.held + (status.lastHold ? 1 : 0) > 0 ? <p className="muted">{t.heldLine(status.held, status.lastHold?.reason ?? null)}</p> : null}
         <p>
           {status.enabled ? (
-            <button type="button" onClick={() => setConfirm({ kind: "disable" })}>
-              {t.disable}
-            </button>
+            <>
+              <button type="button" onClick={() => pause.mutate(!status.paused)} disabled={pause.isPending}>
+                {status.paused ? t.resume : t.pause}
+              </button>{" "}
+              <button type="button" onClick={() => setConfirm({ kind: "disable" })}>
+                {t.disable}
+              </button>
+            </>
           ) : (
             <button type="button" onClick={() => setConfirm({ kind: "enable", stage: chosen })}>
               {t.enable}
@@ -118,6 +127,12 @@ function Panel({ cid, status }: { cid: string; status: ClassificationSettingsDto
           ) : null}
         </section>
       ) : null}
+      {pause.isError ? (
+        <p role="alert" className="state-error">
+          {t.pauseFailed}
+        </p>
+      ) : null}
+      {status.enabled ? <ClassificationUsagePanel cid={cid} busy={counts.pending + counts.requested > 0 && !status.paused} /> : null}
       {write.isError ? (
         <p role="alert" className="state-error">
           {t.toggleFailed}

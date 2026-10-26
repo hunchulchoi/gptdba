@@ -44,6 +44,18 @@ export function registerClassificationRoutes(app: FastifyInstance, service: Clas
 
   app.post(`${API}/classification/retry`, { config: { access: "admin" }, schema: { params: cidParams } }, async (request) => service.retry(actor(request), cid(request)));
 
+  // GPTWEB-34: pause / resume the sending of one connection, and what was spent. Admin only; a personal API token can GET but not change.
+  app.post(`${API}/classification/pause`, { config: { access: "admin" }, schema: { params: cidParams } }, async (request) => service.pause(actor(request), cid(request)));
+  app.post(`${API}/classification/resume`, { config: { access: "admin" }, schema: { params: cidParams } }, async (request) => service.resume(actor(request), cid(request)));
+  app.get(
+    `${API}/classification/usage`,
+    { config: { access: "admin" }, schema: { params: cidParams, querystring: { type: "object", additionalProperties: false, properties: { days: { type: "string", pattern: "^[0-9]{1,3}$" } } } } },
+    async (request) => {
+      const { days } = request.query as { days?: string };
+      return service.usage(actor(request), cid(request), days === undefined ? undefined : Number(days));
+    },
+  );
+
   app.get(
     `${API}/classifications`,
     {

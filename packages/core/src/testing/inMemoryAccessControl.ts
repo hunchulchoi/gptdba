@@ -367,6 +367,18 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
     return { ...row };
   }
 
+  async setAiClassificationPaused(rawId: string, paused: boolean): Promise<boolean> {
+    const row = this.rows.get(canonicalUuid(rawId) ?? "");
+    const stored = row?.options.aiClassification as AiClassificationSettings | undefined;
+    if (!row || row.archivedAt || !stored || stored.enabled !== true) {
+      return false;
+    }
+    const { paused: _old, ...rest } = stored;
+    row.options = { ...row.options, aiClassification: paused ? { ...rest, paused: true } : rest };
+    row.updatedAt = nowIso();
+    return true;
+  }
+
   async archive(id: string): Promise<ConnectionRecord> {
     const row = this.rows.get(canonicalUuid(id) ?? "");
     if (!row) {

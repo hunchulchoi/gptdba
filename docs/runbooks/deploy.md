@@ -76,6 +76,14 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 | `GPTDBA_AI_CLASSIFICATION` | | (key 있으면 on) | AI 업무 분류·태그 추천(GPTWEB-33, 옵트인) 서버 전체 스위치. `off`면 제공자·워커를 만들지 않는다. 의미 검색 스위치와 별개이고 같은 `OPENAI_API_KEY`를 쓴다. 연결별로 admin이 켜기 전에는 아무것도 보내지 않는다(메타데이터가 외부 모델로 나가므로 켜기 전 확인 대화상자가 목적지·모델·단계별 범위를 보여준다) |
 | `GPTDBA_CLASSIFICATION_MODEL` | | `gpt-5-mini` | 분류 모델. 바꾸면 입력 해시가 달라져 전부 다시 분류한다(비용 주의) |
 | `GPTDBA_AI_MAX_STAGE` | | `3` | 연결이 허용할 수 있는 최대 단계 상한. 1 메타데이터, 2 + 의존성·정제 소스 근거, 3 + 정제된 전체 소스(객체 화면에서 명시 요청한 객체만) |
+| `GPTDBA_AI_OBJECT_MAX_INPUT_TOKENS` | | `40000` | (GPTWEB-34) 요청 하나의 **예상** 입력 토큰 상한(글자 수로 어림, 요청 전 계산). 넘는 객체는 보내지 않고 "보류"로 남는다(입력이 바뀌면 다시 평가). `0` = 제한 없음 |
+| `GPTDBA_AI_OBJECT_MAX_OUTPUT_TOKENS` | | 제공자 기본 | 요청 하나의 출력 토큰 상한(`max_completion_tokens`로 전달). 추론 모델은 추론 토큰도 여기에 포함되므로 너무 작게 잡으면 `INVALID_OUTPUT`이 난다(4000 이상 권장) |
+| `GPTDBA_AI_RUN_MAX_INPUT_TOKENS` / `GPTDBA_AI_RUN_MAX_OUTPUT_TOKENS` | | 제한 없음 | 한 연결의 한 번 실행(작업)이 쓸 수 있는 **실제** 입력/출력 토큰. 넘으면 그 실행을 멈추고 남은 객체는 다음 실행(5분 스윕·수집 게시)에서 이어간다. 반복 재시도는 없다 |
+| `GPTDBA_AI_RUN_MAX_ENRICHMENTS` | | 제한 없음 | 한 번 실행에서 2·3단계(근거 보강) 요청 개수 상한. 넘으면 1단계 결과만 두고 다음 실행에서 보강 |
+| `GPTDBA_AI_DAILY_MAX_TOKENS` / `GPTDBA_AI_SERVER_DAILY_MAX_TOKENS` | | 제한 없음 | 연결별 / 서버 전체의 UTC 하루 실제 입력+출력 토큰 예산. 다 쓰면 그날은 보내지 않고(메타데이터도 읽지 않음) 다음 날 이어간다 |
+| `GPTDBA_AI_MAX_REQUESTS_PER_MINUTE` | | `60` | 프로세스 전체의 분당 제공자 요청 수(재시도 포함, 요청 간격을 벌려 보낸다). `0` = 제한 없음 |
+| `GPTDBA_AI_MAX_RETRIES` | | `4` | 429/5xx/네트워크 오류 때 제공자 내부 재시도 횟수(지수 백오프). `0` = 재시도 없음. 객체 단위 재시도는 별도(30초부터 2배씩, 8회까지) |
+| `GPTDBA_AI_PRICE_INPUT_PER_1M` / `GPTDBA_AI_PRICE_OUTPUT_PER_1M` / `GPTDBA_AI_PRICE_CACHED_INPUT_PER_1M` / `GPTDBA_AI_PRICE_CURRENCY` | | 없음 / `USD` | 100만 토큰당 단가. 입력·출력 단가가 모두 있어야 사용량 화면에 비용이 계산된다(캐시 입력 단가가 없으면 입력 단가). 계산 시점의 단가로 저장되므로 단가를 바꿔도 지난 비용은 다시 계산하지 않는다 |
 | `OPENAI_BASE_URL` | | `https://api.openai.com/v1` | OpenAI 호환 프록시 주소(의미 검색과 AI 분류가 함께 쓴다) |
 | `GPTDBA_AUDIT_RETENTION_DAYS` | | `365` | 감사 로그 보존 일수(GPTWEB-31). **30 이상의 정수**여야 하며 아니면 서버가 시작을 거부한다. 하루 한 번(collector lease를 가진 인스턴스) 이보다 오래된 기록을 1만 건씩 지운다. 줄이면 다음 정리 때 오래된 기록이 삭제된다(되돌릴 수 없음) |
 | `LOG_LEVEL` | | `info` | |

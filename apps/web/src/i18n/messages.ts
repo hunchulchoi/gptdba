@@ -893,6 +893,8 @@ export const auditMessages = {
     "classification.request": "AI 분류 요청",
     "classification.decide": "AI 분류 결정",
     "classification.retry": "AI 분류 재시도",
+    "classification.pause": "AI 분류 일시 중지",
+    "classification.resume": "AI 분류 다시 시작",
     "evidence.extract": "소스 근거 추출",
     "audit.view": "감사 로그 조회",
     "audit.export": "감사 로그 내보내기",
@@ -1263,7 +1265,61 @@ export const classificationMessages = {
   actionFailed: "처리하지 못했습니다. 잠시 후 다시 시도하세요.",
   requestFailed: "다시 분석을 요청하지 못했습니다",
   requestSent: "다시 분석을 요청했습니다",
+  // GPTWEB-34: pause, limits, usage
+  pause: "일시 중지",
+  resume: "다시 시작",
+  pausedLine: "일시 중지됨 - 재개할 때까지 AI 제공자로 아무것도 보내지 않습니다. 받아 둔 추천과 설정은 그대로입니다.",
+  pauseFailed: "일시 중지 상태를 바꾸지 못했습니다",
+  heldLine: (n: number, reason: string | null) => `${n > 0 ? `${n}개 객체가 ` : ""}한도 때문에 보류되었습니다${reason ? ` (최근: ${holdReasonText(reason)})` : ""}. 한도가 풀리거나 입력이 바뀌면 다음 실행에서 이어집니다.`,
+  holdReasons: {
+    OBJECT_TOO_LARGE: "객체당 입력 토큰 상한 초과",
+    RUN_INPUT_BUDGET: "실행당 입력 토큰 예산",
+    RUN_OUTPUT_BUDGET: "실행당 출력 토큰 예산",
+    RUN_ENRICHMENT_LIMIT: "실행당 근거 보강 개수 상한",
+    DAILY_BUDGET: "일일 토큰 예산",
+    SERVER_DAILY_BUDGET: "서버 일일 토큰 예산",
+  } as Record<string, string>,
+  cardHold: (reason: string) => `${holdReasonCard(reason)} 다음 실행이나 입력 변경 때 다시 시도합니다.`,
+  cardWithheld: "허용 단계가 낮아져 이전 추천은 표시하지 않습니다. 새 허용 범위에서 다시 분석됩니다.",
+  usageTitle: "AI 사용량",
+  usageRange: (from: string, to: string) => `${from} ~ ${to} (UTC)`,
+  usageToday: "오늘",
+  usagePeriod: "기간 합계",
+  usageRequests: "요청",
+  usageFailed: "실패한 요청",
+  usageActualInput: "실제 입력 토큰",
+  usageActualOutput: "실제 출력 토큰",
+  usageCachedInput: "캐시된 입력 토큰",
+  usageEstimatedInput: "예상 입력 토큰",
+  usageEstimateNote: "예상치는 요청 전에 글자 수로 어림한 값이고, 실제 토큰은 제공자가 보고한 값입니다. 서로 다른 숫자입니다.",
+  usageHitRate: "캐시 적중률",
+  usageHits: "요청을 건너뛴 횟수",
+  usageAvoided: "절약한 예상 입력 토큰",
+  usageCost: "비용",
+  usageCostValue: (cost: number, currency: string) => `${cost.toLocaleString("ko-KR", { maximumFractionDigits: 6 })} ${currency}`,
+  usageNoPricing: "단가가 설정되지 않아 비용은 계산하지 않습니다 (서버 환경 변수 GPTDBA_AI_PRICE_*).",
+  limitsTitle: "설정된 한도",
+  limitObjectInput: "객체당 입력 토큰",
+  limitObjectOutput: "객체당 출력 토큰",
+  limitRunInput: "실행당 입력 토큰",
+  limitRunOutput: "실행당 출력 토큰",
+  limitRunEnrich: "실행당 근거 보강 개수",
+  limitDaily: "연결별 일일 토큰",
+  limitServerDaily: "서버 일일 토큰",
+  limitRate: "분당 요청",
+  unlimited: "제한 없음",
+  usageFailedLoad: "사용량을 불러오지 못했습니다",
+  dash: "-",
 };
+
+export function holdReasonText(reason: string): string {
+  return classificationMessages.holdReasons[reason] ?? reason;
+}
+
+function holdReasonCard(reason: string): string {
+  if (reason === "OBJECT_TOO_LARGE") return "입력이 객체당 토큰 상한을 넘어 보내지 않았습니다.";
+  return `${holdReasonText(reason)} 때문에 보내지 않았습니다.`;
+}
 
 function stageName(stage: number): string {
   return classificationMessages.stageNames[stage] ?? String(stage);

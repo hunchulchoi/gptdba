@@ -209,7 +209,7 @@ describe.skipIf(!hasTestDatabase)("v1 schema objects", () => {
     const rows = await t.pool.query("select table_name from information_schema.tables where table_schema = $1 order by 1", [t.schema]);
     expect(rows.rows.map((r) => r.table_name)).toEqual(
       [
-        "ai_classifications", "api_tokens", "audit_log", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
+        "ai_classification_usage", "ai_classifications", "api_tokens", "audit_log", "collected_schemas", "collections", "column_overlays", "columns", "connection_permissions", "connection_secrets",
         "connections", "diagrams", "embedding_models", "embeddings", "env_comparisons", "foreign_keys", "glossary_domains", "glossary_meta", "glossary_terms", "glossary_words", "indexes", "naming_exceptions", "object_dependencies", "object_overlays",
         "overlay_history", "primary_keys", "schema_migrations", "schema_objects", "search_documents", "search_index_state", "sessions",
         "source_evidence", "user_favorites", "users", "virtual_relations", "webauthn_challenges", "webauthn_credentials",
@@ -361,8 +361,8 @@ describe.skipIf(!hasTestDatabase)("migration 0011: AI classifications (GPTWEB-33
   const connection = async () => (await q("insert into $S.connections (name, adapter_id, host, port, database_name, username) values ($1, 'postgres', 'h', 5432, 'd', 'u') returning id", [`c${Math.random()}`])).rows[0].id as string;
   const insert = "insert into $S.ai_classifications (connection_id, object_id, status, stage) values ($1, $2, $3, $4)";
 
-  it("is the latest schema version", async () => {
-    expect((await q("select max(version)::int as v from $S.schema_migrations")).rows).toEqual([{ v: 11 }]);
+  it("is applied (version 11)", async () => {
+    expect((await q("select count(*)::int as n from $S.schema_migrations where version = 11")).rows).toEqual([{ n: 1 }]);
   });
 
   it("is unique per (connection, object), validates status, stage, role, confidence and hashes", async () => {
@@ -386,5 +386,38 @@ describe.skipIf(!hasTestDatabase)("migration 0011: AI classifications (GPTWEB-33
     expect((await q("select decision, decided_by from $S.ai_classifications where connection_id = $1", [cid])).rows).toEqual([{ decision: "accepted", decided_by: null }]);
     await q("delete from $S.connections where id = $1", [cid]);
     expect((await q("select count(*)::int as n from $S.ai_classifications where connection_id = $1", [cid])).rows).toEqual([{ n: 0 }]);
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("migration 0012: AI classification cost control (GPTWEB-34)", () => {
+  let t: TestSchema;
+  beforeAll(async () => {
+    t = await migratedSchema();
+  });
+  afterAll(async () => {
+    await t?.drop();
+  });
+  const q = (sql: string, values: unknown[] = []) => t.pool.query(sql.replaceAll("$S", `"${t.schema}"`), values);
+  const connection = async () => (await q("insert into $S.connections (name, adapter_id, host, port, database_name, username) values ($1, 'postgres', 'h', 5432, 'd', 'u') returning id", [`c${Math.random()}`])).rows[0].id as string;
+  const usage = "insert into $S.ai_classification_usage (connection_id, day, model, outcome, reason) values ($1, current_date, 'm', $2, $3)";
+
+  it("is the latest schema version", async () => {
+    expect((await q("select max(version)::int as v from $S.schema_migrations")).rows).toEqual([{ v: 12 }]);
+  });
+
+  it("adds a hold reason and the verified collection to classification rows, validating the reason", async () => {
+    const cid = await connection();
+    await q("insert into $S.ai_classifications (connection_id, object_id, status, stage, hold_reason, checked_collection) values ($1, 'x', 'pending', 1, 'OBJECT_TOO_LARGE', 'c1')", [cid]);
+    await expect(q("insert into $S.ai_classifications (connection_id, object_id, status, stage, hold_reason) values ($1, 'y', 'pending', 1, 'too big, sorry')", [cid])).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("keeps one counter row per (connection, day, model, outcome, reason) and validates outcome and reason", async () => {
+    const cid = await connection();
+    await q(usage, [cid, "call", ""]);
+    await expect(q(usage, [cid, "call", ""])).rejects.toMatchObject({ code: "23505" });
+    await q(usage, [cid, "held", "DAILY_BUDGET"]);
+    await expect(q(usage, [cid, "bogus", ""])).rejects.toMatchObject({ code: "23514" });
+    await expect(q(usage, [cid, "held", "free text with spaces"])).rejects.toMatchObject({ code: "23514" });
+    expect((await q("select requests::int as r, cost from $S.ai_classification_usage where connection_id = $1 and outcome = 'call'", [cid])).rows).toEqual([{ r: 0, cost: null }]);
   });
 });

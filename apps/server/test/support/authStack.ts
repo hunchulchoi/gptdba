@@ -56,7 +56,7 @@ import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "../../src/
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "../../src/store/postgres/postgresUserRepository";
 import { migratedSchema } from "./pgTestDb";
-import { ClassificationProvider, ClassificationStage, EmbeddingProvider } from "@gptdba/core";
+import { ClassificationBudgetLimits, ClassificationPricing, ClassificationProvider, ClassificationStage, EmbeddingProvider } from "@gptdba/core";
 import { ClassificationWorker } from "../../src/classification/classificationWorker";
 import { ClassificationExtrasSource, MetadataClassificationLoader } from "../../src/classification/classificationLoader";
 import { PostgresClassificationStore } from "../../src/store/postgres/postgresClassificationStore";
@@ -150,7 +150,7 @@ export interface StackOptions {
   /** PostgreSQL stacks: turns semantic search on with this (fake) provider; the worker is active but does not sweep by timer. */
   embedding?: { provider: EmbeddingProvider; minSimilarity?: number };
   /** PostgreSQL stacks: turns AI classification on with this (scripted or fake) provider; the worker is active but does not sweep by timer. */
-  classification?: { provider: ClassificationProvider; serverMaxStage?: ClassificationStage; extras?: ClassificationExtrasSource };
+  classification?: { provider: ClassificationProvider; serverMaxStage?: ClassificationStage; extras?: ClassificationExtrasSource; limits?: ClassificationBudgetLimits; pricing?: ClassificationPricing; maxRequestsPerMinute?: number };
 }
 
 export async function makeStack(kind: "memory" | "postgres", options: StackOptions = {}): Promise<Stack> {
@@ -246,7 +246,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
               sourceFor: async () => undefined,
             },
           }),
-          options: { sweepIntervalMs: 0, retry: { baseMs: 1000, maxMs: 60_000, maxAttempts: 3 }, pageSize: 3, ...(classificationOptions.serverMaxStage === undefined ? {} : { serverMaxStage: classificationOptions.serverMaxStage }) },
+          options: { sweepIntervalMs: 0, retry: { baseMs: 1000, maxMs: 60_000, maxAttempts: 3 }, pageSize: 3, ...(classificationOptions.serverMaxStage === undefined ? {} : { serverMaxStage: classificationOptions.serverMaxStage }), ...(classificationOptions.limits === undefined ? {} : { limits: classificationOptions.limits }), ...(classificationOptions.pricing === undefined ? {} : { pricing: classificationOptions.pricing }), ...(classificationOptions.maxRequestsPerMinute === undefined ? {} : { maxRequestsPerMinute: classificationOptions.maxRequestsPerMinute }) },
         })
       : undefined;
   if (classificationWorker) {
@@ -262,6 +262,9 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     ...(classificationOptions?.serverMaxStage === undefined ? {} : { serverMaxStage: classificationOptions.serverMaxStage }),
     ...(classificationOptions && classificationStore ? { provider: classificationOptions.provider, store: classificationStore } : {}),
     ...(classificationWorker ? { worker: classificationWorker } : {}),
+    ...(classificationOptions?.limits === undefined ? {} : { limits: classificationOptions.limits }),
+    ...(classificationOptions?.pricing === undefined ? {} : { pricing: classificationOptions.pricing }),
+    ...(classificationOptions?.maxRequestsPerMinute === undefined ? {} : { maxRequestsPerMinute: classificationOptions.maxRequestsPerMinute }),
     refreshSearch: (connectionId, objectIds) => indexer.refreshObjects(connectionId, objectIds).then(() => undefined),
   });
   const fake = new FakeAdapter();

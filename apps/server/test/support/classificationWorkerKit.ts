@@ -57,6 +57,8 @@ export class FakeLoader implements ClassificationLoader {
   extrasError?: Error;
   opened: string[] = [];
   openError?: Error;
+  /** The collection the session opens on; tests change it to simulate a new collection. */
+  collectionId = "00000000-0000-4000-8000-000000000001";
   extrasFor: (objectId: string, stage: 2 | 3) => ClassificationExtras = (objectId, stage) => ({
     evidence: { units: [{ name: objectId, startLine: 1, endLine: 2, references: [], statements: [{ kind: "select", line: 1, snippet: "select 1 from t", objectIds: [] }], comments: [], dynamicSqlLines: [], truncated: false }] },
     sourceHash: "f".repeat(64),
@@ -69,7 +71,7 @@ export class FakeLoader implements ClassificationLoader {
     if (this.openError) throw this.openError;
     const loader = this;
     return {
-      collectionId: "00000000-0000-4000-8000-000000000001",
+      collectionId: loader.collectionId,
       async page(cursor, limit) {
         const start = cursor === undefined ? 0 : Number(cursor);
         const size = Math.min(limit, loader.pageSize);

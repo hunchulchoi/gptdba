@@ -288,16 +288,27 @@ describe.skipIf(!hasTestDatabase)("AI classification over HTTP (postgres stack, 
       expect((await getObject(cid, ORDERS)).recommendation).toMatchObject({ stage: 3, requestedStage: null });
     });
 
-    it("answers with the queued request and runs it even when the input did not change", async () => {
+    it("answers with the queued request and runs it when the input differs (a stage 2 re-analysis)", async () => {
       resetProvider();
-      const cid = await ready();
+      const cid = await ready(2);
       provider.calls.length = 0;
       provider.behaviour = () => sure({ business: "재분석", confidence: 0.77 });
-      const res = await request(s, "POST", objectUrl(cid, ORDERS), { cookie: root, body: { stage: 1 } });
+      const res = await request(s, "POST", objectUrl(cid, ORDERS), { cookie: root, body: { stage: 2 } });
       expect(res.status).toBe(200);
       await worker().idle();
       expect(provider.names()).toEqual(["orders"]);
-      expect((await getObject(cid, ORDERS)).recommendation).toMatchObject({ business: "재분석", confidence: 0.77 });
+      expect((await getObject(cid, ORDERS)).recommendation).toMatchObject({ business: "재분석", confidence: 0.77, stage: 2 });
+    });
+
+    it("answers a re-analysis of unchanged input from the stored result without a request (GPTWEB-34)", async () => {
+      resetProvider();
+      const cid = await ready();
+      provider.calls.length = 0;
+      provider.behaviour = () => sure({ business: "재분석" });
+      expect((await request(s, "POST", objectUrl(cid, ORDERS), { cookie: root, body: { stage: 1 } })).status).toBe(200);
+      await worker().idle();
+      expect(provider.calls).toEqual([]);
+      expect((await getObject(cid, ORDERS)).recommendation).toMatchObject({ requestedStage: null });
     });
   });
 
@@ -407,10 +418,10 @@ describe.skipIf(!hasTestDatabase)("AI classification over HTTP (postgres stack, 
 
     it("a recommendation that arrived after the person looked makes the decision conflict instead of applying unseen values", async () => {
       resetProvider();
-      const cid = await ready();
+      const cid = await ready(2);
       const seen = (await getObject(cid, ORDERS)).version;
       provider.behaviour = () => sure({ business: "다른 업무" });
-      await request(s, "POST", objectUrl(cid, ORDERS), { cookie: root, body: { stage: 1 } });
+      await request(s, "POST", objectUrl(cid, ORDERS), { cookie: root, body: { stage: 2 } });
       await worker().idle();
       const res = await decide(cid, ORDERS, { decision: "accepted", expectedVersion: seen });
       expect(res.status).toBe(409);

@@ -288,14 +288,15 @@ describe.skipIf(!hasTestDatabase)("ClassificationWorker", () => {
       expect(await k.store.get(cid, "procedure:public.p")).toMatchObject({ stage: 3, requestedStage: null, status: "recommended" });
     });
 
-    it("re-analyses even when the input did not change", async () => {
+    // GPTWEB-34 changes the 33 behaviour: identical input (same prompt version, model, stage, content) is answered from the stored result.
+    it("answers a request for unchanged input from the stored result without a provider request", async () => {
       const cid = await k.connection({ maxStage: 2 });
       loader.candidates = [candidate("a")];
       await run(cid);
       provider.calls.length = 0;
       await k.store.requestAnalysis(cid, "table:public.a", 1, { model: "m1", promptVersion: CLASSIFICATION_PROMPT_VERSION });
       await run(cid);
-      expect(provider.stages()).toEqual([1]);
+      expect(provider.stages()).toEqual([]);
       expect((await k.store.get(cid, "table:public.a"))?.requestedStage).toBeNull();
     });
 
@@ -504,7 +505,8 @@ describe.skipIf(!hasTestDatabase)("ClassificationWorker", () => {
         return sure();
       };
       fresh.trigger(cid);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      for (let i = 0; i < 100 && provider.contexts.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 25)); // the request is in flight
+      await new Promise((resolve) => setTimeout(resolve, 20));
       await fresh.deactivate();
       expect(sawAbort).toBe(true);
       expect(fresh.active).toBe(false);

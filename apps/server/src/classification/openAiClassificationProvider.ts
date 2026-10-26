@@ -90,6 +90,7 @@ export class OpenAiClassificationProvider implements ClassificationProvider {
         { role: "user", content: canonicalJson({ stage: request.stage, vocabulary: request.vocabulary, object: request.object }) },
       ],
       response_format: { type: "json_schema", json_schema: { name: "classification", strict: true, schema: CLASSIFICATION_OUTPUT_JSON_SCHEMA } },
+      ...(request.maxOutputTokens !== undefined && request.maxOutputTokens > 0 ? { max_completion_tokens: request.maxOutputTokens } : {}),
     });
     return withOperationContext(ctx, (signal) => this.withRetries(body, signal, ctx?.beforeAttempt), "classification");
   }
@@ -158,35 +159,35 @@ export class OpenAiClassificationProvider implements ClassificationProvider {
   }
 
   private resultOf(payload: ChatResponse): { output: ClassificationOutput; usage: ClassificationUsage } {
+    // Billed even when the answer is rejected below: the usage travels with the error so budgets and the ledger can charge it.
+    const usage: ClassificationUsage = {
+      inputTokens: count(payload?.usage?.prompt_tokens),
+      outputTokens: count(payload?.usage?.completion_tokens),
+      cachedInputTokens: count(payload?.usage?.prompt_tokens_details?.cached_tokens),
+    };
+    const billed = usage.inputTokens + usage.outputTokens > 0 ? { usage } : {};
     const choice = payload?.choices?.[0];
     const message = choice?.message;
     if (typeof message !== "object" || message === null) {
-      throw new ClassificationFailedError("BAD_RESPONSE");
+      throw new ClassificationFailedError("BAD_RESPONSE", billed);
     }
     if (typeof message.refusal === "string" && message.refusal !== "") {
-      throw new ClassificationFailedError("INVALID_OUTPUT");
+      throw new ClassificationFailedError("INVALID_OUTPUT", billed);
     }
     if (typeof message.content !== "string" || choice?.finish_reason === "length") {
-      throw new ClassificationFailedError(typeof message.content === "string" ? "INVALID_OUTPUT" : "BAD_RESPONSE");
+      throw new ClassificationFailedError(typeof message.content === "string" ? "INVALID_OUTPUT" : "BAD_RESPONSE", billed);
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(message.content);
     } catch {
-      throw new ClassificationFailedError("INVALID_OUTPUT");
+      throw new ClassificationFailedError("INVALID_OUTPUT", billed);
     }
     const checked = validateClassificationOutput(parsed);
     if (!checked.ok) {
-      throw new ClassificationFailedError("INVALID_OUTPUT");
+      throw new ClassificationFailedError("INVALID_OUTPUT", billed);
     }
-    return {
-      output: checked.output,
-      usage: {
-        inputTokens: count(payload.usage?.prompt_tokens),
-        outputTokens: count(payload.usage?.completion_tokens),
-        cachedInputTokens: count(payload.usage?.prompt_tokens_details?.cached_tokens),
-      },
-    };
+    return { output: checked.output, usage };
   }
 }
 

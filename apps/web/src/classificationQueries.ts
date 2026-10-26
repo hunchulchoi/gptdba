@@ -48,6 +48,25 @@ export function useClassificationRetry(cid: string) {
   return useMutation({ mutationFn: () => api.retryClassification(cid), onSuccess: () => refresh(client, cid) });
 }
 
+/** Pause / resume the sending of one connection (GPTWEB-34). */
+export function useClassificationPause(cid: string) {
+  const { api } = useEnv();
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (pause: boolean) => (pause ? api.pauseClassification(cid) : api.resumeClassification(cid)), onSuccess: () => refresh(client, cid) });
+}
+
+/** Actual vs estimated tokens, cost and cache hit rate; refreshed while the tab is open and work is going on. */
+export function useClassificationUsage(cid: string, enabled: boolean, busy: boolean) {
+  const { api, pollIntervalMs } = useEnv();
+  return useQuery({
+    queryKey: [...classificationKey(cid), "usage"],
+    queryFn: () => api.classificationUsage(cid),
+    enabled,
+    staleTime: 0,
+    refetchInterval: busy ? pollIntervalMs : false,
+  });
+}
+
 /** One object's recommendation and decision; polls while a result or re-analysis is awaited. */
 export function useObjectClassification(cid: string, oid: string) {
   const { api, pollIntervalMs } = useEnv();

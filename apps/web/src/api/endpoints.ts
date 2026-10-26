@@ -7,7 +7,7 @@ import type { ObjectChangesResponse, SchemaChangesResponse } from "@gptdba/core"
 import type { EnvComparisonDto, EnvComparisonListResponse, EnvComparisonObjectResponse, EnvComparisonResultResponse, EnvComparisonWriteDto } from "@gptdba/core";
 import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
-import type { ClassificationDecisionWriteDto, ClassificationListResponse, ClassificationRequestDto, ClassificationSettingsDto, ClassificationSettingsWriteDto, ObjectClassificationDto } from "@gptdba/core";
+import type { ClassificationDecisionWriteDto, ClassificationListResponse, ClassificationRequestDto, ClassificationSettingsDto, ClassificationSettingsWriteDto, ClassificationUsageSummaryDto, ObjectClassificationDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
 import type { AuditListResponse } from "@gptdba/core";
@@ -114,6 +114,10 @@ export const paths = {
   // GPTWEB-33: AI classification
   classification: (cid: string) => `${base(cid)}/classification`,
   classificationRetry: (cid: string) => `${base(cid)}/classification/retry`,
+  // GPTWEB-34: pause / resume and the usage summary
+  classificationPause: (cid: string) => `${base(cid)}/classification/pause`,
+  classificationResume: (cid: string) => `${base(cid)}/classification/resume`,
+  classificationUsage: (cid: string, days?: number) => `${base(cid)}/classification/usage${query({ days })}`,
   classifications: (cid: string, opts: { status?: string; business?: string; role?: string; decision?: string; cursor?: string; limit?: number } = {}) =>
     `${base(cid)}/classifications${query({ status: opts.status, business: opts.business, role: opts.role, decision: opts.decision, cursor: opts.cursor, limit: opts.limit })}`,
   objectClassification: (cid: string, oid: string) => `${base(cid)}/objects/${enc(oid)}/classification`,
@@ -258,6 +262,9 @@ export function createApi(http: Http) {
     classification: (cid: string) => http.get<ClassificationSettingsDto>(paths.classification(cid)),
     putClassification: (cid: string, body: ClassificationSettingsWriteDto) => http.put<ClassificationSettingsDto>(paths.classification(cid), body),
     retryClassification: (cid: string) => http.post<ClassificationSettingsDto>(paths.classificationRetry(cid)),
+    pauseClassification: (cid: string) => http.post<ClassificationSettingsDto>(paths.classificationPause(cid)),
+    resumeClassification: (cid: string) => http.post<ClassificationSettingsDto>(paths.classificationResume(cid)),
+    classificationUsage: (cid: string, days?: number) => http.get<ClassificationUsageSummaryDto>(paths.classificationUsage(cid, days)),
     classifications: (cid: string, opts?: Parameters<typeof paths.classifications>[1]) => http.get<ClassificationListResponse>(paths.classifications(cid, opts)),
     objectClassification: (cid: string, oid: string) => http.get<ObjectClassificationDto>(paths.objectClassification(cid, oid)),
     requestClassification: (cid: string, oid: string, body: ClassificationRequestDto) => http.post<ObjectClassificationDto>(paths.objectClassification(cid, oid), body),

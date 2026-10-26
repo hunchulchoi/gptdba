@@ -56,6 +56,8 @@ export interface AiClassificationSettings {
   maxStage: ClassificationStage;
   approvedBy: string | null;
   approvedAt: string | null;
+  /** An admin paused the work (GPTWEB-34): nothing is sent until resumed. Stored and read only while true. */
+  paused?: boolean;
 }
 
 export const AI_CLASSIFICATION_OFF: AiClassificationSettings = { enabled: false, maxStage: 1, approvedBy: null, approvedAt: null };
@@ -75,6 +77,7 @@ export function readAiClassificationSettings(options: Record<string, unknown> | 
     maxStage,
     approvedBy: typeof stored.approvedBy === "string" ? stored.approvedBy : null,
     approvedAt: typeof stored.approvedAt === "string" ? stored.approvedAt : null,
+    ...(stored.paused === true ? { paused: true } : {}),
   };
 }
 
