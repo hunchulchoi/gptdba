@@ -135,6 +135,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
 
   // ── admin ─────────────────────────────────────────────────────────────
   [`POST ${API}/connections`]: admin("connection.create", { details: fieldsOf(CONNECTION_FIELDS), fromResponse: idOf("id") }),
+  [`POST ${API}/connections/test`]: admin("connection.test"), // unsaved settings: the body (incl. the password) is never recorded
   [`PATCH ${CID}`]: admin("connection.update", { details: fieldsOf(CONNECTION_FIELDS) }),
   [`DELETE ${CID}`]: admin((ctx) => (ctx.query.hard === "true" ? "connection.delete" : "connection.archive"), { details: (ctx) => (ctx.query.hard === "true" ? { hard: true } : undefined) }),
   [`GET ${CID}/permissions`]: admin("grants.view"),

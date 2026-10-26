@@ -163,6 +163,29 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   };
 
   // ── connection test ───────────────────────────────────────────────────
+  // Unsaved settings (the new-connection form); system admins only, checked by the service. Nothing is stored.
+  app.post(
+    "/api/v1/connections/test",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["adapterId", "host", "port", "databaseName", "username"],
+          additionalProperties: false,
+          properties: {
+            adapterId: { type: "string", pattern: "^[a-z][a-z0-9_-]{1,31}$" },
+            host: { type: "string", minLength: 1, maxLength: 255 },
+            port: { type: "integer", minimum: 1, maximum: 65535 },
+            databaseName: { type: "string", minLength: 1, maxLength: 255 },
+            username: { type: "string", minLength: 1, maxLength: 255 },
+            options: { type: "object", additionalProperties: true },
+            password: { type: "string", minLength: 1, maxLength: 1024 },
+          },
+        },
+      },
+    },
+    async (request) => source.testDraft(actor(request), request.body as Parameters<SourceService["testDraft"]>[1], disconnect(request)),
+  );
   app.post(`${API}/test`, { config: { access: "collect" }, schema: { params: cidParams } }, async (request) => source.testConnection(actor(request), cid(request), disconnect(request)));
 
   // ── collections ───────────────────────────────────────────────────────
