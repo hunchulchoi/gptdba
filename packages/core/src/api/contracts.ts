@@ -1088,7 +1088,9 @@ export const AUDIT_ACTIONS = [
   "auth.passkey_login",
   "auth.password_change",
   "classification.decide",
+  "classification.pause",
   "classification.request",
+  "classification.resume",
   "classification.retry",
   "classification.settings",
   "collection.cancel",
@@ -1269,6 +1271,8 @@ export interface ClassificationRecommendationDto extends ClassificationValuesDto
   errorCode: string | null;
   /** A re-analysis at this stage is waiting for the worker. */
   requestedStage: ClassificationStage | null;
+  /** GPTWEB-34: the last analysis or enrichment was not sent because of a limit (`OBJECT_TOO_LARGE`, `RUN_*`, `DAILY_BUDGET`...). */
+  holdReason: string | null;
 }
 
 export interface ClassificationDecisionDto {
@@ -1288,6 +1292,8 @@ export interface ObjectClassificationDto {
   decision?: ClassificationDecisionDto;
   /** A recommendation computed after the decision, from different input. */
   hasNewerRecommendation: boolean;
+  /** GPTWEB-34: a stored recommendation exists but came from a stage above what the connection allows now; it is not shown. */
+  withheld?: true;
   /** Optimistic-lock version for the decision (0 = nothing stored yet). */
   version: number;
 }
@@ -1331,6 +1337,57 @@ export interface ClassificationSettingsDto {
   promptVersion: string;
   counts: ClassificationCountsDto;
   lastError: string | null;
+  /** GPTWEB-34: an admin paused the work; nothing is sent until resumed. */
+  paused: boolean;
+  /** Objects waiting because a limit held them (token cap, budget). */
+  held: number;
+  /** The latest limit that stopped or held work, and when. */
+  lastHold: { reason: string; at: string } | null;
+}
+
+/** GPTWEB-34: configured limits (null = unlimited). */
+export interface ClassificationLimitsDto {
+  objectMaxInputTokens: number | null;
+  objectMaxOutputTokens: number | null;
+  runMaxInputTokens: number | null;
+  runMaxOutputTokens: number | null;
+  runMaxEnrichments: number | null;
+  dailyMaxTokens: number | null;
+  serverDailyMaxTokens: number | null;
+  maxRequestsPerMinute: number | null;
+}
+
+/**
+ * Provider-reported actual tokens, kept apart from the pre-request estimate. `cacheHits` are objects whose identical
+ * input skipped the request; `avoidedEstimatedInputTokens` is what they would have sent (an estimate).
+ */
+export interface ClassificationUsageTotalsDto {
+  requests: number;
+  failed: number;
+  cacheHits: number;
+  /** cacheHits / (requests + cacheHits); null when neither happened. */
+  cacheHitRate: number | null;
+  estimatedInputTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  avoidedEstimatedInputTokens: number;
+  /** In `pricing.currency`; null without configured unit prices. */
+  cost: number | null;
+}
+
+export interface ClassificationUsageSummaryDto {
+  connectionId: string;
+  /** UTC dates, inclusive. */
+  from: string;
+  to: string;
+  pricing: { configured: boolean; currency: string | null };
+  totals: ClassificationUsageTotalsDto;
+  today: ClassificationUsageTotalsDto;
+  daily: (ClassificationUsageTotalsDto & { day: string })[];
+  byModel: (ClassificationUsageTotalsDto & { model: string })[];
+  held: { reason: string; count: number; lastAt: string }[];
+  limits: ClassificationLimitsDto;
 }
 
 export interface ClassificationSettingsWriteDto {

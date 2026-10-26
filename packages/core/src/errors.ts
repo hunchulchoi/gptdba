@@ -465,14 +465,19 @@ export class ClassificationFailedError extends GptdbaError {
   readonly code = "CLASSIFICATION_FAILED" as const;
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /** Tokens the provider billed for a response that was rejected afterwards (truncated, refused, invalid): they still count against budgets. */
+  readonly usage?: { inputTokens: number; outputTokens: number; cachedInputTokens: number };
   constructor(
     readonly reason: ClassificationFailureReason,
-    options: { retryable?: boolean; retryAfterMs?: number } = {},
+    options: { retryable?: boolean; retryAfterMs?: number; usage?: { inputTokens: number; outputTokens: number; cachedInputTokens: number } } = {},
   ) {
     super(`Classification provider failed: ${reason}`);
     this.retryable = options.retryable ?? (reason !== "AUTHENTICATION_FAILED" && reason !== "INVALID_REQUEST" && reason !== "INVALID_OUTPUT");
     if (options.retryAfterMs !== undefined) {
       this.retryAfterMs = options.retryAfterMs;
+    }
+    if (options.usage !== undefined) {
+      this.usage = options.usage;
     }
   }
 }

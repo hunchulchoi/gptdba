@@ -195,6 +195,11 @@ export interface ConnectionRepository {
    * The ONLY way to change it: `create`/`update` drop the key from the options they are given and keep the stored value.
    */
   setAiClassification(id: string, settings: AiClassificationSettings): Promise<ConnectionRecord>;
+  /**
+   * Sets or clears ONLY `options.aiClassification.paused` in one atomic write (GPTWEB-34), so a stale copy of the other settings
+   * can never be written back. False, with nothing written, when the connection is unknown, archived or not opted in.
+   */
+  setAiClassificationPaused(id: string, paused: boolean): Promise<boolean>;
   /** SERVER-INTERNAL: decrypts the stored password for the DatabaseAdapter. Must never be returned by an API. */
   openPassword(id: string): Promise<string | null>;
 }

@@ -43,7 +43,40 @@ export interface ClassificationRow {
   decidedAt: string | null;
   /** Optimistic lock of the decision; +1 on every change of the recommendation or the decision. */
   version: number;
+  /** GPTWEB-34: why the last analysis / enrichment was not sent (token cap, budget); null once a result was stored. */
+  holdReason: string | null;
+  /** GPTWEB-34: the latest collection a stage 2/3 result was verified against (same input hash => no request). */
+  checkedCollection: string | null;
+  /** GPTWEB-34: the collection for which an evaluation was attempted and held by a limit (the stored hash may still be stale). */
+  heldCollection: string | null;
   updatedAt: string;
+}
+
+/** One ledger entry (GPTWEB-34). `usage` is what the provider reported; `estimatedInputTokens` was made before the request. */
+export interface ClassificationUsageEntry {
+  outcome: "call" | "cache_hit" | "failed" | "held";
+  model: string;
+  estimatedInputTokens: number;
+  usage?: ClassificationUsage;
+  /** In the configured currency; null/absent without prices. */
+  cost?: number | null;
+  /** For `held`: the limit. */
+  reason?: string;
+}
+
+/** The ledger summed per UTC day, model, outcome and reason. */
+export interface ClassificationUsageRow {
+  day: string;
+  model: string;
+  outcome: ClassificationUsageEntry["outcome"];
+  reason: string;
+  requests: number;
+  estimatedInputTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  cost: number | null;
+  lastAt: string;
 }
 
 export interface ClassificationRetryPolicy {
@@ -64,6 +97,12 @@ export interface ClassificationResultInput {
   inputHash: string;
   baseHash: string;
   usage: ClassificationUsage;
+  /** The collection this result is valid for (stage 2/3 results are verified again against each new collection). */
+  checkedCollection?: string | null;
+  /** The result is stored, but a later-stage request was held by a limit. */
+  holdReason?: string | null;
+  /** With `holdReason`: the collection the held evaluation was attempted for. */
+  heldCollection?: string | null;
   /** A later-stage attempt failed after this (stage 1) result was obtained: the result is kept, the failure recorded. */
   failure?: { code: string; terminal: boolean; retry: ClassificationRetryPolicy };
 }
@@ -75,11 +114,11 @@ export interface ClassificationListRow {
 
 /** What the classification worker and service need from the application store. */
 export interface ClassificationStore {
-  /** Active (not archived) connections an admin opted in. */
+  /** Active (not archived), not paused connections an admin opted in. */
   enabledConnectionIds(): Promise<string[]>;
-  /** Authoritative: the connection is opted in, active, and `stage` is within its `maxStage`. Read before every request. */
+  /** Authoritative: the connection is opted in, active, not paused, and `stage` is within its `maxStage`. Read before every request. */
   isAllowed(connectionId: string, stage: ClassificationStage): Promise<boolean>;
-  /** The connection's `maxStage` while it is opted in and active; 0 otherwise. */
+  /** The connection's `maxStage` while it is opted in, active and not paused; 0 otherwise. */
   allowedMaxStage(connectionId: string): Promise<0 | ClassificationStage>;
   get(connectionId: string, objectId: string): Promise<ClassificationRow | undefined>;
   getMany(connectionId: string, objectIds: string[]): Promise<Map<string, ClassificationRow>>;
@@ -92,6 +131,28 @@ export interface ClassificationStore {
    * `failed`; a row that already holds a result keeps its status and values. Refused (false) unless still opted in.
    */
   markFailed(connectionId: string, objectId: string, input: { stage: ClassificationStage; code: string; retry: ClassificationRetryPolicy; terminal: boolean; model: string; promptVersion: string }): Promise<boolean>;
+  /**
+   * Records that a limit kept an analysis from being sent (no attempt is counted, nothing is retried by itself). A row without a
+   * result becomes `pending` with the reason; a row with a result keeps its values. Refused (false) unless still opted in.
+   */
+  markHeld(connectionId: string, objectId: string, input: { stage: ClassificationStage; reason: string; model: string; promptVersion: string; collectionId?: string }): Promise<boolean>;
+  /**
+   * The identical input was found again, so no request was made: updates the stage-1 hash and the verified collection, clears
+   * a waiting request up to `stage`, failures and holds. The recommendation and its version stay. False when there is no row.
+   */
+  markVerified(connectionId: string, objectId: string, input: { stage: ClassificationStage; baseHash: string; collectionId: string }): Promise<boolean>;
+  /** Number of rows held by a limit. */
+  heldCount(connectionId: string): Promise<number>;
+  /** The admin lowered the allowed stage: drops undecided results above it (they are recomputed lower) and requests above it. Returns the dropped results. */
+  invalidateAbove(connectionId: string, maxStage: ClassificationStage): Promise<number>;
+  /** Adds one entry to the usage ledger. */
+  recordUsage(connectionId: string, entry: ClassificationUsageEntry): Promise<void>;
+  /** Actual input + output tokens spent today (UTC) by the connection and by the whole server. */
+  tokensToday(connectionId: string): Promise<{ connection: number; server: number }>;
+  /** Ledger rows of the UTC days `from`..`to` (inclusive, `YYYY-MM-DD`). */
+  usageRows(connectionId: string, from: string, to: string): Promise<ClassificationUsageRow[]>;
+  /** The latest limit that held or stopped work today (UTC). */
+  lastHold(connectionId: string): Promise<{ reason: string; at: string } | null>;
   /** Queues a re-analysis at `stage`: creates a `pending` row when there is none; forgets earlier failures of the row. */
   requestAnalysis(connectionId: string, objectId: string, stage: ClassificationStage, ctx: { model: string; promptVersion: string }): Promise<ClassificationRow>;
   /**

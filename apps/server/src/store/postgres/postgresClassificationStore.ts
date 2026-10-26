@@ -1,9 +1,11 @@
 import type { Pool } from "pg";
 import { CLASSIFICATION_KINDS, ClassificationCountsDto, ClassificationDecision, ClassificationListQuery, ClassificationRole, ClassificationStage, ClassificationStatus, ClassificationUsage, ClassificationValuesDto, SchemaObjectKind } from "@gptdba/core";
-import type { ClassificationListRow, ClassificationResultInput, ClassificationRetryPolicy, ClassificationRow, ClassificationStore } from "../../classification/classificationStore";
+import type { ClassificationListRow, ClassificationResultInput, ClassificationRetryPolicy, ClassificationRow, ClassificationStore, ClassificationUsageEntry, ClassificationUsageRow } from "../../classification/classificationStore";
 import { UUID_PATTERN, iso, runQuery, tableQualifier } from "./pgSupport";
 
 const ENABLED = `coalesce(c.options -> 'aiClassification' ->> 'enabled', 'false') = 'true' and c.archived_at is null`;
+// Paused connections send nothing; results that were already paid for are still stored (ENABLED alone).
+const SENDABLE = `${ENABLED} and coalesce(c.options -> 'aiClassification' ->> 'paused', 'false') <> 'true'`;
 const MAX_STAGE = `(case when c.options -> 'aiClassification' ->> 'maxStage' in ('1', '2', '3') then (c.options -> 'aiClassification' ->> 'maxStage')::int else 1 end)`;
 
 interface Row {
@@ -34,10 +36,13 @@ interface Row {
   decided_by: string | null;
   decided_at: Date | null;
   version: number;
+  hold_reason: string | null;
+  checked_collection: string | null;
+  held_collection: string | null;
   updated_at: Date;
 }
 const COLUMNS = `object_id, status, stage, business, role, tags, summary, confidence, evidence, model, prompt_version, extractor_version, source_hash, input_hash, base_hash, usage,
-  attempts, error_code, next_attempt_at, requested_stage, classified_at, decision, decided_values, decided_input_hash, decided_by, decided_at, version, updated_at`;
+  attempts, error_code, next_attempt_at, requested_stage, classified_at, decision, decided_values, decided_input_hash, decided_by, decided_at, version, hold_reason, checked_collection, held_collection, updated_at`;
 
 const toRow = (row: Row): ClassificationRow => ({
   objectId: row.object_id,
@@ -67,6 +72,9 @@ const toRow = (row: Row): ClassificationRow => ({
   decidedBy: row.decided_by,
   decidedAt: row.decided_at === null ? null : iso(row.decided_at),
   version: row.version,
+  holdReason: row.hold_reason,
+  checkedCollection: row.checked_collection,
+  heldCollection: row.held_collection,
   updatedAt: iso(row.updated_at),
 });
 
@@ -93,7 +101,7 @@ export class PostgresClassificationStore implements ClassificationStore {
   }
 
   async enabledConnectionIds(): Promise<string[]> {
-    const result = await runQuery<{ id: string }>(this.pool, `select c.id from ${this.t("connections")} c where ${ENABLED} order by c.id`, []);
+    const result = await runQuery<{ id: string }>(this.pool, `select c.id from ${this.t("connections")} c where ${SENDABLE} order by c.id`, []);
     return result.rows.map((row) => row.id);
   }
 
@@ -101,7 +109,7 @@ export class PostgresClassificationStore implements ClassificationStore {
     if (!UUID_PATTERN.test(connectionId)) {
       return false;
     }
-    const result = await runQuery(this.pool, `select 1 from ${this.t("connections")} c where c.id = $1 and ${ENABLED} and ${MAX_STAGE} >= $2`, [connectionId, stage]);
+    const result = await runQuery(this.pool, `select 1 from ${this.t("connections")} c where c.id = $1 and ${SENDABLE} and ${MAX_STAGE} >= $2`, [connectionId, stage]);
     return result.rowCount > 0;
   }
 
@@ -109,7 +117,7 @@ export class PostgresClassificationStore implements ClassificationStore {
     if (!UUID_PATTERN.test(connectionId)) {
       return 0;
     }
-    const result = await runQuery<{ stage: number }>(this.pool, `select ${MAX_STAGE} as stage from ${this.t("connections")} c where c.id = $1 and ${ENABLED}`, [connectionId]);
+    const result = await runQuery<{ stage: number }>(this.pool, `select ${MAX_STAGE} as stage from ${this.t("connections")} c where c.id = $1 and ${SENDABLE}`, [connectionId]);
     return (result.rows[0]?.stage ?? 0) as 0 | ClassificationStage;
   }
 
@@ -168,9 +176,9 @@ export class PostgresClassificationStore implements ClassificationStore {
     const result = await runQuery(
       this.pool,
       `insert into ${this.t("ai_classifications")} as t (connection_id, object_id, status, stage, business, role, tags, summary, confidence, evidence, model, prompt_version, extractor_version,
-                                                         source_hash, input_hash, base_hash, usage, attempts, error_code, next_attempt_at, classified_at, updated_at)
+                                                         source_hash, input_hash, base_hash, usage, attempts, error_code, next_attempt_at, classified_at, hold_reason, checked_collection, held_collection, updated_at)
        select $1::uuid, $2::text, $3::text, $4::smallint, $5::text, $6::text, $7::jsonb, $8::text, $9::float8, $10::jsonb, $11::text, $12::text, $13::int, $14::text, $15::text, $16::text, $17::jsonb, $18::int, $19::text,
-              case when $19::text is null then null else now() + $20::float8 * interval '1 millisecond' end, now(), now()
+              case when $19::text is null then null else now() + $20::float8 * interval '1 millisecond' end, now(), $21::text, $22::text, $23::text, now()
         where exists (select 1 from ${this.t("connections")} c where c.id = $1::uuid and ${ENABLED} and ${MAX_STAGE} >= $4::int for share)
        on conflict (connection_id, object_id) do update set
          status = excluded.status, stage = excluded.stage, business = excluded.business, role = excluded.role, tags = excluded.tags, summary = excluded.summary,
@@ -178,7 +186,7 @@ export class PostgresClassificationStore implements ClassificationStore {
          extractor_version = excluded.extractor_version, source_hash = excluded.source_hash, input_hash = excluded.input_hash, base_hash = excluded.base_hash,
          usage = excluded.usage, attempts = excluded.attempts, error_code = excluded.error_code, next_attempt_at = excluded.next_attempt_at,
          requested_stage = case when t.requested_stage is not null and t.requested_stage <= excluded.stage then null else t.requested_stage end,
-         classified_at = excluded.classified_at, version = t.version + 1, updated_at = now()`,
+         classified_at = excluded.classified_at, hold_reason = excluded.hold_reason, checked_collection = excluded.checked_collection, held_collection = excluded.held_collection, version = t.version + 1, updated_at = now()`,
       [
         connectionId,
         objectId,
@@ -200,6 +208,9 @@ export class PostgresClassificationStore implements ClassificationStore {
         failure?.attempts ?? 0,
         input.failure?.code.slice(0, 64) ?? null,
         failure?.delayMs ?? 0,
+        input.holdReason ?? null,
+        input.checkedCollection ?? null,
+        input.holdReason ? (input.heldCollection ?? null) : null,
       ],
     );
     return result.rowCount > 0;
@@ -224,13 +235,128 @@ export class PostgresClassificationStore implements ClassificationStore {
     return result.rowCount > 0;
   }
 
+  async markHeld(connectionId: string, objectId: string, input: { stage: ClassificationStage; reason: string; model: string; promptVersion: string; collectionId?: string }): Promise<boolean> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return false;
+    }
+    const result = await runQuery(
+      this.pool,
+      `insert into ${this.t("ai_classifications")} as t (connection_id, object_id, status, stage, model, prompt_version, hold_reason, held_collection, updated_at)
+       select $1::uuid, $2::text, 'pending', $3::smallint, $4::text, $5::text, $6::text, $7::text, now()
+        where exists (select 1 from ${this.t("connections")} c where c.id = $1::uuid and ${ENABLED} and ${MAX_STAGE} >= $3::int for share)
+       on conflict (connection_id, object_id) do update set hold_reason = excluded.hold_reason, held_collection = excluded.held_collection, updated_at = now()`,
+      [connectionId, objectId, input.stage, input.model, input.promptVersion, input.reason.slice(0, 40), input.collectionId ?? null],
+    );
+    return result.rowCount > 0;
+  }
+
+  async markVerified(connectionId: string, objectId: string, input: { stage: ClassificationStage; baseHash: string; collectionId: string }): Promise<boolean> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return false;
+    }
+    const result = await runQuery(
+      this.pool,
+      `update ${this.t("ai_classifications")} set base_hash = $3, checked_collection = $4, hold_reason = null, held_collection = null, attempts = 0, error_code = null, next_attempt_at = null,
+         requested_stage = case when requested_stage is not null and requested_stage <= $5::int then null else requested_stage end, updated_at = now()
+       where connection_id = $1 and object_id = $2`,
+      [connectionId, objectId, input.baseHash, input.collectionId, input.stage],
+    );
+    return result.rowCount > 0;
+  }
+
+  async heldCount(connectionId: string): Promise<number> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return 0;
+    }
+    const result = await runQuery<{ n: string }>(this.pool, `select count(*) as n from ${this.t("ai_classifications")} where connection_id = $1 and hold_reason is not null`, [connectionId]);
+    return Number(result.rows[0]?.n ?? 0);
+  }
+
+  async invalidateAbove(connectionId: string, maxStage: ClassificationStage): Promise<number> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return 0;
+    }
+    const dropped = await runQuery(this.pool, `delete from ${this.t("ai_classifications")} where connection_id = $1 and stage > $2 and decision is null`, [connectionId, maxStage]);
+    await this.clearRequestsAbove(connectionId, maxStage);
+    return dropped.rowCount;
+  }
+
+  async recordUsage(connectionId: string, entry: ClassificationUsageEntry): Promise<void> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return;
+    }
+    const usage = entry.usage ?? { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+    await runQuery(
+      this.pool,
+      `insert into ${this.t("ai_classification_usage")} as t (connection_id, day, model, outcome, reason, requests, estimated_input_tokens, input_tokens, output_tokens, cached_input_tokens, cost, last_at)
+       values ($1, (now() at time zone 'utc')::date, $2, $3, $4, 1, $5, $6, $7, $8, $9, now())
+       on conflict (connection_id, day, model, outcome, reason) do update set
+         requests = t.requests + 1, estimated_input_tokens = t.estimated_input_tokens + excluded.estimated_input_tokens,
+         input_tokens = t.input_tokens + excluded.input_tokens, output_tokens = t.output_tokens + excluded.output_tokens,
+         cached_input_tokens = t.cached_input_tokens + excluded.cached_input_tokens,
+         cost = case when excluded.cost is null then t.cost else coalesce(t.cost, 0) + excluded.cost end, last_at = now()`,
+      [connectionId, entry.model.slice(0, 200), entry.outcome, entry.reason?.slice(0, 40) ?? "", Math.max(0, Math.round(entry.estimatedInputTokens)), usage.inputTokens, usage.outputTokens, usage.cachedInputTokens, entry.cost ?? null],
+    );
+  }
+
+  async tokensToday(connectionId: string): Promise<{ connection: number; server: number }> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return { connection: 0, server: 0 };
+    }
+    const result = await runQuery<{ connection: string | null; server: string | null }>(
+      this.pool,
+      `select sum(input_tokens + output_tokens) filter (where connection_id = $1) as connection, sum(input_tokens + output_tokens) as server
+         from ${this.t("ai_classification_usage")} where day = (now() at time zone 'utc')::date and outcome in ('call', 'failed')`,
+      [connectionId],
+    );
+    return { connection: Number(result.rows[0]?.connection ?? 0), server: Number(result.rows[0]?.server ?? 0) };
+  }
+
+  async usageRows(connectionId: string, from: string, to: string): Promise<ClassificationUsageRow[]> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return [];
+    }
+    const result = await runQuery<{ day: string; model: string; outcome: ClassificationUsageRow["outcome"]; reason: string; requests: string; estimated_input_tokens: string; input_tokens: string; output_tokens: string; cached_input_tokens: string; cost: string | null; last_at: Date }>(
+      this.pool,
+      `select to_char(day, 'YYYY-MM-DD') as day, model, outcome, reason, requests, estimated_input_tokens, input_tokens, output_tokens, cached_input_tokens, cost, last_at
+         from ${this.t("ai_classification_usage")} where connection_id = $1 and day between $2::date and $3::date order by day, model, outcome, reason`,
+      [connectionId, from, to],
+    );
+    return result.rows.map((row) => ({
+      day: row.day,
+      model: row.model,
+      outcome: row.outcome,
+      reason: row.reason,
+      requests: Number(row.requests),
+      estimatedInputTokens: Number(row.estimated_input_tokens),
+      inputTokens: Number(row.input_tokens),
+      outputTokens: Number(row.output_tokens),
+      cachedInputTokens: Number(row.cached_input_tokens),
+      cost: row.cost === null ? null : Number(row.cost),
+      lastAt: iso(row.last_at),
+    }));
+  }
+
+  async lastHold(connectionId: string): Promise<{ reason: string; at: string } | null> {
+    if (!UUID_PATTERN.test(connectionId)) {
+      return null;
+    }
+    const result = await runQuery<{ reason: string; last_at: Date }>(
+      this.pool,
+      `select reason, last_at from ${this.t("ai_classification_usage")} where connection_id = $1 and outcome = 'held' and day = (now() at time zone 'utc')::date order by last_at desc limit 1`,
+      [connectionId],
+    );
+    const row = result.rows[0];
+    return row === undefined ? null : { reason: row.reason, at: iso(row.last_at) };
+  }
+
   async requestAnalysis(connectionId: string, objectId: string, stage: ClassificationStage, ctx: { model: string; promptVersion: string }): Promise<ClassificationRow> {
     const result = await runQuery<Row>(
       this.pool,
       `insert into ${this.t("ai_classifications")} as t (connection_id, object_id, status, stage, model, prompt_version, requested_stage)
        values ($1, $2, 'pending', $3, $4, $5, $3)
        on conflict (connection_id, object_id) do update set
-         requested_stage = excluded.requested_stage, attempts = 0, error_code = null, next_attempt_at = null, updated_at = now()
+         requested_stage = excluded.requested_stage, attempts = 0, error_code = null, next_attempt_at = null, hold_reason = null, held_collection = null, updated_at = now()
        returning ${COLUMNS}`,
       [connectionId, objectId, stage, ctx.model, ctx.promptVersion],
     );
@@ -346,7 +472,7 @@ export class PostgresClassificationStore implements ClassificationStore {
     if (!UUID_PATTERN.test(connectionId)) {
       return 0;
     }
-    const result = await runQuery(this.pool, `update ${this.t("ai_classifications")} set attempts = 0, error_code = null, next_attempt_at = null, updated_at = now() where connection_id = $1 and (error_code is not null or attempts > 0)`, [connectionId]);
+    const result = await runQuery(this.pool, `update ${this.t("ai_classifications")} set attempts = 0, error_code = null, next_attempt_at = null, hold_reason = null, held_collection = null, updated_at = now() where connection_id = $1 and (error_code is not null or attempts > 0 or hold_reason is not null)`, [connectionId]);
     return result.rowCount;
   }
 

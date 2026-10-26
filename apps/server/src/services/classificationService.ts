@@ -10,8 +10,11 @@ import {
   ClassificationDecisionDto,
   ClassificationDecisionWriteDto,
   ClassificationListQuery,
+  ClassificationBudgetLimits,
   ClassificationListResponse,
+  ClassificationPricing,
   ClassificationProvider,
+  ClassificationUsageSummaryDto,
   ClassificationRecommendationDto,
   ClassificationSettingsDto,
   ClassificationSettingsWriteDto,
@@ -34,7 +37,10 @@ import {
 } from "@gptdba/core";
 import type { ClassificationRow, ClassificationStore } from "../classification/classificationStore";
 import { VersionConflictApiError } from "../http/httpError";
+import { rangeOfDays, summarizeUsage } from "../classification/classificationUsage";
 
+export const DEFAULT_USAGE_DAYS = 30;
+export const MAX_USAGE_DAYS = 366;
 export const DEFAULT_CLASSIFICATION_LIMIT = 50;
 export const MAX_CLASSIFICATION_LIMIT = 200;
 const OVERLAY_RETRIES = 3;
@@ -51,6 +57,10 @@ export interface ClassificationServiceDeps {
   /** Absent = the feature is unavailable on this server (no key, or switched off). */
   provider?: ClassificationProvider;
   store?: ClassificationStore;
+  /** GPTWEB-34: the configured limits and prices, shown in the usage summary (the worker enforces them). */
+  limits?: ClassificationBudgetLimits;
+  pricing?: ClassificationPricing;
+  maxRequestsPerMinute?: number;
   /** The worker of this process (only active on the collector); asked to run / stop work for a connection. */
   worker?: { trigger(connectionId: string): void; cancel(connectionId: string): void };
   /** Refreshes the search documents of an object whose overlay changed; a failure never fails the decision. */
@@ -123,9 +133,12 @@ export class ClassificationService {
         maxStage,
         approvedBy: widened ? actor.id : current.approvedBy,
         approvedAt: widened ? this.now().toISOString() : current.approvedAt,
+        // A pause survives a change of the scope; a fresh opt-in starts running.
+        ...(current.enabled && current.paused === true ? { paused: true } : {}),
       });
-      if (maxStage < current.maxStage) {
-        await this.deps.store?.clearRequestsAbove(connectionId, maxStage);
+      if (current.enabled && maxStage < current.maxStage) {
+        // Results from a stage above the new scope are dropped (decided ones are hidden, see `withheld`); they are recomputed lower.
+        await this.deps.store?.invalidateAbove(connectionId, maxStage);
       }
       this.deps.worker?.trigger(connectionId);
     } else {
@@ -149,6 +162,45 @@ export class ClassificationService {
     return this.describe(connectionId);
   }
 
+  /** Admin pause (GPTWEB-34): nothing more is sent for this connection until resumed. Results and the opt-in stay; the in-flight request is aborted. */
+  async pause(actor: AuthUser, connectionId: string): Promise<ClassificationSettingsDto> {
+    return this.setPaused(actor, connectionId, true);
+  }
+
+  /** Admin resume: the worker picks up what is still open. Never enables anything: a connection that is off answers 409. */
+  async resume(actor: AuthUser, connectionId: string): Promise<ClassificationSettingsDto> {
+    return this.setPaused(actor, connectionId, false);
+  }
+
+  private async setPaused(actor: AuthUser, connectionId: string, paused: boolean): Promise<ClassificationSettingsDto> {
+    await this.deps.permissions.assert(actor.id, connectionId, "admin");
+    await this.activeConnection(connectionId);
+    // One atomic write of the flag alone: the other settings are never read here, so a stale copy cannot overwrite them.
+    if (!this.available || !(await this.deps.connections.setAiClassificationPaused(connectionId, paused))) {
+      throw new ConflictError("AI classification is not enabled for this connection");
+    }
+    if (paused) {
+      this.deps.worker?.cancel(connectionId);
+    } else {
+      this.deps.worker?.trigger(connectionId);
+    }
+    return this.describe(connectionId);
+  }
+
+  /** Actual vs estimated tokens, cost and cache hit rate of the last `days` days (admin; the numbers are the ledger's, never request content). */
+  async usage(actor: AuthUser, connectionId: string, days: number = DEFAULT_USAGE_DAYS): Promise<ClassificationUsageSummaryDto> {
+    await this.deps.permissions.assert(actor.id, connectionId, "admin");
+    if (!Number.isInteger(days) || days < 1 || days > MAX_USAGE_DAYS) {
+      throw new InvalidArgumentError(`days must be an integer between 1 and ${MAX_USAGE_DAYS}`);
+    }
+    await this.activeConnection(connectionId).catch(() => {
+      throw new NotFoundError("Connection");
+    });
+    const range = rangeOfDays(this.now(), days);
+    const rows = (await this.deps.store?.usageRows(connectionId, range.from, range.to)) ?? [];
+    return summarizeUsage(rows, { connectionId, ...range, today: range.to, pricing: this.deps.pricing, limits: this.deps.limits ?? {}, maxRequestsPerMinute: this.deps.maxRequestsPerMinute ?? 0 });
+  }
+
   /** Stops the work of an archived connection right away. */
   async retire(connectionId: string): Promise<void> {
     this.deps.worker?.cancel(connectionId);
@@ -165,10 +217,14 @@ export class ClassificationService {
     const approver = settings.enabled && settings.approvedBy ? await this.deps.users.getById(settings.approvedBy) : null;
     let counts: ClassificationCountsDto = { eligible: 0, pending: 0, recommended: 0, needsReview: 0, unclassified: 0, failed: 0, accepted: 0, modified: 0, rejected: 0, requested: 0 };
     let lastError: string | null = null;
+    let held = 0;
+    let lastHold: { reason: string; at: string } | null = null;
     if (store) {
       const latest = await this.deps.metadata.forConnection(connectionId).getLatestCollection();
       counts = await store.counts(connectionId, latest?.id);
       lastError = await store.lastError(connectionId);
+      held = await store.heldCount(connectionId);
+      lastHold = await store.lastHold(connectionId);
     }
     return {
       available: this.available,
@@ -182,17 +238,23 @@ export class ClassificationService {
       promptVersion: CLASSIFICATION_PROMPT_VERSION,
       counts,
       lastError,
+      paused: settings.enabled && settings.paused === true,
+      held,
+      lastHold,
     };
   }
 
   // ── reads ──────────────────────────────────────────────────────────────────
 
-  private async isOn(connectionId: string): Promise<boolean> {
-    if (!this.available) {
-      return false;
+  /** Whether the feature is on and the highest stage whose stored results may be shown (GPTWEB-34: a lowered scope hides the rest). */
+  private async view(connectionId: string): Promise<{ enabled: boolean; maxStage: ClassificationStage }> {
+    const record = this.available ? await this.deps.connections.get(connectionId) : undefined;
+    if (!record || record.archivedAt) {
+      return { enabled: false, maxStage: this.serverMaxStage };
     }
-    const record = await this.deps.connections.get(connectionId);
-    return Boolean(record && !record.archivedAt && readAiClassificationSettings(record.options).enabled);
+    const settings = readAiClassificationSettings(record.options);
+    // Never wider than the server allows, whatever an older, wider stored scope says.
+    return { enabled: settings.enabled, maxStage: Math.min(settings.maxStage, this.serverMaxStage) as ClassificationStage };
   }
 
   async list(actor: AuthUser, connectionId: string, query: ClassificationListQuery): Promise<ClassificationListResponse> {
@@ -206,13 +268,13 @@ export class ClassificationService {
     if (latest === undefined) {
       return { connectionId, items: [] };
     }
-    const enabled = await this.isOn(connectionId);
+    const view = await this.view(connectionId);
     const { limit, ...filters } = query;
     const page = await store.list(connectionId, latest.id, { ...filters, limit: limit ?? DEFAULT_CLASSIFICATION_LIMIT });
     const names = new Map<string, string | null>();
     const items = [];
     for (const { row, object } of page.items) {
-      items.push({ ...(await this.toDto(connectionId, row.objectId, row, enabled, names)), object });
+      items.push({ ...(await this.toDto(connectionId, row.objectId, row, view, names)), object });
     }
     return { connectionId, items, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }) };
   }
@@ -231,7 +293,7 @@ export class ClassificationService {
     await this.deps.permissions.assert(actor.id, connectionId, "read");
     await this.requireObject(connectionId, objectId);
     const row = await this.deps.store?.get(connectionId, objectId);
-    return this.toDto(connectionId, objectId, row, await this.isOn(connectionId));
+    return this.toDto(connectionId, objectId, row, await this.view(connectionId));
   }
 
   /** The object exists in the latest collection (404 otherwise); returns its kind. */
@@ -273,7 +335,7 @@ export class ClassificationService {
     }
     const row = await store.requestAnalysis(connectionId, objectId, stage, { model: provider.model, promptVersion: CLASSIFICATION_PROMPT_VERSION });
     this.deps.worker?.trigger(connectionId);
-    return this.toDto(connectionId, objectId, row, true);
+    return this.toDto(connectionId, objectId, row, { enabled: true, maxStage: Math.min(settings.maxStage, this.serverMaxStage) as ClassificationStage });
   }
 
   // ── decision ───────────────────────────────────────────────────────────────
@@ -298,6 +360,10 @@ export class ClassificationService {
     if (row.version !== body.expectedVersion) {
       throw await this.conflict(connectionId, objectId);
     }
+    if (body.decision !== "rejected" && row.stage > (await this.view(connectionId)).maxStage) {
+      // The recommendation is hidden (a lowered scope): a person cannot accept what they cannot see.
+      throw new ConflictError("This recommendation is above the allowed stage and is not shown");
+    }
     let values: ClassificationValuesDto | null = null;
     if (body.decision === "modified") {
       if (body.values === undefined) {
@@ -316,12 +382,12 @@ export class ClassificationService {
     if (values !== null && kind !== undefined) {
       await this.applyToOverlay(actor, connectionId, objectId, kind, values, body.applySummary === true);
     }
-    return this.toDto(connectionId, objectId, decided, await this.isOn(connectionId));
+    return this.toDto(connectionId, objectId, decided, await this.view(connectionId));
   }
 
   private async conflict(connectionId: string, objectId: string): Promise<VersionConflictApiError> {
     const row = await this.deps.store?.get(connectionId, objectId);
-    return new VersionConflictApiError(row ? await this.toDto(connectionId, objectId, row, await this.isOn(connectionId)) : null);
+    return new VersionConflictApiError(row ? await this.toDto(connectionId, objectId, row, await this.view(connectionId)) : null);
   }
 
   /** Union of the tags (existing ones untouched), summary as team description only when asked and empty. The overlay history actor is the user. */
@@ -383,9 +449,18 @@ export class ClassificationService {
     return cache.get(userId) ?? null;
   }
 
-  private async toDto(connectionId: string, objectId: string, row: ClassificationRow | undefined, enabled: boolean, names: Map<string, string | null> = new Map()): Promise<ObjectClassificationDto> {
+  private async toDto(connectionId: string, objectId: string, row: ClassificationRow | undefined, view: { enabled: boolean; maxStage: ClassificationStage }, names: Map<string, string | null> = new Map()): Promise<ObjectClassificationDto> {
+    const enabled = view.enabled;
     if (row === undefined) {
       return { connectionId, objectId, enabled, hasNewerRecommendation: false, version: 0 };
+    }
+    let decision: ClassificationDecisionDto | undefined;
+    if (row.decision !== null && row.decidedAt !== null) {
+      decision = { decision: row.decision, values: row.decidedValues, decidedBy: await this.displayName(row.decidedBy, names), decidedAt: row.decidedAt };
+    }
+    if (row.classifiedAt !== null && row.stage > view.maxStage) {
+      // The admin lowered the allowed stage: what a higher stage produced is not shown (the person's decision is theirs and stays).
+      return { connectionId, objectId, enabled, ...(decision === undefined ? {} : { decision }), hasNewerRecommendation: false, withheld: true, version: row.version };
     }
     const recommendation: ClassificationRecommendationDto = {
       ...valuesOf(row),
@@ -398,11 +473,8 @@ export class ClassificationService {
       classifiedAt: row.classifiedAt,
       errorCode: row.errorCode,
       requestedStage: row.requestedStage,
+      holdReason: row.holdReason,
     };
-    let decision: ClassificationDecisionDto | undefined;
-    if (row.decision !== null && row.decidedAt !== null) {
-      decision = { decision: row.decision, values: row.decidedValues, decidedBy: await this.displayName(row.decidedBy, names), decidedAt: row.decidedAt };
-    }
     return {
       connectionId,
       objectId,

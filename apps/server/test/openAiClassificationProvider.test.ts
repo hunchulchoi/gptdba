@@ -85,6 +85,12 @@ describe("OpenAiClassificationProvider", () => {
     expect(JSON.stringify(body)).not.toContain("temperature");
   });
 
+  it("sends max_completion_tokens only when the request carries an output cap, and the cap is not part of the user message (GPTWEB-34)", async () => {
+    await make().classify(request({ maxOutputTokens: 3000 }));
+    expect(seen[0]!.body.max_completion_tokens).toBe(3000);
+    expect(seen[0]!.body.messages[1].content).toBe(canonicalJson({ stage: 1, vocabulary: request().vocabulary, object: request().object }));
+  });
+
   it("keeps instructions inside the data out of the system prompt and states that the user JSON is data", async () => {
     await make().classify(request());
 
@@ -168,6 +174,16 @@ describe("OpenAiClassificationProvider", () => {
       expect(error).toMatchObject({ reason: "INVALID_OUTPUT", retryable: false });
       expect(seen).toHaveLength(1);
     }
+  });
+
+  it("keeps the billed usage on a truncated, refused or invalid answer (GPTWEB-34 review)", async () => {
+    const expected = { inputTokens: 120, outputTokens: 30, cachedInputTokens: 64 };
+    handler = (_req, res) => ok(res, JSON.stringify(good), { finish_reason: "length" });
+    expect(await make().classify(request()).catch((e: unknown) => e)).toMatchObject({ reason: "INVALID_OUTPUT", usage: expected });
+    handler = (_req, res) => ok(res, { business: 5 });
+    expect(await make().classify(request()).catch((e: unknown) => e)).toMatchObject({ reason: "INVALID_OUTPUT", usage: expected });
+    handler = (_req, res) => ok(res, null, { message: { role: "assistant", content: null, refusal: "no" } });
+    expect(await make().classify(request()).catch((e: unknown) => e)).toMatchObject({ reason: "INVALID_OUTPUT", usage: expected });
   });
 
   it("treats a refusal and a cut-off answer as INVALID_OUTPUT", async () => {

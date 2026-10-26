@@ -8,6 +8,8 @@ export interface ClassificationRequest {
   /** Business names and tags the team already confirmed on this connection, for consistent naming (each list at most 50). */
   vocabulary: { business: string[]; tags: string[] };
   object: ClassificationInput;
+  /** Cap on the tokens the answer may use (GPTWEB-34 `GPTDBA_AI_OBJECT_MAX_OUTPUT_TOKENS`); the provider default when absent. */
+  maxOutputTokens?: number;
 }
 
 /** Tokens one call used, as the provider reports them. */

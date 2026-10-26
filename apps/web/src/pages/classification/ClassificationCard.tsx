@@ -55,11 +55,13 @@ function Card({ cid, oid, col, data, maxStage, canEdit, teamComment }: { cid: st
         {t.cardTitle}
         {!data.enabled ? <span className="badge badge-off"> {t.cardOffBadge}</span> : null}
       </h2>
-      {!rec || rec.status === "pending" ? (
+      {!rec && data.withheld ? <p className="state muted">{t.cardWithheld}</p> : null}
+      {(!rec && !data.withheld) || rec?.status === "pending" ? (
         <p className="state muted">
           {rec ? <StatusBadge status="pending" /> : null} {t.cardWaiting}
         </p>
       ) : null}
+      {rec?.holdReason ? <p className="muted">{t.cardHold(rec.holdReason)}</p> : null}
       {rec && rec.status !== "pending" ? (
         <>
           <p>

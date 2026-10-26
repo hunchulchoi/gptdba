@@ -193,12 +193,27 @@ export class PostgresConnectionRepository implements ConnectionRepository {
     const result = await runQuery(
       this.pool,
       `update ${this.t("connections")} set options = jsonb_set(coalesce(options, '{}'::jsonb), '{aiClassification}', $2::jsonb), updated_at = now() where id = $1`,
-      [id, JSON.stringify({ enabled: settings.enabled, maxStage: settings.maxStage, approvedBy: settings.approvedBy, approvedAt: settings.approvedAt })],
+      [id, JSON.stringify({ enabled: settings.enabled, maxStage: settings.maxStage, approvedBy: settings.approvedBy, approvedAt: settings.approvedAt, ...(settings.paused === true ? { paused: true } : {}) })],
     );
     if (result.rowCount === 0) {
       throw new NotFoundError("Connection");
     }
     return (await this.get(id)) as ConnectionRecord;
+  }
+
+  async setAiClassificationPaused(rawId: string, paused: boolean): Promise<boolean> {
+    const id = canonicalUuid(rawId);
+    if (!id) {
+      return false;
+    }
+    // One statement touches only the flag, so a concurrent change of enabled / maxStage can never be overwritten by a stale copy.
+    const result = await runQuery(
+      this.pool,
+      `update ${this.t("connections")} set options = case when $2::boolean then jsonb_set(options, '{aiClassification,paused}', 'true'::jsonb) else options #- '{aiClassification,paused}' end, updated_at = now()
+        where id = $1 and archived_at is null and options -> 'aiClassification' ->> 'enabled' = 'true'`,
+      [id, paused],
+    );
+    return result.rowCount > 0;
   }
 
   async archive(rawId: string): Promise<ConnectionRecord> {

@@ -153,6 +153,29 @@ test.describe("read-only viewer", () => {
   });
 });
 
+test("admin sees what was spent and can pause and resume sending (GPTWEB-34)", async ({ page }) => {
+  const { pg } = state().connections;
+  await page.goto(`/c/${enc(pg.id)}/settings?tab=classification`);
+  const usage = page.getByRole("region", { name: "AI 사용량" });
+  await expect(usage).toBeVisible();
+  await expect(usage.getByText("실제 입력 토큰").first()).toBeVisible();
+  await expect(usage.getByText("예상 입력 토큰").first()).toBeVisible();
+  await expect(usage.getByText("캐시 적중률").first()).toBeVisible();
+  // The fake provider reports usage, so the request counter is above zero; prices are not configured, so no cost.
+  await expect(usage.getByText("단가가 설정되지 않아 비용은 계산하지 않습니다", { exact: false })).toBeVisible();
+
+  await page.getByRole("button", { name: "일시 중지" }).click();
+  await expect(page.getByText(/^일시 중지됨/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "다시 시작" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "일시 중지" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(/^일시 중지됨/)).toBeVisible();
+
+  await page.getByRole("button", { name: "다시 시작" }).click();
+  await expect(page.getByRole("button", { name: "일시 중지" })).toBeVisible();
+  await expect(page.getByText(/^일시 중지됨/)).toHaveCount(0);
+});
+
 test("disabling shows 꺼짐 on the card with no buttons, keeping accepted tags", async ({ page }) => {
   const { pg } = state().connections;
   await page.goto(`/c/${enc(pg.id)}/settings?tab=classification`);

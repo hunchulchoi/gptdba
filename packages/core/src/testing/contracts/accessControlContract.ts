@@ -333,6 +333,36 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         await expect(h.connections.setAiClassification("00000000-0000-4000-8000-000000000000", settings)).rejects.toMatchObject({ code: "NOT_FOUND" });
       });
 
+      it("stores the pause of the AI classification (GPTWEB-34) only while it is set, and an options patch cannot change it", async () => {
+        const created = await mkConn({});
+        const running = { enabled: true, maxStage: 1 as const, approvedBy: null, approvedAt: null };
+        const paused = await h.connections.setAiClassification(created.id, { ...running, paused: true });
+        expect(paused.options.aiClassification).toEqual({ ...running, paused: true });
+        expect((await h.connections.update(created.id, { options: { ssl: true, aiClassification: { ...running } } })).options.aiClassification).toEqual({ ...running, paused: true });
+        const resumed = await h.connections.setAiClassification(created.id, running);
+        expect(resumed.options.aiClassification).toEqual(running);
+      });
+
+      it("changes only the pause flag of an enabled AI classification, atomically (GPTWEB-34 review)", async () => {
+        const created = await mkConn({});
+        // never enabled: nothing to pause, nothing is written
+        expect(await h.connections.setAiClassificationPaused(created.id, true)).toBe(false);
+        expect((await h.connections.get(created.id))?.options.aiClassification).toBeUndefined();
+        const running = { enabled: true, maxStage: 2 as const, approvedBy: null, approvedAt: null };
+        await h.connections.setAiClassification(created.id, running);
+        expect(await h.connections.setAiClassificationPaused(created.id, true)).toBe(true);
+        expect((await h.connections.get(created.id))?.options.aiClassification).toEqual({ ...running, paused: true });
+        expect(await h.connections.setAiClassificationPaused(created.id, false)).toBe(true);
+        expect((await h.connections.get(created.id))?.options.aiClassification).toEqual(running);
+        // a disabled connection is never re-enabled by a resume
+        const off = { enabled: false, maxStage: 3 as const, approvedBy: null, approvedAt: null };
+        await h.connections.setAiClassification(created.id, off);
+        expect(await h.connections.setAiClassificationPaused(created.id, false)).toBe(false);
+        expect(await h.connections.setAiClassificationPaused(created.id, true)).toBe(false);
+        expect((await h.connections.get(created.id))?.options.aiClassification).toEqual(off);
+        expect(await h.connections.setAiClassificationPaused("00000000-0000-4000-8000-000000000000", true)).toBe(false);
+      });
+
       it("updates fields, replaces and clears the password", async () => {
         const conn = await mkConn({}, "first-pass");
         const updated = await h.connections.update(conn.id, { host: "new.example", port: 6543, options: { ssl: true } });
