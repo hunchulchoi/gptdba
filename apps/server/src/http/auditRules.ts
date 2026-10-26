@@ -16,14 +16,14 @@ export type AuditCategory = AuditEventDto["category"];
 export type AuditDetails = NonNullable<AuditEventDto["details"]>;
 
 /** The only keys `details` may ever contain. */
-export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked", "mode", "dryRun", "count", "stage", "decision"] as const;
+export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked", "rows", "mode", "dryRun", "count", "stage", "decision"] as const;
 
 export interface AuditContext {
   params: Record<string, string | undefined>;
   query: Record<string, unknown>;
   body: unknown;
   /** Counts the handler reported (`request.auditExtra`). */
-  extra?: { masked?: number; count?: number; format?: string };
+  extra?: { masked?: number; rows?: number; count?: number; format?: string };
 }
 
 export interface AuditRule {
@@ -196,6 +196,7 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
     details: (ctx) => {
       const details: AuditDetails = { ...collectionDetail(ctx) };
       if (ctx.extra?.masked) details.masked = ctx.extra.masked; // how many confirmed-sensitive columns were hidden (GPTWEB-29)
+      if (typeof ctx.extra?.rows === "number") details.rows = ctx.extra.rows; // returned row COUNT only, never a value (GPTWEB-14)
       return Object.keys(details).length > 0 ? details : undefined;
     },
   }),

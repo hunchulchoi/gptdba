@@ -72,6 +72,8 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 | `GPTDBA_WEBAUTHN_RP_NAME` | | `GPTDBA` | 인증기 화면에 보이는 서비스 이름 |
 | `GPTDBA_MIGRATE_ON_START` | | `true` | 서버 시작 전에 마이그레이션 실행(최신이면 변화 없음), 실패 시 컨테이너 시작 안 함. `false`는 최소 권한 구성(§3)에서만 |
 | `OPENAI_API_KEY` | | 없음 | 의미 검색(옵트인). 없으면 꺼짐 |
+| `GPTDBA_PREVIEW_ENABLED` | | `true` | 행 미리보기(GPTWEB-14) 서버 전체 스위치. `false`/`off`/`0`/`no`면 admin 포함 누구도 못 보고 API는 `409 PREVIEW_DISABLED`, 원본 DB는 호출하지 않으며 웹은 탭을 숨긴다. 그 밖의 값은 시작 거부 |
+| `GPTDBA_PREVIEW_MAX_ROWS` | | `100` | 미리보기 1회 최대 행 수(1~100 정수). 기본 행 수는 min(20, 이 값). 범위 밖이면 시작 거부 |
 | `GPTDBA_SEMANTIC_SEARCH` | | (key 있으면 on) | `off`면 서버 전체 끔 |
 | `GPTDBA_AI_CLASSIFICATION` | | (key 있으면 on) | AI 업무 분류·태그 추천(GPTWEB-33, 옵트인) 서버 전체 스위치. `off`면 제공자·워커를 만들지 않는다. 의미 검색 스위치와 별개이고 같은 `OPENAI_API_KEY`를 쓴다. 연결별로 admin이 켜기 전에는 아무것도 보내지 않는다(메타데이터가 외부 모델로 나가므로 켜기 전 확인 대화상자가 목적지·모델·단계별 범위를 보여준다) |
 | `GPTDBA_CLASSIFICATION_MODEL` | | `gpt-5-mini` | 분류 모델. 바꾸면 입력 해시가 달라져 전부 다시 분류한다(비용 주의) |

@@ -59,7 +59,7 @@ describe("audit helpers", () => {
   });
 
   it("only allows the documented detail keys", () => {
-    expect([...AUDIT_DETAIL_KEYS].sort()).toEqual(["collectionId", "depth", "enabled", "format", "fields", "fromCollection", "grantCount", "hard", "masked", "mode", "dryRun", "count", "stage", "decision", "queryLength", "tool", "toCollection"].sort());
+    expect([...AUDIT_DETAIL_KEYS].sort()).toEqual(["collectionId", "depth", "enabled", "format", "fields", "fromCollection", "grantCount", "hard", "masked", "rows", "mode", "dryRun", "count", "stage", "decision", "queryLength", "tool", "toCollection"].sort());
   });
 });
 
@@ -184,7 +184,7 @@ describe.each(kinds)("audit log over HTTP (%s)", (kind) => {
       expect(ev(all, "object.ddl")[0]).toMatchObject({ category: "read", target: oid, outcome: "success" });
       const preview = ev(all, "object.preview")[0];
       expect(preview).toMatchObject({ category: "read", target: oid, route: "/api/v1/connections/:cid/objects/:oid/preview" });
-      expect(preview.details).toBeUndefined();
+      expect(preview.details).toEqual({ rows: 1 }); // the returned row COUNT, never a value
       expect(ev(all, "object.dependencies")).toHaveLength(1);
       expect(ev(all, "search.query")[0].details).toEqual({ queryLength: SEARCH_TEXT.length });
       expect(ev(all, "export.definitions")[0].details).toEqual({ format: "md" });

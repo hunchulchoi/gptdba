@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConnectionFailedError, OperationTimeoutError, PermissionDeniedError, QueryFailedError } from "@gptdba/core";
 import { hasTestDatabase } from "./support/pgTestDb";
-import { Stack, createUser, login, makeStack, request } from "./support/authStack";
+import { Stack, auditEvents, createUser, login, makeStack, request } from "./support/authStack";
 import { deferred, until } from "./support/fakeAdapter";
 import { generatedMetadata } from "./support/metadata";
 
@@ -548,6 +548,15 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       reset();
     });
 
+    it("records how many rows were returned in the audit trail", async () => {
+      reset();
+      const res = await preview(rootCookie);
+      expect(res.status).toBe(200);
+      const events = await auditEvents(s, { connectionId: cid, action: "object.preview" });
+      expect(events.some((e) => e.outcome === "success" && e.details?.rows === 1)).toBe(true);
+      expect(JSON.stringify(events)).not.toContain('"1"');
+    });
+
     it("shares the safe source error mapping", async () => {
       reset();
       s.fake.onPreview = async () => {
@@ -558,5 +567,63 @@ describe.each(kinds)("collections, metadata reads and source access over HTTP (%
       expect(res.body.code).toBe("PERMISSION_DENIED");
       reset();
     });
+  });
+});
+
+describe("row preview server switches (GPTWEB-14)", () => {
+  const T = "table:public.t0";
+  const url = (cid: string, q = "") => `/connections/${cid}/objects/${encodeURIComponent(T)}/preview${q}`;
+  async function setup(preview: { enabled?: boolean; maxRows?: number }) {
+    const s = await makeStack("memory", { preview });
+    const root = await createUser(s, { login: "root", admin: true });
+    const cookie = (await login(s, root)).cookie;
+    const created = await request(s, "POST", "/connections", { cookie, body: { name: "c", adapterId: "fake", host: "db.internal", port: 5432, databaseName: "app", username: "reader", password: "pw", options: { ssl: true } } });
+    const cid = created.body.id as string;
+    s.fake.onCollect = async () => generatedMetadata(4);
+    const run = await request(s, "POST", `/connections/${cid}/collections`, { cookie });
+    expect(run.status).toBe(202);
+    await until(async () => (await request(s, "GET", `/connections/${cid}/collections/${run.body.collectionId}`, { cookie })).body.status === "succeeded");
+    await s.runner.idle();
+    return { s, cookie, cid };
+  }
+
+  it("disabled: 409 PREVIEW_DISABLED, the adapter is never called, /auth/me reports it", async () => {
+    const { s, cookie, cid } = await setup({ enabled: false });
+    try {
+      const before = s.fake.previewCalls.length;
+      const res = await request(s, "GET", url(cid), { cookie });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("PREVIEW_DISABLED");
+      expect(s.fake.previewCalls.length).toBe(before);
+      const me = await request(s, "GET", "/auth/me", { cookie });
+      expect(me.body.previewEnabled).toBe(false);
+    } finally {
+      await s.runner.idle();
+      await s.cleanup();
+    }
+  });
+
+  it("enabled by default: /auth/me says so", async () => {
+    const { s, cookie } = await setup({});
+    try {
+      expect((await request(s, "GET", "/auth/me", { cookie })).body.previewEnabled).toBe(true);
+    } finally {
+      await s.runner.idle();
+      await s.cleanup();
+    }
+  });
+
+  it("the row cap lowers the maximum and the default limit becomes min(20, cap)", async () => {
+    const { s, cookie, cid } = await setup({ maxRows: 5 });
+    try {
+      const def = await request(s, "GET", url(cid), { cookie });
+      expect(def.status).toBe(200);
+      expect(s.fake.previewCalls[s.fake.previewCalls.length - 1].request.limit).toBe(5);
+      expect((await request(s, "GET", url(cid, "?limit=5"), { cookie })).status).toBe(200);
+      expect((await request(s, "GET", url(cid, "?limit=6"), { cookie })).status).toBe(400);
+    } finally {
+      await s.runner.idle();
+      await s.cleanup();
+    }
   });
 });

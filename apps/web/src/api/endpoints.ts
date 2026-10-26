@@ -160,6 +160,8 @@ export interface MeResponse {
   /** GPTWEB-38; absent from older servers = false. */
   passkeyEnrollmentRequired?: boolean;
   passkeyCount?: number;
+  /** GPTWEB-14: the server-wide row-preview switch; absent from older servers = on. */
+  previewEnabled?: boolean;
   authMethod?: "password" | "passkey";
 }
 

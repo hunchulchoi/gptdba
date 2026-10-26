@@ -270,4 +270,13 @@ describe("preview", () => {
     expect(screen.getByRole("columnheader", { name: /hp/ }).textContent).toContain("민감정보");
     expect(screen.getByRole("columnheader", { name: "id" })).toBeTruthy();
   });
+
+  it("hides the preview tab when the server switched previews off (GPTWEB-14)", async () => {
+    const fake = makeFetch(scenario({ level: "read" }));
+    fake.routes["GET /api/v1/auth/me"] = () => [200, { user: { id: "u1", login: "kim", displayName: "김철수", isSystemAdmin: false }, connections: [{ connectionId: CID, level: "read", canPreview: true }], previewEnabled: false }];
+    renderApp(`/c/${CID}/o/table%3Apublic.t0?tab=preview`, fake);
+    await screen.findAllByRole("link", { name: /개요|Overview/ });
+    expect(screen.queryByRole("link", { name: "미리보기" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "id" })).toBeNull();
+  });
 });

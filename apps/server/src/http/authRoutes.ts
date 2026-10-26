@@ -72,6 +72,8 @@ export interface AuthDeps {
   /** Secure cookies. Only turn off for plain-http local development. */
   cookieSecure?: boolean;
   rateLimit?: LoginRateLimiterOptions;
+  /** GPTWEB-14: server-wide row-preview switch (default on); reported by /auth/me so the web can hide the tab. */
+  previewEnabled?: boolean;
   /** Upper bound on password verifications running at once (scrypt is memory hungry). Default 4. */
   maxConcurrentHashes?: number;
   /** scrypt parameters for passwords hashed by the admin API (tests lower them). Default: core defaults. */
@@ -426,6 +428,7 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
               authMethod: { type: "string" },
               passkeyEnrollmentRequired: { type: "boolean" },
               passkeyCount: { type: "integer" },
+              previewEnabled: { type: "boolean" },
             },
           },
         },
@@ -437,7 +440,7 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
       const auth = request.sessionAuth ?? { authMethod: "password" as const, enrollmentRequired: false };
       const info: AuthSessionInfo = { authMethod: auth.authMethod, passkeyEnrollmentRequired: auth.enrollmentRequired, passkeyCount: deps.passkeys ? await deps.passkeys.store.countForUser(user.id) : 0 };
       // An enrollment session may do nothing but enroll: it is not told what the account can see.
-      return { user, connections: auth.enrollmentRequired ? [] : await deps.permissions.listAccess(user.id), ...info };
+      return { user, connections: auth.enrollmentRequired ? [] : await deps.permissions.listAccess(user.id), previewEnabled: deps.previewEnabled !== false, ...info };
     },
   );
 

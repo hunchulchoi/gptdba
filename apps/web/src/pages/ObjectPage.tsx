@@ -59,7 +59,7 @@ export function ObjectPage() {
   }
   const { object } = detail.data;
   // Row preview (needs the preview grant) is an extra tab on tables and views.
-  const canPreview = RELATIONAL_KINDS.includes(object.kind) && (levelOf === "admin" || (me.data?.connections.some((c) => c.connectionId.toLowerCase() === cid.toLowerCase() && c.canPreview) ?? false));
+  const canPreview = me.data?.previewEnabled !== false && RELATIONAL_KINDS.includes(object.kind) && (levelOf === "admin" || (me.data?.connections.some((c) => c.connectionId.toLowerCase() === cid.toLowerCase() && c.canPreview) ?? false));
   const tab: ObjectTab | "preview" = params.get("tab") === "preview" && canPreview ? "preview" : resolveTab(object.kind, params.get("tab"));
   const tabHref = (t: ObjectTab | "preview") => {
     const next = new URLSearchParams(params);

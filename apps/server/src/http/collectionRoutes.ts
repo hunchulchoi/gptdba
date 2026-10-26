@@ -84,6 +84,8 @@ export interface CollectionApiDeps {
   sourceTimeoutMs?: number;
   /** Source-database calls (test, DDL, preview) allowed at once (default 8). */
   maxConcurrentSourceCalls?: number;
+  /** GPTWEB-14 row preview: server-wide switch (default on) and the most rows one preview returns (1..100, default 100). */
+  preview?: { enabled?: boolean; maxRows?: number };
 }
 
 const API = "/api/v1/connections/:cid";
@@ -122,7 +124,10 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     testTimeoutMs: deps.testTimeoutMs,
     sourceTimeoutMs: deps.sourceTimeoutMs,
     maxConcurrent: deps.maxConcurrentSourceCalls,
+    previewEnabled: deps.preview?.enabled,
+    previewMaxRows: deps.preview?.maxRows,
   });
+  const previewMax = Math.min(deps.preview?.maxRows ?? MAX_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT);
 
   const dependencies = new DependencyService({ metadata: deps.metadata, permissions: auth.permissions, connections: auth.connections, adapters: deps.adapters });
   const exports = new DefinitionExportService({
@@ -276,9 +281,9 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
     "preview",
     { type: "object", additionalProperties: false, properties: { collection: collectionQuery, limit: { type: "string", pattern: "^[0-9]{1,3}$" } } },
     async (request) => {
-      const limit = parseInteger((request.query as { limit?: string }).limit, 1, MAX_PREVIEW_LIMIT, DEFAULT_PREVIEW_LIMIT);
+      const limit = parseInteger((request.query as { limit?: string }).limit, 1, previewMax, Math.min(DEFAULT_PREVIEW_LIMIT, previewMax));
       const preview = await source.preview(actor(request), cid(request), oid(request), limit, collectionOf(request).collectionId, disconnect(request));
-      request.auditExtra = { masked: preview.maskedColumns?.length ?? 0 };
+      request.auditExtra = { masked: preview.maskedColumns?.length ?? 0, rows: preview.rows.length };
       return preview;
     },
   );
