@@ -173,6 +173,6 @@ describe("search", () => {
   it("never uses the words AI or 의미 in the search UI", async () => {
     renderApp(`/c/${CID}/search?q=ord`, searchFake());
     await within(main()).findByRole("list", { name: "검색 결과" });
-    expect(document.body.textContent).not.toMatch(/\bAI\b|의미/);
+    expect(main().textContent).not.toMatch(/\bAI\b|의미/);
   });
 });

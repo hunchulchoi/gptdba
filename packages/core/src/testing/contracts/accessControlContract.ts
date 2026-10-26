@@ -311,6 +311,28 @@ export function describeAccessControlContract(name: string, makeHarness: () => P
         await expect(h.connections.setSemanticSearch("00000000-0000-4000-8000-000000000000", settings)).rejects.toMatchObject({ code: "NOT_FOUND" });
       });
 
+      it("owns options.aiClassification through setAiClassification: create, update and patches can neither set, widen nor drop it", async () => {
+        const forged = { enabled: true, maxStage: 3, approvedBy: "someone", approvedAt: "2026-01-01T00:00:00.000Z" };
+        const created = await mkConn({ options: { ssl: false, aiClassification: forged } });
+        expect(created.options).toEqual({ ssl: false });
+
+        const settings = { enabled: true, maxStage: 2 as const, approvedBy: "11111111-1111-4111-8111-111111111111", approvedAt: "2026-10-22T00:00:00.000Z" };
+        const set = await h.connections.setAiClassification(created.id, settings);
+        expect(set.options).toEqual({ ssl: false, aiClassification: settings });
+        expect((await h.connections.get(created.id))?.options.aiClassification).toEqual(settings);
+
+        // options replaced without it, or with a forged wider value: the stored settings stay
+        expect((await h.connections.update(created.id, { options: { ssl: true } })).options).toEqual({ ssl: true, aiClassification: settings });
+        expect((await h.connections.update(created.id, { options: { aiClassification: forged } })).options).toEqual({ aiClassification: settings });
+        // and it is independent of the semantic-search opt-in
+        await h.connections.setSemanticSearch(created.id, { enabled: true, approvedBy: null, approvedAt: null });
+        expect((await h.connections.update(created.id, { options: {} })).options).toEqual({ aiClassification: settings, semanticSearch: { enabled: true, approvedBy: null, approvedAt: null } });
+
+        const off = await h.connections.setAiClassification(created.id, { enabled: false, maxStage: 2, approvedBy: null, approvedAt: null });
+        expect(off.options.aiClassification).toEqual({ enabled: false, maxStage: 2, approvedBy: null, approvedAt: null });
+        await expect(h.connections.setAiClassification("00000000-0000-4000-8000-000000000000", settings)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      });
+
       it("updates fields, replaces and clears the password", async () => {
         const conn = await mkConn({}, "first-pass");
         const updated = await h.connections.update(conn.id, { host: "new.example", port: 6543, options: { ssl: true } });

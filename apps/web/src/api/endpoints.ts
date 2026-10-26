@@ -7,6 +7,7 @@ import type { ObjectChangesResponse, SchemaChangesResponse } from "@gptdba/core"
 import type { EnvComparisonDto, EnvComparisonListResponse, EnvComparisonObjectResponse, EnvComparisonResultResponse, EnvComparisonWriteDto } from "@gptdba/core";
 import type { ObjectDependenciesResponse } from "@gptdba/core";
 import type { SemanticStatusDto, SemanticToggleDto } from "@gptdba/core";
+import type { ClassificationDecisionWriteDto, ClassificationListResponse, ClassificationRequestDto, ClassificationSettingsDto, ClassificationSettingsWriteDto, ObjectClassificationDto } from "@gptdba/core";
 import type { AdaptersResponse, ConnectionTestResponse, ExclusionRulesResponse, PasswordChangeDto, UserAdminDto, UserCreateDto, UserUpdateDto, UsersResponse } from "@gptdba/core";
 import type { ApiTokenCreateDto, ApiTokenCreatedDto, ApiTokenListResponse } from "@gptdba/core";
 import type { AuditListResponse } from "@gptdba/core";
@@ -110,6 +111,13 @@ export const paths = {
   permissions: (cid: string) => `${base(cid)}/permissions`,
   semantic: (cid: string) => `${base(cid)}/semantic`,
   semanticRetry: (cid: string) => `${base(cid)}/semantic/retry`,
+  // GPTWEB-33: AI classification
+  classification: (cid: string) => `${base(cid)}/classification`,
+  classificationRetry: (cid: string) => `${base(cid)}/classification/retry`,
+  classifications: (cid: string, opts: { status?: string; business?: string; role?: string; decision?: string; cursor?: string; limit?: number } = {}) =>
+    `${base(cid)}/classifications${query({ status: opts.status, business: opts.business, role: opts.role, decision: opts.decision, cursor: opts.cursor, limit: opts.limit })}`,
+  objectClassification: (cid: string, oid: string) => `${base(cid)}/objects/${enc(oid)}/classification`,
+  objectClassificationDecision: (cid: string, oid: string) => `${base(cid)}/objects/${enc(oid)}/classification/decision`,
   // GPTWEB-23: schema changes between two collections
   changes: (cid: string, opts: { from?: string; to?: string; kind?: string; change?: string; cursor?: string; limit?: number } = {}) =>
     `${base(cid)}/changes${query({ from: opts.from, to: opts.to, kind: opts.kind, change: opts.change, cursor: opts.cursor, limit: opts.limit })}`,
@@ -247,6 +255,13 @@ export function createApi(http: Http) {
     semantic: (cid: string) => http.get<SemanticStatusDto>(paths.semantic(cid)),
     putSemantic: (cid: string, body: SemanticToggleDto) => http.put<SemanticStatusDto>(paths.semantic(cid), body),
     retrySemantic: (cid: string) => http.post<SemanticStatusDto>(paths.semanticRetry(cid)),
+    classification: (cid: string) => http.get<ClassificationSettingsDto>(paths.classification(cid)),
+    putClassification: (cid: string, body: ClassificationSettingsWriteDto) => http.put<ClassificationSettingsDto>(paths.classification(cid), body),
+    retryClassification: (cid: string) => http.post<ClassificationSettingsDto>(paths.classificationRetry(cid)),
+    classifications: (cid: string, opts?: Parameters<typeof paths.classifications>[1]) => http.get<ClassificationListResponse>(paths.classifications(cid, opts)),
+    objectClassification: (cid: string, oid: string) => http.get<ObjectClassificationDto>(paths.objectClassification(cid, oid)),
+    requestClassification: (cid: string, oid: string, body: ClassificationRequestDto) => http.post<ObjectClassificationDto>(paths.objectClassification(cid, oid), body),
+    decideClassification: (cid: string, oid: string, body: ClassificationDecisionWriteDto) => http.post<ObjectClassificationDto>(paths.objectClassificationDecision(cid, oid), body),
     dependencies: (cid: string, oid: string, opts?: Parameters<typeof paths.dependencies>[2]) => http.get<ObjectDependenciesResponse>(paths.dependencies(cid, oid, opts)),
     changes: (cid: string, opts?: Parameters<typeof paths.changes>[1]) => http.get<SchemaChangesResponse>(paths.changes(cid, opts)),
     objectChanges: (cid: string, oid: string, opts?: Parameters<typeof paths.objectChanges>[2]) => http.get<ObjectChangesResponse>(paths.objectChanges(cid, oid, opts)),

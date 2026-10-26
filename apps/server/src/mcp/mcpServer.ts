@@ -4,6 +4,7 @@ import { AuditSink, AuthUser, GptdbaError, MetadataRepository, OverlayRepository
 import { cleanText, outcomeOf } from "../http/auditHooks";
 import { HttpApiError, STATUS_BY_CODE } from "../http/httpError";
 import type { ConnectionService } from "../services/connectionService";
+import type { ClassificationService } from "../services/classificationService";
 import type { DependencyService } from "../services/dependencyService";
 import type { DiagramService } from "../services/diagramService";
 import type { MetadataQueryService } from "../services/metadataQueryService";
@@ -22,6 +23,8 @@ export interface McpToolDeps {
   changes: SchemaChangeService;
   /** Present when metadata search is configured; without it `search_objects` is not offered. */
   search?: SearchQueryService;
+  /** GPTWEB-33: `get_object` adds the classification a person confirmed (never a recommendation). */
+  classifications?: Pick<ClassificationService, "confirmedFor">;
   /** Present when ERD graphs are configured; without it `get_relationships` is not offered. */
   diagrams?: DiagramService;
   metadata: MetadataRepository;
@@ -149,7 +152,7 @@ export function createMcpServer(deps: McpToolDeps, actor: AuthUser, call: McpCal
   tool(
     "get_object",
     "Get object details",
-    "Everything known about one object: summary, team description/note/tags (overlay), columns with their team comments and sensitivity (sensitive: the team's confirmed or dismissed decision with its category; candidate: a name/comment-based suggestion nobody has decided yet), primary and foreign keys, indexes, and the team's virtual relations.",
+    "Everything known about one object: summary, team description/note/tags (overlay), columns with their team comments and sensitivity (sensitive: the team's confirmed or dismissed decision with its category; candidate: a name/comment-based suggestion nobody has decided yet), primary and foreign keys, indexes, the team's virtual relations, and the business classification (business, role, tags, summary) a person confirmed, when there is one.",
     { connectionId, objectId },
     async (args) => {
       const id = cid(args.connectionId);
@@ -159,6 +162,7 @@ export function createMcpServer(deps: McpToolDeps, actor: AuthUser, call: McpCal
       const keys = await deps.reads.keys(actor, id, args.objectId, pinned);
       const indexes = await deps.reads.indexes(actor, id, args.objectId, pinned);
       const relations = (await deps.overlays.listRelations(id, { objectId: args.objectId })).map(toRelationDto);
+      const classification = await deps.classifications?.confirmedFor(id, args.objectId);
       return {
         connectionId: id,
         collectionId: detail.collectionId,
@@ -170,6 +174,7 @@ export function createMcpServer(deps: McpToolDeps, actor: AuthUser, call: McpCal
         foreignKeys: keys.foreignKeys,
         indexes: indexes.indexes,
         relations,
+        ...(classification === undefined ? {} : { classification }),
       };
     },
   );

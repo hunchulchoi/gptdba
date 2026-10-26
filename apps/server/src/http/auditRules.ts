@@ -16,7 +16,7 @@ export type AuditCategory = AuditEventDto["category"];
 export type AuditDetails = NonNullable<AuditEventDto["details"]>;
 
 /** The only keys `details` may ever contain. */
-export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked", "mode", "dryRun", "count"] as const;
+export const AUDIT_DETAIL_KEYS = ["fields", "format", "queryLength", "hard", "enabled", "grantCount", "collectionId", "fromCollection", "toCollection", "tool", "depth", "masked", "mode", "dryRun", "count", "stage", "decision"] as const;
 
 export interface AuditContext {
   params: Record<string, string | undefined>;
@@ -106,6 +106,9 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`GET ${CID}/diagrams`]: "skip",
   [`GET ${CID}/diagrams/:did`]: "skip",
   [`GET ${CID}/sensitive`]: "skip", // metadata-only list of candidates and decisions (decisions are recorded)
+  [`GET ${CID}/classification`]: "skip", // opt-in state and progress (changes are recorded)
+  [`GET ${CID}/classifications`]: "skip", // the list screen
+  [`GET ${CID}/objects/:oid/classification`]: "skip", // a stored recommendation (requests and decisions are recorded)
   [`GET ${CID}/objects/:oid/evidence`]: "skip", // redacted evidence stored earlier; creating it (POST) is recorded
   [`GET ${CID}/overlays/relations`]: "skip",
   [`GET ${CID}/overlays/history`]: "skip",
@@ -148,6 +151,17 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
     details: (ctx) => (typeof bodyObject(ctx).enabled === "boolean" ? { enabled: bodyObject(ctx).enabled as boolean } : undefined),
   }),
   [`POST ${CID}/semantic/retry`]: admin("semantic.retry"),
+  // GPTWEB-33: the opt-in sends metadata to an external model, so who switched it on and up to which stage is recorded.
+  [`PUT ${CID}/classification`]: admin("classification.settings", {
+    details: (ctx) => {
+      const body = bodyObject(ctx);
+      const details: AuditDetails = {};
+      if (typeof body.enabled === "boolean") details.enabled = body.enabled;
+      if (body.maxStage === 1 || body.maxStage === 2 || body.maxStage === 3) details.stage = body.maxStage;
+      return Object.keys(details).length > 0 ? details : undefined;
+    },
+  }),
+  [`POST ${CID}/classification/retry`]: admin("classification.retry"),
   [`GET ${API}/admin/audit`]: admin("audit.view"),
   [`GET ${API}/admin/audit/export`]: admin("audit.export"),
   // GPTWEB-28: the team glossary is edited by system admins only; values (names, descriptions) are never recorded, only field names and counts.
@@ -216,6 +230,14 @@ export const AUDIT_RULES: Record<string, AuditEntry> = {
   [`PUT ${CID}/overlays/columns/:columnId`]: write("overlay.column.update", { target: param("columnId"), details: fieldsOf(["comment", "note", "personalInfo", "encrypted"]) }),
   [`DELETE ${CID}/overlays/columns/:columnId`]: write("overlay.column.delete", { target: param("columnId") }),
   [`POST ${CID}/sensitive/decisions`]: write("sensitive.decide"),
+  [`POST ${CID}/objects/:oid/classification`]: write("classification.request", { target: param("oid"), details: (ctx) => (typeof bodyObject(ctx).stage === "number" ? { stage: bodyObject(ctx).stage as number } : undefined) }),
+  [`POST ${CID}/objects/:oid/classification/decision`]: write("classification.decide", {
+    target: param("oid"),
+    details: (ctx) => {
+      const decision = bodyObject(ctx).decision;
+      return decision === "accepted" || decision === "modified" || decision === "rejected" ? { decision } : undefined;
+    },
+  }),
   [`POST ${CID}/objects/:oid/evidence`]: write("evidence.extract", { target: param("oid") }), // reads the source database
   [`POST ${CID}/naming/exceptions`]: admin("naming.exception_approve", {
     details: (ctx) => {

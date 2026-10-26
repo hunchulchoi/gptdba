@@ -59,7 +59,7 @@ describe("audit helpers", () => {
   });
 
   it("only allows the documented detail keys", () => {
-    expect([...AUDIT_DETAIL_KEYS].sort()).toEqual(["collectionId", "depth", "enabled", "format", "fields", "fromCollection", "grantCount", "hard", "masked", "mode", "dryRun", "count", "queryLength", "tool", "toCollection"].sort());
+    expect([...AUDIT_DETAIL_KEYS].sort()).toEqual(["collectionId", "depth", "enabled", "format", "fields", "fromCollection", "grantCount", "hard", "masked", "mode", "dryRun", "count", "stage", "decision", "queryLength", "tool", "toCollection"].sort());
   });
 });
 

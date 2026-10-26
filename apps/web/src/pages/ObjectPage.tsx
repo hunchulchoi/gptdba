@@ -15,6 +15,7 @@ import { ObjectChangesTab } from "./changes/ObjectChangesTab";
 import { HistoryTab } from "./overlay/HistoryTab";
 import { ObjectOverlayEditor } from "./overlay/ObjectOverlayEditor";
 import { RelationsSection } from "./overlay/RelationsSection";
+import { ClassificationCard } from "./classification/ClassificationCard";
 import { PreviewTab } from "./sensitive/PreviewTab";
 import { sensitiveMessages } from "../i18n/messages";
 import { useCollectionParam, useLevel, useMe, useColumns, useDdl, useIndexes, useKeys, useObject, useRegisterTab } from "../queries";
@@ -208,6 +209,7 @@ function Overview({ cid, oid, col, data, canEdit }: { cid: string; oid: string; 
       </p>
     ) : null}
     {canEdit && editing ? <ObjectOverlayEditor cid={cid} oid={oid} overlay={overlay} onDone={() => setEditing(false)} /> : null}
+    {object.kind !== "sequence" ? <ClassificationCard cid={cid} oid={oid} col={col} canEdit={canEdit} teamComment={overlay?.comment ?? undefined} /> : null}
     </>
   );
 }

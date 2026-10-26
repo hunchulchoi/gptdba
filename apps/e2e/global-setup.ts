@@ -135,6 +135,9 @@ async function setup(state: Partial2, databaseUrl: string, pgSource: ReturnType<
     GPTDBA_EMBEDDING_DIMENSION: "1024",
     GPTDBA_FAKE_EMBEDDING_CONCEPTS: FAKE_CONCEPTS,
     GPTDBA_EMBEDDING_SWEEP_MS: "3000",
+    // Test-only fake AI classifier (GPTWEB-33): deterministic keyword rules, no network, no OPENAI_API_KEY needed.
+    GPTDBA_CLASSIFICATION_PROVIDER: "fake",
+    GPTDBA_CLASSIFICATION_SWEEP_MS: "3000",
     GPTDBA_SEARCH_REFRESH_WAIT_MS: "3000",
     GPTDBA_COLLECT_TIMEOUT_MS: "120000",
     GPTDBA_TEST_CONNECTION_TIMEOUT_MS: "15000",

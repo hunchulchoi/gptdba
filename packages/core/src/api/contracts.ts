@@ -1087,6 +1087,10 @@ export const AUDIT_ACTIONS = [
   "auth.passkey_login_failed",
   "auth.passkey_login",
   "auth.password_change",
+  "classification.decide",
+  "classification.request",
+  "classification.retry",
+  "classification.settings",
   "collection.cancel",
   "collection.pin",
   "collection.start",
@@ -1222,3 +1226,152 @@ export interface SourceEvidenceResponse {
   extractedAt?: string;
   collectionId?: string;
 }
+
+// ── GPTWEB-33: staged AI business classification and tag recommendation ─────────
+
+export type ClassificationStage = 1 | 2 | 3;
+export const CLASSIFICATION_STAGES: readonly ClassificationStage[] = [1, 2, 3];
+
+export type ClassificationRole = "master" | "transaction" | "history" | "code" | "mapping" | "log" | "config" | "staging" | "report" | "other";
+export const CLASSIFICATION_ROLES: readonly ClassificationRole[] = ["master", "transaction", "history", "code", "mapping", "log", "config", "staging", "report", "other"];
+
+/** `pending` = waiting (no result yet), `failed` = the provider failed (only its code is kept). */
+export type ClassificationStatus = "pending" | "recommended" | "needs_review" | "unclassified" | "failed";
+export const CLASSIFICATION_STATUSES: readonly ClassificationStatus[] = ["pending", "recommended", "needs_review", "unclassified", "failed"];
+
+export type ClassificationDecision = "accepted" | "modified" | "rejected";
+export const CLASSIFICATION_DECISIONS: readonly ClassificationDecision[] = ["accepted", "modified", "rejected"];
+
+/** What a person confirmed (or what the model recommended): the part that can become overlay tags / description. */
+export interface ClassificationValuesDto {
+  business: string | null;
+  role: ClassificationRole | null;
+  tags: string[];
+  summary: string;
+}
+
+export interface ClassificationUsageDto {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+}
+
+export interface ClassificationRecommendationDto extends ClassificationValuesDto {
+  status: ClassificationStatus;
+  /** Stage of the last analysis (1 metadata, 2 + dependencies and evidence, 3 + sanitized source). */
+  stage: ClassificationStage;
+  confidence: number | null;
+  /** Input items the model named as its basis, e.g. `column:CUST_NO`, `ref:<objectId>`, `stmt:<unit>#<n>`. */
+  evidence: string[];
+  model: string;
+  promptVersion: string;
+  classifiedAt: string | null;
+  errorCode: string | null;
+  /** A re-analysis at this stage is waiting for the worker. */
+  requestedStage: ClassificationStage | null;
+}
+
+export interface ClassificationDecisionDto {
+  decision: ClassificationDecision;
+  /** The values that were applied to the overlay; null for a rejection. */
+  values: ClassificationValuesDto | null;
+  decidedBy: string | null;
+  decidedAt: string;
+}
+
+export interface ObjectClassificationDto {
+  connectionId: string;
+  objectId: string;
+  /** The feature is currently on for the connection. Off: stored recommendations are still shown, marked "off". */
+  enabled: boolean;
+  recommendation?: ClassificationRecommendationDto;
+  decision?: ClassificationDecisionDto;
+  /** A recommendation computed after the decision, from different input. */
+  hasNewerRecommendation: boolean;
+  /** Optimistic-lock version for the decision (0 = nothing stored yet). */
+  version: number;
+}
+
+export interface ClassificationListItemDto extends ObjectClassificationDto {
+  object: { name: string; kind: SchemaObjectKind; schemaId: string; schemaName: string };
+}
+
+export interface ClassificationListResponse {
+  connectionId: string;
+  items: ClassificationListItemDto[];
+  nextCursor?: string;
+}
+
+export interface ClassificationCountsDto {
+  /** Objects of the latest collection that can be classified. */
+  eligible: number;
+  pending: number;
+  recommended: number;
+  needsReview: number;
+  unclassified: number;
+  failed: number;
+  accepted: number;
+  modified: number;
+  rejected: number;
+  /** Rows with a waiting re-analysis request. */
+  requested: number;
+}
+
+export interface ClassificationSettingsDto {
+  /** The server has a provider (key set and not switched off). */
+  available: boolean;
+  enabled: boolean;
+  maxStage: ClassificationStage;
+  /** Highest stage the server allows (`GPTDBA_AI_MAX_STAGE`). */
+  serverMaxStage: ClassificationStage;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  model: string | null;
+  destination: string | null;
+  promptVersion: string;
+  counts: ClassificationCountsDto;
+  lastError: string | null;
+}
+
+export interface ClassificationSettingsWriteDto {
+  enabled: boolean;
+  /** Keeps the stored value when absent (default 1 for a connection never configured). */
+  maxStage?: ClassificationStage;
+}
+
+export interface ClassificationRequestDto {
+  stage: ClassificationStage;
+}
+
+export interface ClassificationDecisionWriteDto {
+  decision: ClassificationDecision;
+  /** Required for `modified`; ignored for `rejected`; `accepted` applies the stored recommendation. */
+  values?: ClassificationValuesDto;
+  /** Also store the summary as the team description when that is empty. */
+  applySummary?: boolean;
+  expectedVersion: number;
+}
+
+export interface ClassificationListQuery {
+  status?: ClassificationStatus;
+  business?: string;
+  role?: ClassificationRole;
+  /** `none` = no decision yet. */
+  decision?: ClassificationDecision | "none";
+  cursor?: string;
+  limit?: number;
+}
+
+/** Korean role labels used in tags (`역할:거래`) and screens. */
+export const CLASSIFICATION_ROLE_LABELS: Record<ClassificationRole, string> = {
+  master: "기준정보",
+  transaction: "거래",
+  history: "이력",
+  code: "코드",
+  mapping: "매핑",
+  log: "로그",
+  config: "설정",
+  staging: "임시/작업",
+  report: "집계",
+  other: "기타",
+};

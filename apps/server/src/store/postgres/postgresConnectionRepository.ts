@@ -10,6 +10,7 @@ import {
   SecretEnvelope,
   SecretVault,
   SecretVaultError,
+  AiClassificationSettings,
   SemanticSearchSettings,
   canonicalUuid,
   normalizeConnectionFields,
@@ -143,6 +144,11 @@ export class PostgresConnectionRepository implements ConnectionRepository {
         if (fields.options && storedSemantic !== undefined) {
           fields.options = { ...fields.options, semanticSearch: storedSemantic };
         }
+        // Same for the AI classification opt-in (GPTWEB-33): owned by setAiClassification.
+        const storedAi = locked.rows[0].options?.aiClassification;
+        if (fields.options && storedAi !== undefined) {
+          fields.options = { ...fields.options, aiClassification: storedAi };
+        }
         const sets: string[] = [];
         const values: unknown[] = [id];
         for (const [key, value] of Object.entries(fields)) {
@@ -172,6 +178,22 @@ export class PostgresConnectionRepository implements ConnectionRepository {
       this.pool,
       `update ${this.t("connections")} set options = jsonb_set(coalesce(options, '{}'::jsonb), '{semanticSearch}', $2::jsonb), updated_at = now() where id = $1`,
       [id, JSON.stringify({ enabled: settings.enabled, approvedBy: settings.approvedBy, approvedAt: settings.approvedAt })],
+    );
+    if (result.rowCount === 0) {
+      throw new NotFoundError("Connection");
+    }
+    return (await this.get(id)) as ConnectionRecord;
+  }
+
+  async setAiClassification(rawId: string, settings: AiClassificationSettings): Promise<ConnectionRecord> {
+    const id = canonicalUuid(rawId);
+    if (!id) {
+      throw new NotFoundError("Connection");
+    }
+    const result = await runQuery(
+      this.pool,
+      `update ${this.t("connections")} set options = jsonb_set(coalesce(options, '{}'::jsonb), '{aiClassification}', $2::jsonb), updated_at = now() where id = $1`,
+      [id, JSON.stringify({ enabled: settings.enabled, maxStage: settings.maxStage, approvedBy: settings.approvedBy, approvedAt: settings.approvedAt })],
     );
     if (result.rowCount === 0) {
       throw new NotFoundError("Connection");

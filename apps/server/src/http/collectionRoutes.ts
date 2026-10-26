@@ -40,6 +40,8 @@ import { registerMcpRoutes } from "./mcpRoutes";
 import { ConnectionService } from "../services/connectionService";
 import { DiagramService } from "../services/diagramService";
 import { registerSemanticRoutes } from "./semanticRoutes";
+import { registerClassificationRoutes } from "./classificationRoutes";
+import type { ClassificationService } from "../services/classificationService";
 import type { SemanticService } from "../services/semanticService";
 
 export interface CollectionApiDeps {
@@ -52,6 +54,8 @@ export interface CollectionApiDeps {
   search?: { service: SearchService; indexedCollectionId(connectionId: string): Promise<string | null> };
   /** Semantic search opt-in and status (GPTWEB-18/19). Without it the semantic routes are not registered. */
   semantic?: SemanticService;
+  /** AI classification (GPTWEB-33). Without it the classification routes are not registered. */
+  classification?: ClassificationService;
   /** Saved diagrams (GPTWEB-10). Without it the diagram and graph routes are not registered. */
   diagrams?: DiagramRepository;
   /** Saved environment comparisons (GPTWEB-27). Without it the /comparisons routes are not registered. */
@@ -430,6 +434,9 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
   if (deps.semantic) {
     registerSemanticRoutes(app, deps.semantic);
   }
+  if (deps.classification) {
+    registerClassificationRoutes(app, deps.classification);
+  }
 
   // Read-only MCP endpoint (GPTWEB-26): wraps the very service instances above, so limits (source-call concurrency,
   // export) and permission checks are shared with the web API.
@@ -441,6 +448,7 @@ export function registerCollectionRoutes(app: FastifyInstance, auth: AuthDeps, d
       dependencies,
       changes,
       ...(search ? { search } : {}),
+      ...(deps.classification ? { classifications: deps.classification } : {}),
       ...(deps.diagrams ? { diagrams: new DiagramService({ diagrams: deps.diagrams, metadata: deps.metadata, overlays: deps.overlays, permissions: auth.permissions, users: auth.users }) } : {}),
       metadata: deps.metadata,
       overlays: deps.overlays,

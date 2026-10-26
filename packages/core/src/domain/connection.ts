@@ -1,4 +1,5 @@
 import { InvalidArgumentError } from "../errors";
+import type { ClassificationStage } from "../api/contracts";
 import { normalizeExclusionRules } from "./exclusionRules";
 
 export const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/;
@@ -44,6 +45,39 @@ export function readSemanticSettings(options: Record<string, unknown> | undefine
   };
 }
 
+/**
+ * AI classification opt-in of a connection (GPTWEB-33 §1), stored in `options.aiClassification`. Owned by
+ * `ConnectionRepository.setAiClassification` exactly like the semantic-search opt-in: an options patch can neither
+ * switch it on (nothing is sent to the model before an admin approved it) nor drop or widen it.
+ */
+export interface AiClassificationSettings {
+  enabled: boolean;
+  /** Highest stage the admin allows: 1 metadata, 2 + dependencies and evidence, 3 + sanitized source. */
+  maxStage: ClassificationStage;
+  approvedBy: string | null;
+  approvedAt: string | null;
+}
+
+export const AI_CLASSIFICATION_OFF: AiClassificationSettings = { enabled: false, maxStage: 1, approvedBy: null, approvedAt: null };
+
+/** Settings stored in a connection's options; anything missing or malformed reads as "off" at stage 1. */
+export function readAiClassificationSettings(options: Record<string, unknown> | undefined): AiClassificationSettings {
+  const stored = options?.aiClassification as Partial<AiClassificationSettings> | undefined;
+  if (typeof stored !== "object" || stored === null) {
+    return { ...AI_CLASSIFICATION_OFF };
+  }
+  const maxStage = stored.maxStage === 2 || stored.maxStage === 3 ? stored.maxStage : 1;
+  if (stored.enabled !== true) {
+    return { ...AI_CLASSIFICATION_OFF, maxStage };
+  }
+  return {
+    enabled: true,
+    maxStage,
+    approvedBy: typeof stored.approvedBy === "string" ? stored.approvedBy : null,
+    approvedAt: typeof stored.approvedAt === "string" ? stored.approvedAt : null,
+  };
+}
+
 function requireText(value: unknown, field: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new InvalidArgumentError(`${field} must be a non-empty string`);
@@ -73,6 +107,10 @@ export function normalizeConnectionFields<T extends ConnectionPatch>(patch: T): 
   }
   if (result.options && "semanticSearch" in result.options) {
     const { semanticSearch: _owned, ...rest } = result.options;
+    result.options = rest;
+  }
+  if (result.options && "aiClassification" in result.options) {
+    const { aiClassification: _owned, ...rest } = result.options;
     result.options = rest;
   }
   return result as T;

@@ -223,3 +223,15 @@ td.masked, th.masked { color: var(--muted); background: var(--surface); opacity:
 .evidence-snippet { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .evidence-warn { color: var(--danger); }
 .badge-stale { color: var(--danger); border-color: var(--danger); }
+
+/* GPTWEB-33: AI classification. The decision badge is filled; the recommendation status badge is outlined. */
+.badge-cls-recommended { color: var(--accent); }
+.badge-cls-needs_review { color: var(--danger); border-style: dashed; }
+.badge-cls-unclassified, .badge-cls-pending { color: var(--muted); border-style: dashed; }
+.badge-cls-failed { color: var(--danger); }
+.badge-decision { background: var(--ok); color: var(--accent-text); border-color: var(--ok); font-weight: 600; }
+.badge-decision-rejected { background: var(--muted); border-color: var(--muted); }
+.badge-newer { color: var(--danger); border-color: var(--danger); }
+.badge-off { color: var(--muted); border-style: dashed; }
+.classification-card { margin: 12px 0; }
+.classification-decision { border-top: 1px solid var(--border); margin-top: 8px; }
