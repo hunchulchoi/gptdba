@@ -6,6 +6,7 @@ import { useEnv } from "../../context";
 import { adminMessages as t } from "../../i18n/messages";
 import { useAdapters } from "../../adminQueries";
 import { reasonOf } from "./errors";
+import { AdapterIcon } from "../../components/AdapterIcon";
 
 type OptionType = "string" | "number" | "boolean";
 interface OptionRow {
@@ -146,7 +147,7 @@ export function ConnectionForm({ initial, onSaved }: ConnectionFormProps) {
   return (
     <form className="adminform" onSubmit={submit}>
       <label>
-        {t.adapter}
+        {t.adapter} <AdapterIcon adapterId={effectiveId} />
         <select value={effectiveId} onChange={(e) => onAdapter(e.target.value)}>
           {list.map((a) => (
             <option key={a.id} value={a.id}>

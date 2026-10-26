@@ -235,3 +235,6 @@ td.masked, th.masked { color: var(--muted); background: var(--surface); opacity:
 .badge-off { color: var(--muted); border-style: dashed; }
 .classification-card { margin: 12px 0; }
 .classification-decision { border-top: 1px solid var(--border); margin-top: 8px; }
+
+.adapter-icon { flex-shrink: 0; vertical-align: -3px; }
+.nav-icon { vertical-align: -2px; margin-right: 4px; flex-shrink: 0; }

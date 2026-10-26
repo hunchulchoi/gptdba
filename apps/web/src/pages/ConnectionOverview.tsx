@@ -12,6 +12,7 @@ import { useFavorites, useTags } from "../overlayQueries";
 import { ChangesCard } from "./changes/ChangesCard";
 import { levelAtLeast } from "../lib/levels";
 import { isActiveRun, useCanCollect, useLevel, useCollectionParam, useConnection, useLatestCollection, useMarkStarted, useRegisterTab, useSchemas } from "../queries";
+import { AdapterIcon } from "../components/AdapterIcon";
 
 function startErrorText(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -46,7 +47,9 @@ export function ConnectionOverview() {
       <h2>{messages.connectionInfo}</h2>
       <dl className="props">
         <dt>{messages.adapter}</dt>
-        <dd>{connection.adapterId}</dd>
+        <dd>
+          <AdapterIcon adapterId={connection.adapterId} /> {connection.adapterId}
+        </dd>
         <dt>{messages.host}</dt>
         <dd>
           {connection.host}:{connection.port}

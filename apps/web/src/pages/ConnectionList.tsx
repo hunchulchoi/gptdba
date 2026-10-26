@@ -3,6 +3,7 @@ import { QueryError, Loading } from "../components/QueryError";
 import { adminMessages, levelLabels, messages } from "../i18n/messages";
 import { urls } from "../lib/urls";
 import { useConnections, useMe } from "../queries";
+import { AdapterIcon } from "../components/AdapterIcon";
 
 export function ConnectionList() {
   const connections = useConnections();
@@ -33,7 +34,7 @@ export function ConnectionList() {
                   <strong>{c.name}</strong>
                 </Link>
                 <div className="muted">
-                  {c.adapterId} · {c.host}:{c.port}/{c.databaseName}
+                  <AdapterIcon adapterId={c.adapterId} /> {c.adapterId} · {c.host}:{c.port}/{c.databaseName}
                 </div>
                 {level ? <span className="badge">{levelLabels[level] ?? level}</span> : null}
               </li>

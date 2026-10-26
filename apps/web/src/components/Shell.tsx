@@ -13,6 +13,7 @@ import { useRouteIds } from "../routeIds";
 import { Loading, QueryError } from "./QueryError";
 import { Tree } from "./Tree";
 import { Logo } from "./Logo";
+import { BookText, CircleUser, GitCompareArrows, LogOut, Network, Settings, ShieldAlert, SpellCheck, Tags } from "lucide-react";
 
 /** Tabs are stored per signed-in user (titles reveal object names); the frame renders at once, screens wait for the user. */
 export function Shell() {
@@ -142,21 +143,21 @@ function Header({ cid }: { cid: string | undefined }) {
       </select>
       {cid ? <StatusBadge cid={cid} /> : null}
       {cid ? <SearchBox cid={cid} /> : null}
-      {cid ? <Link to={urls.diagrams(cid)}>{messages.diagramsLink}</Link> : null}
-      {cid ? <Link to={urls.sensitive(cid)}>{sensitiveMessages.nav}</Link> : null}
-      {cid ? <Link to={urls.classification(cid)}>{classificationMessages.nav}</Link> : null}
-      {cid ? <Link to={urls.naming(cid)}>{namingMessages.nav}</Link> : null}
-      <Link to={urls.glossary()}>{glossaryMessages.nav}</Link>
-      <Link to={urls.compare()}>{compareMessages.nav}</Link>
+      {cid ? <Link to={urls.diagrams(cid)}><Network size={15} className="nav-icon" />{messages.diagramsLink}</Link> : null}
+      {cid ? <Link to={urls.sensitive(cid)}><ShieldAlert size={15} className="nav-icon" />{sensitiveMessages.nav}</Link> : null}
+      {cid ? <Link to={urls.classification(cid)}><Tags size={15} className="nav-icon" />{classificationMessages.nav}</Link> : null}
+      {cid ? <Link to={urls.naming(cid)}><SpellCheck size={15} className="nav-icon" />{namingMessages.nav}</Link> : null}
+      <Link to={urls.glossary()}><BookText size={15} className="nav-icon" />{glossaryMessages.nav}</Link>
+      <Link to={urls.compare()}><GitCompareArrows size={15} className="nav-icon" />{compareMessages.nav}</Link>
       <span className="spacer" />
-      {me?.user.isSystemAdmin ? <Link to={urls.adminConnections()}>{adminMessages.adminLink}</Link> : null}
+      {me?.user.isSystemAdmin ? <Link to={urls.adminConnections()}><Settings size={15} className="nav-icon" />{adminMessages.adminLink}</Link> : null}
       {me ? (
         <Link to={urls.account()} className="user">
-          {me.user.displayName}
+          <CircleUser size={15} className="nav-icon" />{me.user.displayName}
         </Link>
       ) : null}
       <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>
-        {messages.logout}
+        <LogOut size={15} className="nav-icon" />{messages.logout}
       </button>
       {logout.isError && !(logout.error instanceof ApiRequestError && logout.error.status === 401) ? (
         <span role="alert" className="state-error">

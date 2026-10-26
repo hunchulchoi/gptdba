@@ -5,6 +5,7 @@ import { adminMessages as t, messages } from "../../i18n/messages";
 import { urls } from "../../lib/urls";
 import { useAdminConnections } from "../../adminQueries";
 import { AdminNav } from "./AdminNav";
+import { AdapterIcon } from "../../components/AdapterIcon";
 
 export function AdminConnections() {
   const [archived, setArchived] = useState(false);
@@ -31,7 +32,7 @@ export function AdminConnections() {
               </Link>{" "}
               {c.archivedAt ? <span className="badge">{t.archivedBadge}</span> : null}
               <div className="muted">
-                {c.adapterId} · {c.host}:{c.port}/{c.databaseName}
+                <AdapterIcon adapterId={c.adapterId} /> {c.adapterId} · {c.host}:{c.port}/{c.databaseName}
               </div>
             </li>
           ))}
