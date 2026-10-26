@@ -1,4 +1,4 @@
-import type { ConnectionInput, ConnectionPatch, SemanticSearchSettings } from "../domain/connection";
+import type { AiClassificationSettings, ConnectionInput, ConnectionPatch, SemanticSearchSettings } from "../domain/connection";
 
 export type { ConnectionInput, ConnectionPatch };
 
@@ -190,6 +190,11 @@ export interface ConnectionRepository {
    * the ONLY way to change it: `create`/`update` drop the key from the options they are given and keep the stored value.
    */
   setSemanticSearch(id: string, settings: SemanticSearchSettings): Promise<ConnectionRecord>;
+  /**
+   * Stores the AI classification opt-in (`options.aiClassification`, GPTWEB-33) without touching the other options.
+   * The ONLY way to change it: `create`/`update` drop the key from the options they are given and keep the stored value.
+   */
+  setAiClassification(id: string, settings: AiClassificationSettings): Promise<ConnectionRecord>;
   /** SERVER-INTERNAL: decrypts the stored password for the DatabaseAdapter. Must never be returned by an API. */
   openPassword(id: string): Promise<string | null>;
 }

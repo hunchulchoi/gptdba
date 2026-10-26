@@ -23,7 +23,7 @@ export function EvidenceSection({ cid, oid, col }: { cid: string; oid: string; c
     </button>
   );
   return (
-    <section aria-label={t.title}>
+    <section aria-label={t.title} id="evidence">
       <h2>{t.title}</h2>
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} onRetry={() => void q.refetch()} /> : null}
       {q.data && !evidence ? <p className="state muted">{t.none}</p> : null}

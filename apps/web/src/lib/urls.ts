@@ -70,5 +70,8 @@ export const urls = {
   glossary: () => "/glossary",
   naming: (cid: string) => `/c/${enc(cid)}/naming`,
   sensitive: (cid: string) => `/c/${enc(cid)}/sensitive`,
+  classification: (cid: string) => `/c/${enc(cid)}/classification`,
+  /** The 소스 근거 section of an object's dependency tab. */
+  objectEvidence: (cid: string, oid: string, col?: string | null) => `/c/${enc(cid)}/o/${enc(oid)}?${col ? `collection=${enc(col)}&` : ""}tab=deps#evidence`,
   object: (cid: string, oid: string, col?: string | null) => withCollection(`/c/${enc(cid)}/o/${enc(oid)}`, col),
 };

@@ -30,6 +30,7 @@ export type GptdbaErrorCode =
   | "COLLECTOR_UNAVAILABLE"
   | "SECRET_VAULT_ERROR"
   | "EMBEDDING_FAILED"
+  | "CLASSIFICATION_FAILED"
   | "METADATA_TOO_LARGE";
 
 export abstract class GptdbaError extends Error {
@@ -447,6 +448,29 @@ export class EmbeddingFailedError extends GptdbaError {
   ) {
     super(`Embedding provider failed: ${reason}`);
     this.retryable = options.retryable ?? (reason !== "AUTHENTICATION_FAILED" && reason !== "INVALID_REQUEST");
+    if (options.retryAfterMs !== undefined) {
+      this.retryAfterMs = options.retryAfterMs;
+    }
+  }
+}
+
+/** Why a classification call failed; `AUTHENTICATION_FAILED`, `INVALID_REQUEST` and `INVALID_OUTPUT` are not worth retrying. */
+export type ClassificationFailureReason = "AUTHENTICATION_FAILED" | "RATE_LIMITED" | "TIMEOUT" | "UNAVAILABLE" | "INVALID_REQUEST" | "BAD_RESPONSE" | "INVALID_OUTPUT";
+
+/**
+ * The classification provider could not serve a request (GPTWEB-33). The message is fixed text: it never carries the
+ * provider's response, the API key, the prompt or the model output.
+ */
+export class ClassificationFailedError extends GptdbaError {
+  readonly code = "CLASSIFICATION_FAILED" as const;
+  readonly retryable: boolean;
+  readonly retryAfterMs?: number;
+  constructor(
+    readonly reason: ClassificationFailureReason,
+    options: { retryable?: boolean; retryAfterMs?: number } = {},
+  ) {
+    super(`Classification provider failed: ${reason}`);
+    this.retryable = options.retryable ?? (reason !== "AUTHENTICATION_FAILED" && reason !== "INVALID_REQUEST" && reason !== "INVALID_OUTPUT");
     if (options.retryAfterMs !== undefined) {
       this.retryAfterMs = options.retryAfterMs;
     }

@@ -50,3 +50,5 @@ export * from "./domain/glossaryNaming";
 export * from "./ports/glossaryRepository";
 export * from "./ports/namingExceptionRepository";
 export * from "./ports/sourceEvidenceRepository";
+export * from "./domain/classification";
+export * from "./ports/classificationProvider";

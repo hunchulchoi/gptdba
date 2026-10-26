@@ -19,6 +19,7 @@ import { ChangesPage } from "./pages/changes/ChangesPage";
 import { GlossaryPage } from "./pages/glossary/GlossaryPage";
 import { NamingPage } from "./pages/naming/NamingPage";
 import { SensitivePage } from "./pages/sensitive/SensitivePage";
+import { ClassificationPage } from "./pages/classification/ClassificationPage";
 import { PasskeyEnroll } from "./pages/PasskeyEnroll";
 import { useMe } from "./queries";
 import { Login } from "./pages/Login";
@@ -108,6 +109,7 @@ export function App({ fetch: fetchImpl, pollIntervalMs = 2000, erdLayout = elkLa
               <Route path="d/:did" element={<DiagramPage />} />
               <Route path="erd" element={<AroundPage />} />
               <Route path="sensitive" element={<SensitivePage />} />
+              <Route path="classification" element={<ClassificationPage />} />
               <Route path="naming" element={<NamingPage />} />
               <Route path="changes" element={<ChangesPage />} />
               <Route path="settings" element={<ConnectionSettings />} />

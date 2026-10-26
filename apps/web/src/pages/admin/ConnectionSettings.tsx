@@ -10,10 +10,11 @@ import { ConnectionForm } from "./ConnectionForm";
 import { DangerTab } from "./DangerTab";
 import { ExclusionsTab } from "./ExclusionsTab";
 import { PermissionsTab } from "./PermissionsTab";
+import { ClassificationTab } from "./ClassificationTab";
 import { SemanticTab } from "./SemanticTab";
 import { TestButton } from "./TestButton";
 
-type TabId = "info" | "exclusions" | "permissions" | "semantic" | "danger";
+type TabId = "info" | "exclusions" | "permissions" | "semantic" | "classification" | "danger";
 
 /** Which tabs the signed-in user may use: the API rights behind each (PATCH admin, PUT exclusions edit, permissions admin, archive/delete system admin). */
 export function visibleTabs(level: string | undefined, isSystemAdmin: boolean): TabId[] {
@@ -22,11 +23,12 @@ export function visibleTabs(level: string | undefined, isSystemAdmin: boolean): 
   if (levelAtLeast(level, "edit")) tabs.push("exclusions");
   if (levelAtLeast(level, "admin")) tabs.push("permissions");
   if (levelAtLeast(level, "admin")) tabs.push("semantic");
+  if (levelAtLeast(level, "admin")) tabs.push("classification");
   if (isSystemAdmin) tabs.push("danger");
   return tabs;
 }
 
-const tabLabels: Record<TabId, string> = { info: t.tabInfo, exclusions: t.tabExclusions, permissions: t.tabPermissions, semantic: t.tabSemantic, danger: t.tabDanger };
+const tabLabels: Record<TabId, string> = { info: t.tabInfo, exclusions: t.tabExclusions, permissions: t.tabPermissions, semantic: t.tabSemantic, classification: t.tabClassification, danger: t.tabDanger };
 
 export function ConnectionSettings() {
   const { cid = "" } = useRouteIds();
@@ -62,6 +64,7 @@ export function ConnectionSettings() {
       {tab === "exclusions" ? <ExclusionsTab cid={cid} /> : null}
       {tab === "permissions" ? <PermissionsTab cid={cid} /> : null}
       {tab === "semantic" ? <SemanticTab cid={cid} /> : null}
+      {tab === "classification" ? <ClassificationTab cid={cid} /> : null}
       {tab === "danger" ? <DangerTab connection={c} /> : null}
     </section>
   );

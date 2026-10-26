@@ -306,6 +306,61 @@ describe("EvidenceService.extractForWorker", () => {
   });
 });
 
+describe("EvidenceService.evidenceForWorker / sourceForWorker (GPTWEB-33)", () => {
+  it("reuses fresh stored evidence without reading the source database again", async () => {
+    const r = rig();
+    await r.meta.saveCollection(CID, { id: "r1", startedAt: "2026-01-01T00:00:00Z" }, metadata());
+    r.adapter.onSource = async () => "SELECT 1 FROM t0";
+    const first = await r.service.evidenceForWorker(CID, V1);
+    const second = await r.service.evidenceForWorker(CID, V1);
+    expect(r.adapter.sourceCalls).toHaveLength(1);
+    expect(second.evidence?.sourceHash).toBe(first.evidence?.sourceHash);
+    expect(r.events.some((e) => e.startsWith("permission"))).toBe(false);
+  });
+
+  it("extracts again when the stored evidence is from an older collection, an older extractor, or is a failure", async () => {
+    const r = rig();
+    await r.meta.saveCollection(CID, { id: "r1", startedAt: "2026-01-01T00:00:00Z" }, metadata());
+    r.adapter.onSource = async () => "SELECT 1 FROM t0";
+    await r.service.evidenceForWorker(CID, V1);
+    await r.meta.saveCollection(CID, { id: "r2", startedAt: "2026-01-02T00:00:00Z" }, metadata());
+    await r.service.evidenceForWorker(CID, V1);
+    expect(r.adapter.sourceCalls).toHaveLength(2);
+
+    const latest = (await r.meta.forConnection(CID).getLatestCollection())!.id;
+    const stored = await r.repo.get(CID, V1);
+    await r.repo.put({ connectionId: CID, objectId: V1, collectionId: latest, evidence: { ...stored!.evidence, extractorVersion: EVIDENCE_EXTRACTOR_VERSION - 1 }, extractedBy: null });
+    await r.service.evidenceForWorker(CID, V1);
+    expect(r.adapter.sourceCalls).toHaveLength(3);
+
+    await r.repo.put({ connectionId: CID, objectId: V1, collectionId: latest, evidence: { ...stored!.evidence, status: "failed", errorCode: "TIMEOUT" }, extractedBy: null });
+    await r.service.evidenceForWorker(CID, V1);
+    expect(r.adapter.sourceCalls).toHaveLength(4);
+  });
+
+  it("reads the raw source of one object for stage 3, undefined for a table, and 404 for an unknown object", async () => {
+    const r = rig();
+    await r.meta.saveCollection(CID, { id: "r1", startedAt: "2026-01-01T00:00:00Z" }, metadata());
+    r.adapter.onSource = async () => SECRET_SOURCE;
+    r.events.length = 0;
+    expect(await r.service.sourceForWorker(CID, V1)).toBe(SECRET_SOURCE);
+    expect(r.events.some((e) => e.startsWith("permission"))).toBe(false);
+    expect(await r.service.sourceForWorker(CID, "table:public.t1")).toBeUndefined();
+    expect(r.adapter.sourceCalls).toHaveLength(1);
+    await expect(r.service.sourceForWorker(CID, "view:public.nope")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("opens the password after the metadata snapshot has closed", async () => {
+    const r = rig();
+    await r.meta.saveCollection(CID, { id: "r1", startedAt: "2026-01-01T00:00:00Z" }, metadata());
+    r.adapter.onSource = async () => "SELECT 1";
+    r.events.length = 0;
+    await r.service.sourceForWorker(CID, V1);
+    expect(r.events).toEqual(["connection", "snapshot", "password"]);
+    expect(r.reads.peakSnapshots).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("cleanupMissingEvidence", () => {
   it("deletes evidence of objects that are not in the latest collection and keeps the rest", async () => {
     const r = rig();

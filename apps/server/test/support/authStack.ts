@@ -56,7 +56,11 @@ import { PostgresPasskeyStore, PostgresWebAuthnChallengeStore } from "../../src/
 import { PostgresSessionStore } from "../../src/store/postgres/postgresSessionStore";
 import { PostgresUserRepository } from "../../src/store/postgres/postgresUserRepository";
 import { migratedSchema } from "./pgTestDb";
-import { EmbeddingProvider } from "@gptdba/core";
+import { ClassificationProvider, ClassificationStage, EmbeddingProvider } from "@gptdba/core";
+import { ClassificationWorker } from "../../src/classification/classificationWorker";
+import { ClassificationExtrasSource, MetadataClassificationLoader } from "../../src/classification/classificationLoader";
+import { PostgresClassificationStore } from "../../src/store/postgres/postgresClassificationStore";
+import { ClassificationService } from "../../src/services/classificationService";
 import { EmbeddingWorker } from "../../src/embedding/embeddingWorker";
 import { PostgresEmbeddingStore } from "../../src/store/postgres/postgresEmbeddingStore";
 import { PostgresVectorSearchBackend } from "../../src/store/postgres/postgresVectorSearchBackend";
@@ -106,6 +110,8 @@ export interface Stack {
   indexer: SearchIndexer;
   /** Semantic search (GPTWEB-18/19): always present; the worker/store exist for PostgreSQL stacks built with `embedding`. */
   semantic?: { service: SemanticService; worker: EmbeddingWorker; store: PostgresEmbeddingStore };
+  /** AI classification (GPTWEB-33): always present; the worker/store/provider exist for PostgreSQL stacks built with `classification`. */
+  classification: { service: ClassificationService; worker?: ClassificationWorker; store?: PostgresClassificationStore; provider?: ClassificationProvider };
   /** Audit log (GPTWEB-31): the store the server reads and the sink it writes through. */
   audit: { store: AuditStore; sink: AuditSink };
   /** How many password verifications reached the AuthProvider (i.e. would have run scrypt). */
@@ -143,6 +149,8 @@ export interface StackOptions {
   exportLimits?: { maxObjects?: number; maxColumns?: number; maxConcurrent?: number; waitMs?: number };
   /** PostgreSQL stacks: turns semantic search on with this (fake) provider; the worker is active but does not sweep by timer. */
   embedding?: { provider: EmbeddingProvider; minSimilarity?: number };
+  /** PostgreSQL stacks: turns AI classification on with this (scripted or fake) provider; the worker is active but does not sweep by timer. */
+  classification?: { provider: ClassificationProvider; serverMaxStage?: ClassificationStage; extras?: ClassificationExtrasSource };
 }
 
 export async function makeStack(kind: "memory" | "postgres", options: StackOptions = {}): Promise<Stack> {
@@ -222,7 +230,40 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     ...(embeddingWorker ? { worker: embeddingWorker } : {}),
     stateTtlMs: 0,
   });
+  const classificationOptions = pg ? options.classification : undefined;
+  const classificationStore = pg ? new PostgresClassificationStore(pg.pool, { schema: pg.schema }) : undefined;
+  const classificationWorker =
+    classificationOptions && classificationStore
+      ? new ClassificationWorker({
+          provider: classificationOptions.provider,
+          store: classificationStore,
+          loader: new MetadataClassificationLoader({
+            metadata: store.metadata,
+            overlays: store.overlays,
+            connections: parts.connections,
+            extras: classificationOptions.extras ?? {
+              evidenceFor: async (_connectionId, objectId) => ({ stale: false, evidence: { objectId, extractorVersion: 1, status: "no_source", references: [], units: [], redactions: 0 } }),
+              sourceFor: async () => undefined,
+            },
+          }),
+          options: { sweepIntervalMs: 0, retry: { baseMs: 1000, maxMs: 60_000, maxAttempts: 3 }, pageSize: 3, ...(classificationOptions.serverMaxStage === undefined ? {} : { serverMaxStage: classificationOptions.serverMaxStage }) },
+        })
+      : undefined;
+  if (classificationWorker) {
+    await classificationWorker.activate();
+  }
   const indexer = new SearchIndexer({ metadata: store.metadata, overlays: store.overlays, store: searchStore, batchSize: 3 });
+  const classificationService = new ClassificationService({
+    connections: parts.connections,
+    permissions: parts.permissions,
+    users: parts.users,
+    metadata: store.metadata,
+    overlays: store.overlays,
+    ...(classificationOptions?.serverMaxStage === undefined ? {} : { serverMaxStage: classificationOptions.serverMaxStage }),
+    ...(classificationOptions && classificationStore ? { provider: classificationOptions.provider, store: classificationStore } : {}),
+    ...(classificationWorker ? { worker: classificationWorker } : {}),
+    refreshSearch: (connectionId, objectIds) => indexer.refreshObjects(connectionId, objectIds).then(() => undefined),
+  });
   const fake = new FakeAdapter();
   const registry = options.adapters ?? new AdapterRegistry().register(fake);
   const runner = new CollectionRunner({
@@ -231,10 +272,11 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     adapters: registry,
     connections: parts.connections,
     // Same composition as main.ts: prune old collections, then drop evidence of objects that left the latest one.
-    retention: createCollectionRetention({ prune: store.retention, metadata: store.metadata, evidence: store.evidence }),
+    retention: createCollectionRetention({ prune: store.retention, metadata: store.metadata, evidence: store.evidence, ...(classificationStore ? { classifications: classificationStore } : {}) }),
     indexSearch: (id, signal) =>
       indexer.reindex(id, { signal }).then((result) => {
         embeddingWorker?.trigger(id);
+        classificationWorker?.trigger(id);
         return result;
       }),
     // Tests use adapters that never settle; the real default (60s) would hold their slots for the whole run.
@@ -265,6 +307,7 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
           embeddingWorker?.trigger(connectionId);
         }),
       semantic: semanticService,
+      classification: classificationService,
       maxChangeColumns: options.maxChangeColumns,
       exportLimits: options.exportLimits,
       searchRefreshWaitMs: options.searchRefreshWaitMs,
@@ -296,7 +339,10 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
       allowedOrigins: [ORIGIN],
       cookieSecure: options.cookieSecure ?? true,
       rateLimit: { ...options.rateLimit, now: () => clock.now },
-      onConnectionArchived: (id) => semanticService.retire(id),
+      onConnectionArchived: async (id) => {
+        await semanticService.retire(id);
+        await classificationService.retire(id);
+      },
       audit: { sink: auditSink, store: auditStore, retentionDays: options.audit?.retentionDays ?? 365, maxExportRows: options.audit?.maxExportRows, now: () => clock.now },
     },
   });
@@ -330,11 +376,13 @@ export async function makeStack(kind: "memory" | "postgres", options: StackOptio
     searchBackend,
     indexer,
     ...(embeddingWorker && embeddingStore ? { semantic: { service: semanticService, worker: embeddingWorker, store: embeddingStore } } : {}),
+    classification: { service: classificationService, ...(classificationWorker ? { worker: classificationWorker } : {}), ...(classificationStore ? { store: classificationStore } : {}), ...(classificationOptions ? { provider: classificationOptions.provider } : {}) },
     authCalls,
     audit: { store: auditStore, sink: auditSink },
     clock,
     async cleanup() {
       await embeddingWorker?.deactivate();
+      await classificationWorker?.deactivate();
       await app.close();
       await cleanup();
     },

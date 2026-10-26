@@ -99,6 +99,37 @@ export class EvidenceService {
     return this.perform(record, adapter, objectId, null, signal);
   }
 
+  /**
+   * For the classification worker, stage 2: the stored evidence when it is of the latest collection, of the current
+   * extractor and not a failure; otherwise a fresh extraction. Never checks a person's rights.
+   */
+  async evidenceForWorker(connectionId: string, objectId: string, signal?: AbortSignal): Promise<SourceEvidenceResponse> {
+    const found = await this.deps.metadata.forConnection(connectionId).getSchemaObject(objectId);
+    if (!found.data) {
+      throw new NotFoundError("Schema object", objectId);
+    }
+    const stored = await this.deps.evidence.get(connectionId, objectId);
+    if (stored !== undefined && stored.collectionId === found.collectionId && stored.extractorVersion >= EVIDENCE_EXTRACTOR_VERSION && stored.status !== "failed" && stored.status !== "permission_denied") {
+      return toResponse(stored, found.collectionId);
+    }
+    return this.extractForWorker(connectionId, objectId, signal);
+  }
+
+  /**
+   * For the classification worker, stage 3: the raw source text of one object (undefined for kinds without source or an adapter
+   * that cannot read it). The caller redacts it before it goes anywhere; nothing here stores or logs it.
+   */
+  async sourceForWorker(connectionId: string, objectId: string, signal?: AbortSignal): Promise<string | undefined> {
+    const { record, adapter } = await this.open(connectionId);
+    const dialect = dialectFor(adapter.id);
+    const context = await this.readContext(connectionId, objectId, dialect, () => false);
+    if (NO_SOURCE_KINDS.has(context.kind) || !adapter.capabilities.sourceKinds.includes(context.kind) || adapter.getObjectSource === undefined) {
+      return undefined;
+    }
+    const password = await this.deps.connections.openPassword(connectionId);
+    return this.deps.source.readSource({ record, adapter, password }, context.ref, signal);
+  }
+
   private async open(connectionId: string): Promise<{ record: ConnectionRecord; adapter: DatabaseAdapter }> {
     const record = await this.deps.connections.get(connectionId);
     if (!record || record.archivedAt) {

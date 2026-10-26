@@ -34,6 +34,15 @@ import { fakeEmbeddingFromEnv } from "./embedding/fakeEmbeddingProvider";
 import { OpenAiEmbeddingProvider } from "./embedding/openAiEmbeddingProvider";
 import { loadEmbeddingConfig } from "./embedding/semanticConfig";
 import { combineCollectorRunners } from "./jobs/combineCollectorRunners";
+import { loadClassificationConfig } from "./classification/classificationConfig";
+import { fakeClassificationFromEnv } from "./classification/fakeClassificationProvider";
+import { MetadataClassificationLoader } from "./classification/classificationLoader";
+import { ClassificationWorker } from "./classification/classificationWorker";
+import { OpenAiClassificationProvider } from "./classification/openAiClassificationProvider";
+import { ClassificationService } from "./services/classificationService";
+import { EvidenceService } from "./services/evidenceService";
+import { SourceService } from "./services/sourceService";
+import { PostgresClassificationStore } from "./store/postgres/postgresClassificationStore";
 import { SemanticService } from "./services/semanticService";
 import { PostgresEmbeddingStore } from "./store/postgres/postgresEmbeddingStore";
 import { PostgresVectorSearchBackend } from "./store/postgres/postgresVectorSearchBackend";
@@ -128,6 +137,58 @@ async function main(): Promise<void> {
     ...(embeddingProvider ? { provider: embeddingProvider, store: embeddingStore } : {}),
     ...(embeddingWorker ? { worker: embeddingWorker } : {}),
   });
+  // AI classification (GPTWEB-33): without OPENAI_API_KEY, or with GPTDBA_AI_CLASSIFICATION=off, there is no provider and no
+  // worker, and nothing is ever sent. Stored recommendations stay readable and decidable.
+  const classificationConfig = loadClassificationConfig(process.env);
+  // GPTDBA_CLASSIFICATION_PROVIDER=fake is a test-only hook (browser E2E); refused in production. The server-wide switch beats it.
+  const fakeClassifier = fakeClassificationFromEnv(process.env);
+  const classificationProvider =
+    (process.env.GPTDBA_AI_CLASSIFICATION ?? "").trim().toLowerCase() === "off" ? undefined : fakeClassifier ?? (classificationConfig.provider ? new OpenAiClassificationProvider(classificationConfig.provider) : undefined);
+  const classificationStore = new PostgresClassificationStore(pool, storeOptions);
+  const classificationLog = { info: (f: object, m: string) => app.log.info(f, m), warn: (f: object, m: string) => app.log.warn(f, m), error: (f: object, m: string) => app.log.error(f, m) };
+  // Stage 2 and 3 read the source database through their own, small gate: they must not starve interactive DDL requests.
+  const classificationEvidence = new EvidenceService({
+    connections,
+    permissions,
+    adapters,
+    metadata,
+    evidence: sourceEvidence,
+    source: new SourceService({ connections, permissions, adapters, metadata, overlays, maxConcurrent: 2 }),
+  });
+  const classificationWorker = classificationProvider
+    ? new ClassificationWorker({
+        provider: classificationProvider,
+        store: classificationStore,
+        loader: new MetadataClassificationLoader({
+          metadata,
+          overlays,
+          connections,
+          extras: {
+            evidenceFor: (connectionId, objectId, signal) => classificationEvidence.evidenceForWorker(connectionId, objectId, signal),
+            sourceFor: (connectionId, objectId, signal) => classificationEvidence.sourceForWorker(connectionId, objectId, signal),
+          },
+        }),
+        options: { ...classificationConfig.worker, serverMaxStage: classificationConfig.serverMaxStage },
+        log: classificationLog,
+      })
+    : undefined;
+  const classification = new ClassificationService({
+    connections,
+    permissions,
+    users,
+    metadata,
+    overlays,
+    serverMaxStage: classificationConfig.serverMaxStage,
+    store: classificationStore,
+    ...(classificationProvider ? { provider: classificationProvider } : {}),
+    ...(classificationWorker ? { worker: classificationWorker } : {}),
+    // The new tags are searchable; the periodic sweep repairs a failed refresh.
+    refreshSearch: (connectionId, objectIds) =>
+      searchIndexer.refreshObjects(connectionId, objectIds).then(() => {
+        embeddingWorker?.trigger(connectionId);
+      }),
+    log: { warn: (f, m) => app.log.warn(f, m) },
+  });
   const searchBackends = [
     searchBackend,
     ...(embeddingProvider ? [new PostgresVectorSearchBackend(pool, embeddingProvider, { ...storeOptions, ...(embeddingConfig.minSimilarity === undefined ? {} : { minSimilarity: embeddingConfig.minSimilarity }) })] : []),
@@ -149,11 +210,12 @@ async function main(): Promise<void> {
       );
     },
     // Prunes old collections, then drops source evidence of objects that left the latest one (GPTWEB-32).
-    retention: createCollectionRetention({ prune: (connectionId) => metadata.pruneCollections(connectionId), metadata, evidence: sourceEvidence }),
+    retention: createCollectionRetention({ prune: (connectionId) => metadata.pruneCollections(connectionId), metadata, evidence: sourceEvidence, classifications: classificationStore }),
     // After every publish, on activation and on each sweep: re-index connections whose index is behind.
     indexSearch: async (connectionId, signal) => {
       const result = await searchIndexer.reindex(connectionId, { signal });
       embeddingWorker?.trigger(connectionId); // only does something on the collector (the active worker)
+      classificationWorker?.trigger(connectionId); // same: classifies what the new collection added or changed
       return result;
     },
     listConnectionIds: async () => (await connections.list()).map((record) => record.id),
@@ -177,7 +239,7 @@ async function main(): Promise<void> {
   });
   const collector = new Collector({
     lock: new PostgresCollectorLock(pool, { schema }),
-    runner: combineCollectorRunners(runner, auditPurge, ...(embeddingWorker ? [{ activate: () => embeddingWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "embedding worker could not start")), deactivate: () => embeddingWorker.deactivate(), shutdown: () => embeddingWorker.deactivate() }] : [])),
+    runner: combineCollectorRunners(runner, auditPurge, ...(embeddingWorker ? [{ activate: () => embeddingWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "embedding worker could not start")), deactivate: () => embeddingWorker.deactivate(), shutdown: () => embeddingWorker.deactivate() }] : []), ...(classificationWorker ? [{ activate: () => classificationWorker.activate().catch((error: unknown) => app.log.error({ errorName: (error as Error)?.name }, "classification worker could not start")), deactivate: () => classificationWorker.deactivate(), shutdown: () => classificationWorker.deactivate() }] : [])),
     retryMs: positiveInt("GPTDBA_COLLECTOR_RETRY_MS", 15_000),
     log: { info: (f, m) => app.log.info(f, m), warn: (f, m) => app.log.warn(f, m), error: (f, m) => app.log.error(f, m) },
   });
@@ -207,6 +269,7 @@ async function main(): Promise<void> {
           embeddingWorker?.trigger(connectionId); // an overlay edit on a standby instance is picked up by the periodic sweep
         }),
       semantic,
+      classification,
       adapters,
       search: { service: new SearchService(searchBackends), indexedCollectionId: (connectionId) => searchBackend.indexedCollectionId(connectionId) },
       testTimeoutMs: positiveInt("GPTDBA_TEST_CONNECTION_TIMEOUT_MS", 15_000),
@@ -224,7 +287,10 @@ async function main(): Promise<void> {
       grants: new PostgresGrantRepository(pool, storeOptions),
       allowedOrigins: authConfig.allowedOrigins,
       cookieSecure: authConfig.cookieSecure,
-      onConnectionArchived: (connectionId) => semantic.retire(connectionId),
+      onConnectionArchived: async (connectionId) => {
+        await semantic.retire(connectionId);
+        await classification.retire(connectionId);
+      },
       audit: { sink: auditSink, store: auditStore, retentionDays: auditRetentionDays, log: { error: (f, m) => app.log.error(f, m) } },
     },
   });

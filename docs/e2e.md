@@ -10,7 +10,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 
 - `test:workspaces`에는 포함되지 않는다(`apps/e2e`의 스크립트 이름이 `e2e`라 `npm test --workspaces`가 건너뜀).
 - 빌드를 건너뛰고 스펙 하나만: `cd apps/e2e && ../../node_modules/.bin/playwright test specs/05` (단, 서버·웹을 고쳤다면 먼저 `npm run build -w @gptdba/server -w @gptdba/web`. 스위트는 `dist/`를 그대로 실행한다).
-- 소요: 테스트 약 3분 5초(스펙 18개, 테스트 115개) + 빌드 약 20초. 설정(스키마·서버·fixture·첫 수집)은 약 10초.
+- 소요: 테스트 약 3분 15초(스펙 19개, 테스트 121개) + 빌드 약 20초. 설정(스키마·서버·fixture·첫 수집)은 약 10초.
 
 ### 필요한 환경 변수 (`.env`에 있으면 자동 사용, 이미 설정된 값은 덮어쓰지 않음)
 
@@ -29,7 +29,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 ### 설정·정리 (`apps/e2e/global-setup.ts`, `global-teardown.ts`)
 
 1. 임시 앱 스키마 → `migrateCli`(마이그레이션) → `userCreateCli`로 사용자 4명(`e2e_admin`=시스템 관리자, `e2e_reader`, `e2e_editor`, `e2e_stranger`=권한 없음, 임의 비밀번호).
-2. MariaDB fixture 생성 → API 서버(`node dist/main.js`, `GPTDBA_SCHEMA`, `GPTDBA_COOKIE_SECURE=false`, `GPTDBA_ALLOWED_ORIGINS`, 가짜 임베딩) → 웹(`vite preview`, `/api`는 `apps/web/vite.config.ts`의 프록시로 서버에 전달; 목적지는 `GPTDBA_API_TARGET`).
+2. MariaDB fixture 생성 → API 서버(`node dist/main.js`, `GPTDBA_SCHEMA`, `GPTDBA_COOKIE_SECURE=false`, `GPTDBA_ALLOWED_ORIGINS`, 가짜 임베딩·가짜 AI 분류 제공자) → 웹(`vite preview`, `/api`는 `apps/web/vite.config.ts`의 프록시로 서버에 전달; 목적지는 `GPTDBA_API_TARGET`).
 3. 사용자별 세션(storage state)을 API 로그인으로 저장, 연결 2개 등록(`pos_scm`=PostgreSQL, `e2e_maria`=MariaDB fixture), reader=조회·editor=편집 권한 부여, MariaDB에는 fixture 스키마만 남기는 제외 규칙(수집기는 계정이 보는 모든 DB를 읽으므로 필수), 첫 수집.
 4. 정리: 기록한 PID(+시작 시각+명령줄이 `ps`와 일치할 때만; 낡은 상태 파일이 무관한 프로세스를 죽이지 않도록)로만 서버를 종료(SIGTERM → 12초 뒤 SIGKILL), 스키마·DB 삭제(57014는 1회 재시도). 상태는 `apps/e2e/.run/state.json`에 설정 도중에도 저장되어, 설정이 중간에 실패하거나 프로세스가 죽어도 다음 실행의 시작 시 같은 정리 루틴이 먼저 돈다. 삭제는 이름이 `^gptdba_test_e2e_[0-9a-f]+$`인 것만(다른 `gptdba_test_*`는 건드리지 않음).
 5. **비밀 보호**: trace·video는 끈다(요청 본문·입력값이 남음). 비밀번호는 `fillSecret()`(DOM으로 값 설정)로만 입력해 Playwright 호출 로그·HTML 보고서에 값이 찍히지 않는다. `npm run e2e` 끝에 `scripts/check-secrets.mjs`가 `.env`의 DB 비밀번호와 실행별 사용자 비밀번호를 `test-results/`·`playwright-report/`·`.run/`에서 찾아 있으면 실패시킨다(`npm run check:secrets -w @gptdba/e2e`로 단독 실행). 실패 시 스크린샷은 `apps/e2e/test-results/`, HTML 보고서는 `apps/e2e/playwright-report/`(둘 다 git 제외). 서버·웹 로그는 `apps/e2e/.run/{api,web}.log`.
@@ -37,6 +37,10 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 ### 가짜 임베딩 제공자 (테스트 전용 훅)
 
 `GPTDBA_EMBEDDING_PROVIDER=fake` — 단어 주머니 방식의 결정적 제공자(`apps/server/src/embedding/fakeEmbeddingProvider.ts`, 네트워크 없음). `NODE_ENV=production`이면 서버 시작을 거부한다. 관련 변수: `GPTDBA_EMBEDDING_DIMENSION`(기본 256, E2E는 1024), `GPTDBA_FAKE_EMBEDDING_CONCEPTS`(JSON `{"구매자":"customers"}` — 같은 축으로 묶을 동의어). 이 값이 있으면 `OPENAI_API_KEY` 없이도 의미 검색이 "사용 가능"으로 보이며, 연결별 admin 승인(옵트인) 규칙은 그대로다.
+
+### 가짜 AI 분류 제공자 (테스트 전용 훅)
+
+`GPTDBA_CLASSIFICATION_PROVIDER=fake` — 이름·주석의 키워드(order/주문, member·user·customer/회원, pay·settle·sales/정산)로 업무·역할을 정하는 결정적 제공자(`apps/server/src/classification/fakeClassificationProvider.ts`, 네트워크 없음, `NODE_ENV=production`이면 거부). `OPENAI_API_KEY` 없이도 분류가 "사용 가능"으로 보이며 연결별 admin 승인(옵트인)·단계 규칙은 그대로다. E2E 서버는 `GPTDBA_CLASSIFICATION_SWEEP_MS=3000`으로 워커 스윕을 짧게 한다. `pos_scm`에서 키워드에 걸리는 객체가 적어(표 2개 + 뷰) 스펙은 목록 API에서 추천 상태·업무가 있는 객체 3개를 골라 쓴다.
 
 ## 2. 스펙과 단언
 
@@ -60,6 +64,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 | `16-sensitive` | (GPTWEB-29) 스펙 시작·끝에 customers 열의 민감정보 결정을 모두 해제하므로 순서와 무관하다(앞선 07의 "개인정보" 체크도 확정 결정을 만든다 — 07은 배지 `민감정보: …`로 단언). editor가 연결 화면 "민감정보" 메뉴 → 후보 탭(기본)에 `customers.email`이 분류 "이메일"·근거 "이름: email"로, `name`(DB 주석 "고객 이름")이 후보로 나옴 → `email` 선택 후 "확정", `name` 선택 후 "오탐 제외"(각각 "1건 처리했습니다") → 확정 탭에는 email(이메일)만, 제외됨 탭에는 name만, 새로고침 후 후보 탭에는 둘 다 없음 · 객체 "열" 탭: email 행에 배지 "민감정보: 이메일", name 행에는 확정·후보 배지 없음 · 객체 "정의서" → Markdown: 열 표에 "민감정보" 열, email 칸 "이메일", 제외한 name 칸은 빔 · 미리보기: 스펙이 admin API로 reader에게 `canPreview`를 더하고(기존 권한 목록을 저장했다가 `afterAll`에서 복원) reader가 `?tab=preview`를 열면 `/preview` 응답 본문과 페이지 HTML 어디에도 원래 값(`a@example.com`)이 없고, email 열 머리글·셀 2개가 `masked` 클래스·`••••`·툴팁 "민감정보(관리자만 볼 수 있음)"이며 다른 열(`alpha`)은 보임 · 시스템 관리자(연결 admin 수준)는 같은 미리보기에서 원래 값을 보고 `masked` 셀이 없음 · 관리자 감사 로그: editor 필터에 `sensitive.decide` 행(성공; 아직 한글 라벨이 없어 액션 키 그대로 표시), reader 필터의 "행 데이터 미리보기" 행 상세 `masked` = 1, 표에 원래 값·`••••` 없음 · 마지막에 확정·제외됨 탭에서 "해제"하면 두 탭에 customers 열이 없고 후보 API에 email·name이 다시 나옴 |
 | `17-glossary` | (GPTWEB-28) 스펙 시작·끝에 사전 전체와 명명 예외를 API로 지우므로 순서와 무관하다. 관리자가 "용어 사전"에서 템플릿을 받아 exceljs로 열면 시트 `단어`·`도메인`·`용어` · 스펙이 exceljs로 만든 xlsx(단어 6·도메인 2·용어 2)를 가져오기 대화상자에 올리면 적용은 비활성 → "미리 보기"가 추가 6·2·2, 수정·삭제 0을 보이고 서버에는 아무것도 쓰지 않음(dry run) → "적용" 후 세 탭의 목록·건수·필터 · 단어 `수량`의 설명 수정(버전 2) · 연결 "명명 규칙": 요약(검사 열·오류·경고·예외 0)과 열별 규칙 — `Orders.CustomerId`=비표준 단어(동의어 CUSTOMER → 제안 CUST), `OrderItems.ProductName`=미등록 단어(PRODUCT), `Orders.status` varchar(20)=도메인 불일치(제안 `상태V10 = varchar(10)`), `OrderItems.qty`=미등록 용어, 준수 열 `order_no`(Orders·OrderItems)는 어느 상태에도 없음 · 규칙 필터 URL · 예외 승인(사유 없으면 승인 버튼 비활성) → 미해결에서 사라지고 요약 예외 1·오류 −1 → "예외 처리됨" 상태에 사유와 함께 → 해제하면 미해결로 복귀 · editor(시스템 관리자 아님): 사전 표는 보이고 추가·가져오기·수정·삭제 버튼 없음, `POST /glossary/words` 403, 명명 화면에 예외 버튼·체크박스 없음, 예외 승인 API 403 · 한글 용어 `주문번호` 검색 → "용어 '주문번호' → ORDER_NO 로도 찾았습니다" 안내와 `Orders`·`OrderItems` 결과, `term-columns` API가 `order_no`를 돌려줌 · 감사 로그(관리자 필터): "용어 사전 가져오기"·"표준 단어 수정"·"명명 규칙 예외 승인"·"명명 규칙 예외 해제" 행이 "성공"이고 사유·설명 문구는 표에 없음(행동 라벨은 core `AUDIT_ACTIONS` 타입으로 빠짐없이 강제) · 마지막에 사전을 비우면 명명 화면이 다시 "용어 사전을 먼저 등록하세요" |
 | `18-evidence` | (GPTWEB-32) PostgreSQL `pos_scm`에서 표를 쓰는 뷰의 "의존성" 탭 → "소스 근거" 구역이 "소스 근거를 아직 만들지 않았습니다"(실행마다 새 앱 스키마) → "근거 추출" → 상태 "완료", 버튼이 "다시 추출"로, 참조 객체 링크와 SELECT 문장 조각 표시, 링크를 누르면 그 표로 이동 · 표에서 "근거 추출" → "소스 없음" · reader(읽기 전용)가 같은 뷰의 의존성 탭에서 추출된 근거(완료·참조 링크·문장 조각)를 봄. 서버 `dist/`가 최신이어야 한다(옛 빌드면 구역에 추출 버튼이 없음) |
+| `19-classification` | (GPTWEB-33) PostgreSQL `pos_scm`, 가짜 분류 제공자(아래). admin이 연결 설정 "AI 분류" 탭에서 1단계로 켜기 → 확인 대화상자에 보내는 것(열 이름·타입·주석 등)·보내지 않는 것(행 데이터)·목적지 `classification.fake`·모델 `fake-classifier`가 나오고(1단계라 소스 근거 문구 없음) 확인 후 "켜짐"·승인자 표시 · 워커가 분류하면(켜기 직후 `expect.poll`로 API 목록 대기) "AI 분류" 목록에 업무·"추천" 상태 행, 상태 필터 URL · 객체 개요 "AI 추천" 카드: 먼저 수동 태그를 달고 "수락" → 태그에 `업무:<업무>`·`역할:…`가 더해지고 수동 태그도 그대로(새로고침 후에도) · 다른 객체 "수정 후 수락"(태그를 `e2e수정태그`로 편집)은 편집한 태그가 들어가고, 세 번째 객체 "거절"은 `업무:`/`역할:` 태그가 하나도 없고 새로고침 후에도 "거절" 표시 · reader는 카드(확정 표시)를 보지만 버튼 0개 · 끄기(확인 대화상자) → 카드에 "꺼짐" 배지·버튼 없음, 이미 수락한 태그는 유지 |
 
 서버 쪽(vitest, `apps/server/test`)에서 이번에 보강한 것: 가짜 제공자 훅(`fakeEmbeddingHook`), 임베딩 워커의 **모델·차원 일관성**(제공자가 선언한 차원과 다른 길이/개수의 벡터를 돌려주면 저장하지 않고 `DIMENSION_MISMATCH`로 종결 — 아래 §3), 마이그레이션 **실패 후 복구**(`migrate.test.ts`). 이미 있던 것: 마이그레이션 중간 실패 롤백(`migrate.test.ts`), 변경된 문서의 낡은 벡터 제외·삭제된 문서 제외(`vectorSearchBackendContract`), overlay 편집 시 해당 객체만 재임베딩(`embeddingWorker`, `semanticHttp`), DB 수준 차원 CHECK(`postgresStore`), 임베딩 장애 시 문자열 검색 대체(`semanticHttp`), 권한 필터 누출(`crossDb.acceptance`, `semanticHttp`).
 
@@ -86,7 +91,7 @@ npm run test:e2e        # core·adapters·server·web 빌드 후 apps/e2e 실행
 ## 4. 범위 밖 · 한계 · 플레이키 메모
 
 - **Oracle**: 실서버가 없어 E2E에 포함하지 않았다(수용 테스트와 같은 이유, `docs/acceptance/gptweb-22-results.md`).
-- **AI 분류(GPTWEB-32~34)**: 아직 구현되지 않아 범위 밖.
+- **AI 분류**: 실제 OpenAI 제공자는 E2E에서 돌리지 않는다(가짜 제공자만). 토큰 예산·비용 집계(GPTWEB-34)는 범위 밖.
 - 실제 OpenAI 키를 쓰는 의미 검색 평가는 이 스위트에서 돌리지 않는다. 관련도·재현율·지연 평가는 `npm run eval:semantic -w @gptdba/server`(키 필요, 임시 스키마 생성·삭제), 질의 세트 `docs/eval/semantic-queries.json`, 결과는 `docs/decisions/gptweb-18-19-semantic-search.md` §6. E2E는 가짜 제공자로 흐름(옵트인 → 임베딩 → 하이브리드 검색 → 끄기)과 격리만 검증한다. 가짜 제공자는 실패를 만들 수 없어, 임베딩 장애 시 문자열 검색 대체는 서버 테스트(`semanticHttp`)가 담당한다.
 - 모바일/좁은 화면·접근성 도구·다국어·다크 모드는 다루지 않는다. Chrome(데스크톱 1440×900)만.
 - 스키마는 같은 stage 서버를 쓰는 다른 `gptdba_test_*` 작업(어댑터 통합·수용 테스트)과 **동시에 돌리지 않는다**. MariaDB 계정은 `gptdba_test_%` 모든 DB를 보므로 제외 규칙으로 fixture만 남기지만, 다른 스위트의 DB가 생기고 사라지는 동안 수집이 흔들릴 수 있다(어댑터 통합 테스트와 같은 제약).

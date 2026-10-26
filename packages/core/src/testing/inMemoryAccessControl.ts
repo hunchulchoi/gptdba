@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SemanticSearchSettings, canonicalUuid, normalizeConnectionFields, normalizeLogin } from "../domain/connection";
+import { AiClassificationSettings, SemanticSearchSettings, canonicalUuid, normalizeConnectionFields, normalizeLogin } from "../domain/connection";
 import { ConflictError, ForbiddenError, InvalidArgumentError, NotFoundError, UnauthenticatedError } from "../errors";
 import {
   CONNECTION_LEVELS,
@@ -330,6 +330,9 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
     if (fields.options && row.options.semanticSearch !== undefined) {
       fields.options = { ...fields.options, semanticSearch: row.options.semanticSearch };
     }
+    if (fields.options && row.options.aiClassification !== undefined) {
+      fields.options = { ...fields.options, aiClassification: row.options.aiClassification };
+    }
     if (fields.name !== undefined && fields.name.toLowerCase() !== row.name.toLowerCase() && !row.archivedAt) {
       this.assertNameFree(fields.name);
     }
@@ -350,6 +353,16 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
       throw new NotFoundError("Connection");
     }
     row.options = { ...row.options, semanticSearch: { ...settings } };
+    row.updatedAt = nowIso();
+    return { ...row };
+  }
+
+  async setAiClassification(rawId: string, settings: AiClassificationSettings): Promise<ConnectionRecord> {
+    const row = this.rows.get(canonicalUuid(rawId) ?? "");
+    if (!row) {
+      throw new NotFoundError("Connection");
+    }
+    row.options = { ...row.options, aiClassification: { ...settings } };
     row.updatedAt = nowIso();
     return { ...row };
   }

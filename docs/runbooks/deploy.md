@@ -73,6 +73,10 @@ echo k2026-10                    # GPTDBA_MASTER_KEY_ID (키 교체 때 새 id�
 | `GPTDBA_MIGRATE_ON_START` | | `true` | 서버 시작 전에 마이그레이션 실행(최신이면 변화 없음), 실패 시 컨테이너 시작 안 함. `false`는 최소 권한 구성(§3)에서만 |
 | `OPENAI_API_KEY` | | 없음 | 의미 검색(옵트인). 없으면 꺼짐 |
 | `GPTDBA_SEMANTIC_SEARCH` | | (key 있으면 on) | `off`면 서버 전체 끔 |
+| `GPTDBA_AI_CLASSIFICATION` | | (key 있으면 on) | AI 업무 분류·태그 추천(GPTWEB-33, 옵트인) 서버 전체 스위치. `off`면 제공자·워커를 만들지 않는다. 의미 검색 스위치와 별개이고 같은 `OPENAI_API_KEY`를 쓴다. 연결별로 admin이 켜기 전에는 아무것도 보내지 않는다(메타데이터가 외부 모델로 나가므로 켜기 전 확인 대화상자가 목적지·모델·단계별 범위를 보여준다) |
+| `GPTDBA_CLASSIFICATION_MODEL` | | `gpt-5-mini` | 분류 모델. 바꾸면 입력 해시가 달라져 전부 다시 분류한다(비용 주의) |
+| `GPTDBA_AI_MAX_STAGE` | | `3` | 연결이 허용할 수 있는 최대 단계 상한. 1 메타데이터, 2 + 의존성·정제 소스 근거, 3 + 정제된 전체 소스(객체 화면에서 명시 요청한 객체만) |
+| `OPENAI_BASE_URL` | | `https://api.openai.com/v1` | OpenAI 호환 프록시 주소(의미 검색과 AI 분류가 함께 쓴다) |
 | `GPTDBA_AUDIT_RETENTION_DAYS` | | `365` | 감사 로그 보존 일수(GPTWEB-31). **30 이상의 정수**여야 하며 아니면 서버가 시작을 거부한다. 하루 한 번(collector lease를 가진 인스턴스) 이보다 오래된 기록을 1만 건씩 지운다. 줄이면 다음 정리 때 오래된 기록이 삭제된다(되돌릴 수 없음) |
 | `LOG_LEVEL` | | `info` | |
 | `GPTDBA_VERSION` | | `<package 버전>+<커밋>` | `/api/v1/health`의 `version`. 비워 두면 빌드 시점 커밋이 붙는다 |

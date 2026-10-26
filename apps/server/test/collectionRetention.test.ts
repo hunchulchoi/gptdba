@@ -43,3 +43,82 @@ describe("createCollectionRetention (GPTWEB-32)", () => {
     expect(await repo.get(CID, "table:public.t0")).toBeDefined();
   });
 });
+
+describe("createCollectionRetention: classifications (GPTWEB-33)", () => {
+  /** The delete semantics of the real store: not in `keep` and last written at or before `before`. */
+  function fakeStore(rows: Map<string, number>) {
+    const calls: { keep: readonly string[]; before: string }[] = [];
+    return {
+      calls,
+      async deleteMissing(_cid: string, keep: readonly string[], options: { before: string }): Promise<number> {
+        calls.push({ keep: [...keep], before: options.before });
+        let deleted = 0;
+        for (const [id, writtenAt] of [...rows]) {
+          if (!keep.includes(id) && writtenAt <= Date.parse(options.before)) {
+            rows.delete(id);
+            deleted += 1;
+          }
+        }
+        return deleted;
+      },
+    };
+  }
+
+  it("removes classifications of objects missing from the latest collection", async () => {
+    const { metadata } = await rig();
+    await metadata.saveCollection(CID, { id: "r2", startedAt: "2026-01-02T00:00:00Z" }, generatedMetadata(1));
+    const rows = new Map([["table:public.t0", 1], ["table:public.t1", 1]]);
+    await createCollectionRetention({ metadata, classifications: fakeStore(rows) })(CID);
+    expect([...rows.keys()]).toEqual(["table:public.t0"]);
+  });
+
+  it("keeps a row written after the cleanup started, even for an object that is not in the ids it read", async () => {
+    const { metadata } = await rig();
+    const rows = new Map([["table:public.old", 1]]);
+    const racing = {
+      forConnection: (id: string) => {
+        const reader = metadata.forConnection(id);
+        return new Proxy(reader, {
+          get(target, property, receiver) {
+            if (property === "listSchemaObjects") {
+              return async (...args: Parameters<typeof reader.listSchemaObjects>) => {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                rows.set("table:public.fresh", Date.now() + 1000); // written while the ids are being read
+                return target.listSchemaObjects(...args);
+              };
+            }
+            return Reflect.get(target, property, receiver);
+          },
+        });
+      },
+    };
+    await createCollectionRetention({ metadata: racing as never, classifications: fakeStore(rows) })(CID);
+    expect([...rows.keys()]).toEqual(["table:public.fresh"]);
+  });
+
+  it("still cleans classifications when pruning or the evidence cleanup fail, and rethrows the first failure", async () => {
+    const { metadata, repo } = await rig();
+    await metadata.saveCollection(CID, { id: "r2", startedAt: "2026-01-02T00:00:00Z" }, generatedMetadata(1));
+    const rows = new Map([["table:public.t1", 1]]);
+    const broken = { ...repo, deleteMissing: async () => { throw new Error("evidence broke"); } } as never;
+    await expect(createCollectionRetention({ prune: async () => { throw new Error("prune broke"); }, metadata, evidence: broken, classifications: fakeStore(rows) })(CID)).rejects.toThrow("prune broke");
+    expect(rows.size).toBe(0);
+  });
+
+  it("a failing classification cleanup does not stop pruning or the evidence cleanup", async () => {
+    const { metadata, repo } = await rig();
+    await metadata.saveCollection(CID, { id: "r2", startedAt: "2026-01-02T00:00:00Z" }, generatedMetadata(1));
+    const calls: string[] = [];
+    const classifications = { deleteMissing: async () => { throw new Error("classification broke"); } };
+    await expect(createCollectionRetention({ prune: async (id) => void calls.push(id), metadata, evidence: repo, classifications })(CID)).rejects.toThrow("classification broke");
+    expect(calls).toEqual([CID]);
+    expect(await repo.get(CID, "table:public.t1")).toBeUndefined();
+  });
+
+  it("does nothing for a connection without a collection", async () => {
+    const { metadata } = await rig();
+    const store = fakeStore(new Map([["table:public.t0", 1]]));
+    await createCollectionRetention({ metadata, classifications: store })("other");
+    expect(store.calls).toEqual([]);
+  });
+});
